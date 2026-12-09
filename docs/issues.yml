@@ -17,7 +17,7 @@ milestones:
   - name: Phase 0 — Foundation
     epics:
       - id: MS-001
-        status: open
+        status: done
         title: Offline-first Android app derived from finsilo
         overview:
           problem: >-
@@ -60,7 +60,7 @@ milestones:
           - KT-SEC-005
         tasks:
           - id: MS-001-T1
-            status: open
+            status: done
             title: Port lock, secure preferences and vault registry from finsilo
             instructions:
               files:
@@ -74,7 +74,7 @@ milestones:
             guardrail_refs:
               - KT-TEST-002
           - id: MS-001-T2
-            status: open
+            status: done
             title: Person profiles home screen with per-person encrypted database
             instructions:
               files:
@@ -87,7 +87,7 @@ milestones:
             guardrail_refs:
               - APP-SQL-001
       - id: MS-002
-        status: open
+        status: done
         title: Repository tooling, guardrails and CI parity
         overview:
           problem: >-
@@ -122,7 +122,7 @@ milestones:
           - ANDROID-LINT-001
         tasks:
           - id: MS-002-T1
-            status: open
+            status: done
             title: Pin submodules and sync scaffold templates
             instructions:
               files:
@@ -133,7 +133,7 @@ milestones:
               - git -C docs/guardrails describe --tags --exact-match HEAD
               - git -C .github/scaffold describe --tags --exact-match HEAD
           - id: MS-002-T2
-            status: open
+            status: done
             title: Adapt CI callers, fuzz target and local parity scripts
             instructions:
               files:
@@ -145,7 +145,7 @@ milestones:
             guardrail_refs:
               - APP-PARSE-001
           - id: MS-002-T3
-            status: open
+            status: done
             title: Create the GitHub repository, secrets and ruleset
             instructions:
               files:
@@ -178,7 +178,7 @@ milestones:
           - ANDROID-SEC-002
         tasks:
           - id: MS-003-T1
-            status: open
+            status: done
             title: Write data-handling rules and the synthetic-fixture check
             instructions:
               files:
@@ -193,7 +193,7 @@ milestones:
               - Issue filed in pirlruc/guardrails after approval
 
       - id: MS-004
-        status: open
+        status: done
         title: One app lock with a master key over per-person keys
         overview:
           problem: >-
@@ -237,12 +237,12 @@ milestones:
           - APP-PARSE-001
         tasks:
           - id: MS-004-T1
-            status: open
+            status: done
             title: Keyring, SecretWrap and VaultKeyWrap in :domain
             verification:
               - ./gradlew :domain:test :domain:koverVerify
           - id: MS-004-T2
-            status: open
+            status: done
             title: Rewire app lock, biometrics and person delete onto the keyring
             verification:
               - ./gradlew :app:testDebugUnitTest :app:koverVerifyDebug
