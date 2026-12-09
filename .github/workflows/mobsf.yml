@@ -1,0 +1,23 @@
+name: mobsf
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: mobsf-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  mobsf:
+    permissions:
+      contents: read
+    uses: pirlruc/androiddevops/.github/workflows/android-mobsf.yml@ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
+    with:
+      scripts_ref: ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
+      source_paths: app/src/main domain/src/main
+    secrets:
+      checkout_token: ${{ secrets.GITHUB_TOKEN }}

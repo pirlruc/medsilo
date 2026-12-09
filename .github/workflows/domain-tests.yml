@@ -1,0 +1,25 @@
+name: domain-tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: domain-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  domain:
+    permissions:
+      contents: read
+    uses: pirlruc/androiddevops/.github/workflows/android-gradle-ci.yml@ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
+    with:
+      scripts_ref: ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
+      java_version: "21"
+      gradle_tasks: :domain:test :domain:koverVerify
+    secrets:
+      checkout_token: ${{ secrets.GITHUB_TOKEN }}
