@@ -6,14 +6,14 @@ Offline Android app for a family's medical records (`com.pirlruc.medsilo`). Two 
 
 ## Current slice
 
-Phase 0 — Foundation (0.1.0), branch `feature-bootstrap`, PR into `main` on the public repo [pirlruc/medsilo](https://github.com/pirlruc/medsilo).
+Phase 0 — Foundation (0.1.0), merged to `main` on the public repo [pirlruc/medsilo](https://github.com/pirlruc/medsilo) (PR #1). Issues #3–#44 synced from `docs/issues.yml`.
 
 | Epic | State |
 | --- | --- |
-| MS-001 Offline-first app from finsilo | Skeleton built: lock, person profiles, per-person SQLCipher DB v1 |
-| MS-002 Tooling and CI parity | Scaffold app archetype, guardrails 1.21.0, github-scaffold 1.20.0, finsilo CI callers |
+| MS-001 Offline-first app from finsilo | Done |
+| MS-002 Tooling and CI parity | Done (sbom self-pin fixed in PR #2) |
 | MS-003 Health-data handling | `docs/data-handling.md` and `scripts/check-no-data-files.sh` done; upstream guardrail proposal waits for owner approval |
-| MS-004 One app lock, master key over per-person keys | Implemented: `:domain` `Keyring`, `SecretWrap`, `VaultKeyWrap`, `SlotStore`; `:app` `PrefsSlotStore`, `BiometricMasterWrap`, `KeystoreBiometricCipherSource`; person delete destroys the key first |
+| MS-004 One app lock, master key over per-person keys | Done: `:domain` `Keyring`, `SecretWrap`, `VaultKeyWrap`, `SlotStore`; `:app` `PrefsSlotStore`, `BiometricMasterWrap`, `KeystoreBiometricCipherSource`; person delete destroys the key first |
 
 ## How to run checks
 
@@ -44,6 +44,7 @@ All of finsilo's apply. The ones most likely to bite:
 - There is no API 37 emulator image; smoke on API 35/36.
 - Repo-owned `.cursor/rules/scanner-exceptions.mdc` links to `docs/scanner-exceptions.md` by GitHub URL, because the rendered copy in `.agents/skills/<name>/` sits at a different depth.
 - The repo is public like finsilo. Private guardrails and github-scaffold pins are read through `GUARDRAILS_READ_TOKEN`; never commit real health data.
+- A workflow that calls a reusable workflow in this repo pins a medsilo SHA. After the rename it still carried finsilo's SHA, failed to load, and showed no check on the PR; check `gh run list --workflow` for load failures.
 - No git identity is configured on this host; commit with `-c user.name=… -c user.email=…` and `-s` (DCO).
 - `ObservedCommit` carries `@Suppress("ApplySharedPref")` with `lint-exception-until: 2026-12-16`; renew or replace it before that date or `check-lint-exceptions.py` fails.
 - FLAG_SECURE makes emulator screenshots black; smoke checks read `uiautomator dump` text.
@@ -51,8 +52,7 @@ All of finsilo's apply. The ones most likely to bite:
 
 ## Suggested next work
 
-1. Get the bootstrap PR green and merged; copy finsilo's `default-branch` and `tags` rulesets; run `setup-issue-scaffold.sh` and `issues-sync.py`.
-2. Phase 1: MS-010-T1 attachment-store design with `architect-critical`.
+1. Phase 1: MS-010-T1 attachment-store design with `architect-critical`.
 
 ## Recent history
 
