@@ -17,45 +17,36 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.pirlruc.medsilo.R
 
+/** The actions of [this] view model. */
+fun LockViewModel.securityActions(): SecurityActions = SecurityActions(
+    onToggleBiometric = ::requestToggleBiometric,
+    onRotateRecovery = ::requestRotateRecovery,
+    onChangePin = ::requestChangePin,
+    onDismissRecovery = ::clearNewRecovery,
+    onConfirm = ::confirmSensitiveAction,
+    onCancel = ::cancelSensitiveAction,
+    onPin = ::setPin,
+    onNewPin = ::setPinConfirm,
+)
+
 @Composable
-fun SecuritySettingsCard(
-    state: LockUiState,
-    onToggleBiometric: () -> Unit,
-    onRotateRecovery: () -> Unit,
-    onDismissRecovery: () -> Unit,
-    onConfirmSensitive: () -> Unit,
-    onCancelSensitive: () -> Unit,
-    onPin: (String) -> Unit,
-) {
+fun SecuritySettingsCard(state: LockUiState, actions: SecurityActions) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.lock_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "PIN, recovery, and optional biometrics each wrap the records key. " +
-                    "Changing biometrics or the recovery code requires the current PIN.",
+                stringResource(R.string.lock_card_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (state.pendingSensitiveAction != null) {
-                ConfirmSensitivePin(
-                    state = state,
-                    onPin = onPin,
-                    onConfirm = onConfirmSensitive,
-                    onCancel = onCancelSensitive,
-                )
+                ConfirmSensitivePin(state, actions)
             } else {
-                if (state.biometricAvailable) {
-                    Button(onClick = onToggleBiometric, enabled = !state.working, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (state.biometric) "Disable biometric unlock" else "Enable biometric unlock")
-                    }
-                }
-                Button(onClick = onRotateRecovery, enabled = !state.working, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.lock_rotate))
-                }
+                SecurityButtons(state, actions)
             }
             if (state.newRecoveryCode != null) {
                 RecoveryCodeRow(state.newRecoveryCode, enabled = !state.working)
-                TextButton(onClick = onDismissRecovery) { Text(stringResource(R.string.lock_saved)) }
+                TextButton(onClick = actions.onDismissRecovery) { Text(stringResource(R.string.lock_saved)) }
             }
             state.status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -64,24 +55,52 @@ fun SecuritySettingsCard(
 }
 
 @Composable
-private fun ConfirmSensitivePin(state: LockUiState, onPin: (String) -> Unit, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    val label =
-        when (state.pendingSensitiveAction) {
-            SensitiveLockAction.ROTATE_RECOVERY -> "Enter PIN to generate a new recovery code"
-            SensitiveLockAction.TOGGLE_BIOMETRIC -> "Enter PIN to change biometric unlock"
-            null -> "Enter PIN"
+private fun SecurityButtons(state: LockUiState, actions: SecurityActions) {
+    if (state.biometricAvailable) {
+        Button(onClick = actions.onToggleBiometric, enabled = !state.working, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(if (state.biometric) R.string.bio_disable else R.string.bio_enable))
         }
+    }
+    Button(onClick = actions.onChangePin, enabled = !state.working, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.lock_change_pin))
+    }
+    Button(onClick = actions.onRotateRecovery, enabled = !state.working, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.lock_rotate))
+    }
+}
+
+@Composable
+private fun ConfirmSensitivePin(state: LockUiState, actions: SecurityActions) {
+    val changing = state.pendingSensitiveAction == SensitiveLockAction.CHANGE_PIN
+    val label = stringResource(
+        when (state.pendingSensitiveAction) {
+            SensitiveLockAction.ROTATE_RECOVERY -> R.string.lock_confirm_rotate
+            SensitiveLockAction.TOGGLE_BIOMETRIC -> R.string.lock_confirm_biometric
+            SensitiveLockAction.CHANGE_PIN -> R.string.lock_confirm_change_pin
+            null -> R.string.lock_confirm_default
+        },
+    )
     Text(label, style = MaterialTheme.typography.bodyMedium)
     PinSecretField(
         value = state.pin,
-        onValueChange = onPin,
+        onValueChange = actions.onPin,
         label = stringResource(R.string.lock_pin),
         enabled = !state.working,
-        imeAction = ImeAction.Done,
-        onDone = onConfirm,
+        imeAction = if (changing) ImeAction.Next else ImeAction.Done,
+        onDone = actions.onConfirm,
     )
-    Button(onClick = onConfirm, enabled = !state.working, modifier = Modifier.fillMaxWidth()) {
+    if (changing) {
+        PinSecretField(
+            value = state.pinConfirm,
+            onValueChange = actions.onNewPin,
+            label = stringResource(R.string.lock_new_pin_label),
+            enabled = !state.working,
+            imeAction = ImeAction.Done,
+            onDone = actions.onConfirm,
+        )
+    }
+    Button(onClick = actions.onConfirm, enabled = !state.working, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.lock_confirm))
     }
-    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_cancel)) }
+    TextButton(onClick = actions.onCancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_cancel)) }
 }

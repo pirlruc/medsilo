@@ -20,32 +20,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.pirlruc.medsilo.R
+import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.ui.lock.SecureFlagPolicy
 
 @Composable
 fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (String) -> Unit, onSettings: () -> Unit) {
     var adding by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.home_subtitle), style = MaterialTheme.typography.bodyMedium)
         if (state.switchFailed) {
             Text(stringResource(R.string.home_switch_failed), color = MaterialTheme.colorScheme.error)
         }
+        if (state.deleteFailed) {
+            Text(stringResource(R.string.home_delete_failed), color = MaterialTheme.colorScheme.error)
+        }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.people, key = { it.id }) { person ->
-                val name = if (person.id == PersonRegistry.DEFAULT_ID) stringResource(R.string.person_me) else person.label
-                Card(Modifier.fillMaxWidth().clickable { onSelect(person.id) }) {
-                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                PersonRow(
+                    person = person,
+                    available = person.id !in state.unavailable,
+                    onSelect = { onSelect(person.id) },
+                    onDelete = { deleting = person.id },
+                )
             }
         }
         Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
@@ -54,6 +60,15 @@ fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (Stri
         TextButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.home_settings))
         }
+    }
+    deleting?.let { id ->
+        ConfirmDeleteDialog(
+            onConfirm = {
+                onEvent(HomeEvent.Delete(id))
+                deleting = null
+            },
+            onDismiss = { deleting = null },
+        )
     }
     if (adding) {
         AddPersonDialog(
@@ -91,6 +106,48 @@ private fun AddPersonDialog(rejected: Boolean, onAdd: (String) -> Unit, onDismis
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
                     TextButton(onClick = { onAdd(name) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.action_add)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonRow(person: PersonRecord, available: Boolean, onSelect: () -> Unit, onDelete: () -> Unit) {
+    val owner = person.id == PersonRegistry.DEFAULT_ID
+    val name = if (owner) stringResource(R.string.person_me) else person.label
+    Card(Modifier.fillMaxWidth().clickable(enabled = available, onClick = onSelect)) {
+        Row(
+            Modifier.padding(16.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (!available) {
+                    Text(stringResource(R.string.home_unavailable), color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (!owner) {
+                TextButton(onClick = onDelete) {
+                    Text(stringResource(if (available) R.string.home_delete else R.string.home_finish_delete))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDeleteDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        SecureFlagPolicy.SecureOn()
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.home_delete_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.home_delete_body))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+                    TextButton(onClick = onConfirm) { Text(stringResource(R.string.home_delete)) }
                 }
             }
         }

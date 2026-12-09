@@ -27,7 +27,7 @@ fun AppLockGate(viewModel: LockViewModel, content: @Composable () -> Unit) {
     SideEffect {
         if (state.sessionEvicted) {
             sessionReady = false
-        } else if (state.setupComplete && state.unlocked && !state.wrapUpgradeRequired) {
+        } else if (state.setupComplete && state.unlocked) {
             sessionReady = true
         }
     }

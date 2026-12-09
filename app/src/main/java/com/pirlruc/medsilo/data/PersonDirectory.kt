@@ -13,12 +13,20 @@ class PersonDirectory(private val directory: File) {
         return PersonRegistry.decode(file.readText())
     }
 
-    /** Adds a person; null when the name is empty or already used. */
-    fun create(label: String): PersonRecord? {
-        val current = read()
-        val created = PersonRegistry.add(current, label) ?: return null
-        directory.mkdirs()
-        File(directory, PersonRegistry.REGISTRY_FILE).writeText(PersonRegistry.encode(current + created))
-        return created
+    /** The record [label] would become, or null when the name is empty or already used. Writes nothing. */
+    fun prepare(label: String): PersonRecord? = PersonRegistry.add(read(), label)
+
+    /** Append [record] to the registry file. False when the write failed. */
+    fun append(record: PersonRecord): Boolean = write(read() + record)
+
+    /** Remove person [id]; false for the owner, an unknown id, or a failed write. */
+    fun remove(id: String): Boolean {
+        val remaining = PersonRegistry.remove(read(), id) ?: return false
+        return write(remaining)
     }
+
+    private fun write(records: List<PersonRecord>): Boolean = runCatching {
+        directory.mkdirs()
+        File(directory, PersonRegistry.REGISTRY_FILE).writeText(PersonRegistry.encode(records))
+    }.isSuccess
 }

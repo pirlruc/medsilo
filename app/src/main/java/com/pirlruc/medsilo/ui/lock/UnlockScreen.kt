@@ -50,7 +50,9 @@ private fun UnlockForm(
         Text(stringResource(R.string.unlock_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         UnlockHint(showPin)
         if (showPin) {
-            PinSecretField(state.pin, onPin, "PIN", enabled, ImeAction.Done, onDone = { if (canUnlock) onUnlock() })
+            PinSecretField(state.pin, onPin, stringResource(R.string.lock_pin), enabled, ImeAction.Done, onDone = {
+                if (canUnlock) onUnlock()
+            })
         }
         LockError(state.error)
         LockWorkingIndicator(state.working)
@@ -77,9 +79,9 @@ private fun UnlockForm(
 private fun UnlockHint(showPin: Boolean) {
     val text =
         if (showPin) {
-            "Enter your PIN. Recovery still unwraps the records if the PIN is lost."
+            stringResource(R.string.unlock_hint_pin)
         } else {
-            "Unlock with biometrics, or use PIN. After a biometric enrollment change you will be asked for the PIN."
+            stringResource(R.string.unlock_hint_bio)
         }
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -91,7 +93,7 @@ private fun SealBiometricsPane(state: LockUiState, onBiometric: () -> Unit, onSk
         MedSiloBrand()
         Text(stringResource(R.string.bio_enable), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(
-            "Confirm your fingerprint or face to wrap the records key. PIN and recovery stay available.",
+            stringResource(R.string.bio_seal_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -117,7 +119,7 @@ fun RecoverPinScreen(
         MedSiloBrand()
         Text(stringResource(R.string.recover_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(
-            "Enter the recovery code shown when you first set the PIN, then choose a new PIN.",
+            stringResource(R.string.recover_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -131,7 +133,7 @@ fun RecoverPinScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )
-        PinSecretField(state.pinConfirm, onNewPin, "New PIN (4–8 digits)", enabled, ImeAction.Done, onSubmit)
+        PinSecretField(state.pinConfirm, onNewPin, stringResource(R.string.lock_new_pin_label), enabled, ImeAction.Done, onSubmit)
         LockError(state.error)
         LockWorkingIndicator(state.working)
         Button(onClick = onSubmit, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recover_reset)) }

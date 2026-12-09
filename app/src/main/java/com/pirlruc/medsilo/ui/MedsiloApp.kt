@@ -46,16 +46,7 @@ internal fun UnlockedApp(lock: LockViewModel, home: HomeViewModel) {
                     HomeScreen(
                         state = state,
                         onEvent = home::onEvent,
-                        onSelect = { id ->
-                            when (home.select(id)) {
-                                Selection.OPEN -> screen = AppScreen.RECORDS
-                                Selection.SWITCHED -> {
-                                    lock.lockForPersonSwitch()
-                                    screen = AppScreen.RECORDS
-                                }
-                                Selection.FAILED -> Unit
-                            }
-                        },
+                        onSelect = { id -> if (home.select(id) != Selection.FAILED) screen = AppScreen.RECORDS },
                         onSettings = { screen = AppScreen.SETTINGS },
                     )
                 AppScreen.RECORDS -> {

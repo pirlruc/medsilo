@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -145,55 +146,67 @@ class LockScreensTest {
         assertTrue(compose.onAllNodesWithText("Unlock with biometrics").fetchSemanticsNodes().isEmpty())
     }
 
-    @Test
-    fun wrapUpgradeAcknowledgesTheNewCode() {
-        compose.setContent {
-            MedsiloTheme {
-                WrapUpgradeScreen(
-                    state = LockUiState(upgradeRecovery = "CCCC-DDDD", error = "again"),
-                    onSaved = { calls += "saved:$it" },
-                    onContinue = { calls += "finish" },
-                )
-            }
-        }
-        clickText("I saved the new recovery code")
-        click(R.string.upgrade_finish)
-        assertEquals(listOf("saved:true", "finish"), calls)
-    }
+    private fun actions() = SecurityActions(
+        onToggleBiometric = { calls += "toggle" },
+        onRotateRecovery = { calls += "rotate" },
+        onChangePin = { calls += "change" },
+        onDismissRecovery = { calls += "dismiss" },
+        onConfirm = { calls += "confirm" },
+        onCancel = { calls += "cancel" },
+        onPin = { calls += "pin:$it" },
+        onNewPin = { calls += "new:$it" },
+    )
 
     @Test
-    fun securityCardTogglesBiometricAndRotatesRecovery() {
+    fun securityCardTogglesBiometricRotatesAndChanges() {
         var state by mutableStateOf(LockUiState(biometricAvailable = true, status = "ok", error = "bad"))
         compose.setContent {
             MedsiloTheme {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    SecuritySettingsCard(
-                        state = state,
-                        onToggleBiometric = { calls += "toggle" },
-                        onRotateRecovery = { calls += "rotate" },
-                        onDismissRecovery = { calls += "dismiss" },
-                        onConfirmSensitive = { calls += "confirm" },
-                        onCancelSensitive = { calls += "cancel" },
-                        onPin = { calls += "pin:$it" },
-                    )
-                }
+                Column(Modifier.verticalScroll(rememberScrollState())) { SecuritySettingsCard(state, actions()) }
             }
         }
-        clickText("Enable biometric unlock")
+        click(R.string.bio_enable)
+        click(R.string.lock_change_pin)
         click(R.string.lock_rotate)
         state = state.copy(biometric = true, newRecoveryCode = "EEEE-FFFF")
         compose.waitForIdle()
-        clickText("Disable biometric unlock")
+        click(R.string.bio_disable)
         click(R.string.lock_saved)
-        state = LockUiState(pendingSensitiveAction = SensitiveLockAction.ROTATE_RECOVERY)
-        compose.waitForIdle()
+        assertEquals(listOf("toggle", "change", "rotate", "toggle", "dismiss"), calls)
+        compose.onNodeWithText("ok").assertExists()
+        compose.onNodeWithText("bad").assertExists()
+    }
+
+    @Test
+    fun securityCardAsksForThePinBeforeEachSensitiveAction() {
+        var state by mutableStateOf(LockUiState(pendingSensitiveAction = SensitiveLockAction.ROTATE_RECOVERY))
+        compose.setContent {
+            MedsiloTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) { SecuritySettingsCard(state, actions()) }
+            }
+        }
+        compose.onNodeWithText(text(R.string.lock_confirm_rotate)).assertExists()
         compose.onNodeWithText(text(R.string.lock_pin)).performTextInput("9")
         click(R.string.lock_confirm)
         click(R.string.action_cancel)
         state = LockUiState(pendingSensitiveAction = SensitiveLockAction.TOGGLE_BIOMETRIC)
         compose.waitForIdle()
-        compose.onNodeWithText("Enter PIN to change biometric unlock").assertExists()
-        assertEquals(listOf("toggle", "rotate", "toggle", "dismiss", "pin:9", "confirm", "cancel"), calls)
+        compose.onNodeWithText(text(R.string.lock_confirm_biometric)).assertExists()
+        state = LockUiState(pendingSensitiveAction = SensitiveLockAction.CHANGE_PIN, pin = "2468")
+        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.lock_confirm_change_pin)).assertExists()
+        compose.onNodeWithText(text(R.string.lock_new_pin_label)).performTextInput("1")
+        assertEquals(listOf("pin:9", "confirm", "cancel", "new:1"), calls)
+    }
+
+    @Test
+    fun workingDisablesTheSecurityButtons() {
+        compose.setContent {
+            MedsiloTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) { SecuritySettingsCard(LockUiState(working = true), actions()) }
+            }
+        }
+        compose.onNodeWithText(text(R.string.lock_rotate)).assertIsNotEnabled()
     }
 
     @Test

@@ -20,13 +20,20 @@ interface PeopleSource {
     fun create(name: String): PersonRecord?
 
     fun switchTo(id: String): Boolean
+
+    /** False when the person's key slot is missing, so only "finish delete" is offered. */
+    fun available(id: String): Boolean
+
+    fun delete(id: String): Boolean
 }
 
 data class HomeUiState(
     val people: List<PersonRecord> = emptyList(),
     val activeId: String = "",
+    val unavailable: Set<String> = emptySet(),
     val nameRejected: Boolean = false,
     val switchFailed: Boolean = false,
+    val deleteFailed: Boolean = false,
 )
 
 /** Outcome of tapping a person. */
@@ -34,13 +41,15 @@ enum class Selection {
     /** Already the active person; open the records screen. */
     OPEN,
 
-    /** The active person changed; the lock must ask for that person's PIN first. */
+    /** The active person changed and their database is open; the app stays unlocked. */
     SWITCHED,
     FAILED,
 }
 
 sealed interface HomeEvent {
     data class Add(val name: String) : HomeEvent
+
+    data class Delete(val id: String) : HomeEvent
 
     data object ClearErrors : HomeEvent
 }
@@ -52,7 +61,8 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
     fun onEvent(event: HomeEvent) {
         when (event) {
             is HomeEvent.Add -> add(event.name)
-            HomeEvent.ClearErrors -> _state.update { it.copy(nameRejected = false, switchFailed = false) }
+            is HomeEvent.Delete -> delete(event.id)
+            HomeEvent.ClearErrors -> _state.update { it.copy(nameRejected = false, switchFailed = false, deleteFailed = false) }
         }
     }
 
@@ -66,12 +76,24 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
         return outcome
     }
 
+    private fun delete(id: String) {
+        val deleted = source.delete(id)
+        _state.value = snapshot().copy(deleteFailed = !deleted)
+    }
+
     private fun add(name: String) {
         val created = source.create(name.trim())
         _state.value = snapshot().copy(nameRejected = created == null)
     }
 
-    private fun snapshot(): HomeUiState = HomeUiState(people = source.people(), activeId = source.activeId())
+    private fun snapshot(): HomeUiState {
+        val people = source.people()
+        return HomeUiState(
+            people = people,
+            activeId = source.activeId(),
+            unavailable = people.filterNot { source.available(it.id) }.map { it.id }.toSet(),
+        )
+    }
 
     companion object {
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
@@ -88,4 +110,8 @@ class ContainerPeople(private val container: AppContainer) : PeopleSource {
     override fun create(name: String): PersonRecord? = container.createPerson(name)
 
     override fun switchTo(id: String): Boolean = container.switchPerson(id)
+
+    override fun available(id: String): Boolean = container.isAvailable(id)
+
+    override fun delete(id: String): Boolean = container.deletePerson(id)
 }

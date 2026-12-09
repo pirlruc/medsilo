@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.test.core.app.ApplicationProvider
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.domain.person.PersonRegistry
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,17 +27,21 @@ import org.robolectric.annotation.Config
 class AppContainerTest {
     private lateinit var application: Application
     private lateinit var prefs: SharedPreferences
-    private val opened = mutableListOf<Pair<String, Int>>()
+    private val opened = mutableListOf<Pair<String, ByteArray>>()
     private val databases = mutableListOf<MedsiloDatabase>()
     private var failOpen = false
+    private var onDisk = false
+    private val recovery = "ABCD-1234-EFGH-5678"
+
+    private val directory: File get() = checkNotNull(application.getDatabasePath(PersonRegistry.DEFAULT_FILE).parentFile)
 
     @Before
     fun setUp() {
         application = ApplicationProvider.getApplicationContext()
         prefs = application.getSharedPreferences("container-test", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
-        application.getDatabasePath(PersonRegistry.DEFAULT_FILE).parentFile?.mkdirs()
-        java.io.File(application.getDatabasePath(PersonRegistry.DEFAULT_FILE).parentFile, PersonRegistry.REGISTRY_FILE).delete()
+        directory.mkdirs()
+        File(directory, PersonRegistry.REGISTRY_FILE).delete()
     }
 
     @After
@@ -44,11 +49,18 @@ class AppContainerTest {
         databases.forEach { runCatching { it.close() } }
     }
 
-    private fun container(): AppContainer = AppContainer(application, prefs) { fileName, passphrase ->
-        opened += fileName to passphrase.size
+    private fun container(): AppContainer = AppContainer(application, prefs, { fileName, passphrase ->
+        opened += fileName to passphrase
         if (failOpen) error("not a database")
-        Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java).allowMainThreadQueries().build().also { databases += it }
-    }
+        val builder = if (onDisk) {
+            Room.databaseBuilder(application, MedsiloDatabase::class.java, fileName)
+        } else {
+            Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java)
+        }
+        builder.allowMainThreadQueries().build().also { databases += it }
+    })
+
+    private fun unlocked(): AppContainer = container().also { assertTrue(it.keyring.provision("1234", recovery)) }
 
     @Test
     fun startsLockedOnTheOwnerAndRefusesProfilesUntilOpen() {
@@ -56,91 +68,158 @@ class AppContainerTest {
         assertFalse(container.isDatabaseOpen())
         assertEquals("medsilo.db", container.databaseFileName())
         assertEquals(listOf("default"), container.people().map { it.id })
-        val error = runCatching { container.profiles }.exceptionOrNull()
-        assertTrue(error is IllegalStateException)
+        assertTrue(runCatching { container.profiles }.exceptionOrNull() is IllegalStateException)
     }
 
     @Test
-    fun openCreatesTheProfileAndCloseEvictsTheKey() = runBlocking {
-        val container = container()
-        assertTrue(container.keys.provision("1234", "ABCD-1234-EFGH-5678"))
+    fun openUsesThePersonKeyAndCloseZeroesItAfterwards() = runBlocking {
+        val container = unlocked()
         container.openDatabase()
         container.openDatabase()
         assertEquals(1, opened.size)
-        assertEquals("medsilo.db" to 32, opened.single())
+        val (file, key) = opened.single()
+        assertEquals("medsilo.db", file)
+        assertEquals(32, key.size)
         assertTrue(container.isDatabaseOpen())
         assertEquals("Me", container.profiles.ensure("default", "ignored").displayName)
         container.closeDatabase()
         assertFalse(container.isDatabaseOpen())
-        assertFalse(container.keys.isSessionOpen())
+        assertTrue(key.all { it == 0.toByte() })
         container.closeDatabase()
     }
 
     @Test
-    fun openFailureClosesTheDatabaseAndRethrows() {
-        val container = container()
-        container.keys.provision("1234", "ABCD-1234-EFGH-5678")
+    fun openFailureClosesAndZeroesTheKeyAndRethrows() {
+        val container = unlocked()
         failOpen = true
-        val error = runCatching { container.openDatabase() }.exceptionOrNull()
-        assertTrue(error is IllegalStateException)
+        assertTrue(runCatching { container.openDatabase() }.exceptionOrNull() is IllegalStateException)
         assertFalse(container.isDatabaseOpen())
+        assertTrue(opened.single().second.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun openWhileLockedFails() {
+        val error = runCatching { container().openDatabase() }.exceptionOrNull()
+        assertEquals("Database key is unavailable.", error?.message)
     }
 
     @Test
     fun unreadableDatabaseClosesTheHandleAndRethrows() {
-        val container = AppContainer(application, prefs) { _, _ ->
+        val container = AppContainer(application, prefs, { _, _ ->
             Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java)
                 .openHelperFactory(WrongKeyFactory)
                 .build()
-        }
-        container.keys.provision("1234", "ABCD-1234-EFGH-5678")
+        })
+        container.keyring.provision("1234", recovery)
         val error = runCatching { container.openDatabase() }.exceptionOrNull()
         assertEquals("file is not a database", error?.message)
         assertFalse(container.isDatabaseOpen())
     }
 
     @Test
-    fun switchingPeopleUsesSeparateFilesAndPreferenceNamespaces() {
-        val container = container()
+    fun createPersonNeedsAnOpenKeyringAndRollsBackWhenTheRegistryCannotBeWritten() {
+        val locked = container()
+        assertNull(locked.createPerson("Anna"))
+        val container = unlocked()
         assertEquals("anna", container.createPerson("Anna")?.id)
+        assertTrue(container.isAvailable("anna"))
         assertNull(container.createPerson("Anna"))
+        assertNull(container.createPerson("  "))
+        File(directory, PersonRegistry.REGISTRY_FILE).delete()
+        File(directory, PersonRegistry.REGISTRY_FILE).mkdir()
+        assertNull(container.createPerson("Bob"))
+        assertFalse(container.keyring.hasPerson("bob"))
+        File(directory, PersonRegistry.REGISTRY_FILE).deleteRecursively()
+    }
+
+    @Test
+    fun switchingPeopleStaysUnlockedAndUsesSeparateKeysAndFiles() {
+        val container = unlocked()
+        container.openDatabase()
+        container.createPerson("Anna")
         assertFalse(container.switchPerson("ghost"))
         assertTrue(container.switchPerson("default"))
-        assertTrue(container.keys.provision("1234", "ABCD-1234-EFGH-5678"))
         assertTrue(container.switchPerson("anna"))
         assertEquals("medsilo-anna.db", container.databaseFileName())
-        assertFalse(container.keys.isSessionOpen())
-        assertTrue(container.keys.provision("5678", "WXYZ-1234-EFGH-5678"))
-        assertTrue(prefs.contains("sqlcipher_wrap_pin"))
-        assertTrue(prefs.contains("person.anna.sqlcipher_wrap_pin"))
-        container.openDatabase()
-        assertEquals("medsilo-anna.db", opened.last().first)
+        assertTrue(container.keyring.isOpen())
+        assertTrue(container.isDatabaseOpen())
+        assertEquals(listOf("medsilo.db", "medsilo-anna.db"), opened.map { it.first })
         assertEquals("anna", runBlocking { container.profiles.ensure("anna", "x") }.id)
     }
 
     @Test
+    fun switchWhileLockedOnlyRecordsTheSelection() {
+        val container = unlocked()
+        container.createPerson("Anna")
+        container.keyring.close()
+        assertTrue(container.switchPerson("anna"))
+        assertFalse(container.isDatabaseOpen())
+        assertEquals("anna", container.personSelection.id)
+    }
+
+    @Test
     fun theActivePersonSurvivesAProcessRestart() {
-        val first = container()
+        val first = unlocked()
         first.createPerson("Anna")
         first.switchPerson("anna")
         assertEquals("anna", container().personSelection.id)
         prefs.edit().putString("active_person", "ghost").commit()
-        assertEquals("default", container().personSelection.id)
-        prefs.edit().putString("active_person", "default").commit()
         assertEquals("default", container().personSelection.id)
         prefs.edit().putString("active_person", " ").commit()
         assertEquals("default", container().personSelection.id)
     }
 
     @Test
+    fun deleteRemovesTheKeyTheDatabaseFilesAndTheRowAndLeavesTheOwnerOpen() {
+        onDisk = true
+        val container = unlocked()
+        container.createPerson("Anna")
+        container.switchPerson("anna")
+        val files = listOf("medsilo-anna.db", "medsilo-anna.db-wal", "medsilo-anna.db-shm", "medsilo-anna.db-journal")
+        files.forEach { File(directory, it).apply { if (!exists()) writeText("x") } }
+        assertTrue(container.deletePerson("anna"))
+        assertFalse(container.keyring.hasPerson("anna"))
+        files.forEach { assertFalse(it, File(directory, it).exists()) }
+        assertEquals(listOf("default"), container.people().map { it.id })
+        assertEquals("default", container.personSelection.id)
+        assertTrue(container.isDatabaseOpen())
+        assertTrue(container.keyring.isOpen())
+    }
+
+    @Test
+    fun deleteRefusesTheOwnerAndUnknownIdsAndSurvivesAMissingKey() {
+        val container = unlocked()
+        container.createPerson("Anna")
+        assertFalse(container.deletePerson("default"))
+        assertFalse(container.deletePerson("ghost"))
+        container.keyring.removePerson("anna")
+        assertFalse(container.isAvailable("anna"))
+        assertFalse(container.switchPerson("anna"))
+        assertTrue(container.deletePerson("anna"))
+        assertEquals(listOf("default"), container.people().map { it.id })
+    }
+
+    @Test
+    fun deleteFailsWhenTheOwnerCannotBeReopened() {
+        val container = unlocked()
+        container.createPerson("Anna")
+        container.switchPerson("anna")
+        prefs.edit().clear().commit()
+        assertFalse(container.deletePerson("anna"))
+    }
+
+    @Test
     fun peopleSourceDelegatesToTheContainer() {
-        val container = container()
+        val container = unlocked()
         val source = com.pirlruc.medsilo.ui.home.ContainerPeople(container)
         assertEquals("default", source.activeId())
         assertEquals("anna", source.create("Anna")?.id)
         assertEquals(listOf("default", "anna"), source.people().map { it.id })
+        assertTrue(source.available("anna"))
         assertTrue(source.switchTo("anna"))
         assertEquals("anna", source.activeId())
+        assertTrue(source.delete("anna"))
+        assertEquals(listOf("default"), source.people().map { it.id })
     }
 }
 

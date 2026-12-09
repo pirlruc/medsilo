@@ -2,11 +2,12 @@ package com.pirlruc.medsilo.data.security
 
 import android.content.SharedPreferences
 import android.util.Base64
+import com.pirlruc.medsilo.domain.lock.Aead
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 
 /** [SharedPreferences] that stores values as Keystore AES-256-GCM blobs; key names stay plaintext. */
-internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences, private val aead: PrefsAead) : SharedPreferences {
+internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences, private val aead: Aead) : SharedPreferences {
     private val listeners =
         ConcurrentHashMap<SharedPreferences.OnSharedPreferenceChangeListener, SharedPreferences.OnSharedPreferenceChangeListener>()
 
@@ -33,8 +34,7 @@ internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences
 
     override fun contains(key: String?): Boolean {
         if (key.isNullOrEmpty()) return false
-        // Presence only. AppLockStore.isSetup() must stay true if lock material exists but
-        // cannot be decrypted, rather than looking like a first launch.
+        // Presence only, so an unreadable slot is not mistaken for a missing one (no silent re-provision).
         return delegate.contains(key)
     }
 
@@ -70,14 +70,7 @@ internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences
         val blob = stored?.let { runCatching { Base64.decode(it, Base64.NO_WRAP) }.getOrNull() }
         val associated = key?.toByteArray(StandardCharsets.UTF_8)
         if (blob == null || associated == null) return null
-        val opened = aead.open(associated, blob) ?: return null
-        val migrating = aead as? MigratingPrefsAead
-        val resealed = migrating?.reseal(associated, blob, opened)
-        if (resealed != null) {
-            val encoded = Base64.encodeToString(resealed, Base64.NO_WRAP)
-            delegate.edit().putString(key, encoded).commitObserved()
-        }
-        return opened
+        return aead.open(associated, blob)
     }
 
     private inner class Editor : SharedPreferences.Editor {

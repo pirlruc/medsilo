@@ -51,11 +51,29 @@ class PersonDataTest {
     @Test
     fun createPersistsAndRejectsDuplicatesAndEmptyNames() {
         val directory = PersonDirectory(File(folder.root, "nested"))
-        val anna = directory.create("Anna")
+        val anna = directory.prepare("Anna")
         assertEquals("medsilo-anna.db", anna?.fileName)
-        assertNull(directory.create("anna"))
-        assertNull(directory.create("   "))
+        assertTrue(directory.append(checkNotNull(anna)))
+        assertNull(directory.prepare("anna"))
+        assertNull(directory.prepare("   "))
         assertEquals(listOf("default", "anna"), PersonDirectory(File(folder.root, "nested")).read().map { it.id })
+    }
+
+    @Test
+    fun removeDropsANonOwnerRowAndRefusesTheRest() {
+        val directory = PersonDirectory(folder.root)
+        directory.append(checkNotNull(directory.prepare("Anna")))
+        assertFalse(directory.remove(PersonRegistry.DEFAULT_ID))
+        assertFalse(directory.remove("ghost"))
+        assertTrue(directory.remove("anna"))
+        assertEquals(listOf("default"), directory.read().map { it.id })
+    }
+
+    @Test
+    fun appendReportsAFailedWrite() {
+        val blocker = folder.newFile("blocked")
+        val directory = PersonDirectory(File(blocker, "sub"))
+        assertFalse(directory.append(PersonRegistry.missing().first()))
     }
 
     @Test

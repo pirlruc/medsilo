@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
+import com.pirlruc.medsilo.domain.lock.Aead
+import com.pirlruc.medsilo.domain.lock.AesGcmAead
 import java.io.File
 import javax.crypto.KeyGenerator
 import org.junit.Assert.assertEquals
@@ -99,6 +101,48 @@ class SecurePreferencesTest {
     }
 
     @Test
+    fun getAllDecryptsReadableValuesAndSkipsUnreadableOnes() {
+        val name = uniqueName()
+        val prefs = SecurePreferences.open(context(), name, softwareAead())
+        prefs.edit().putString("a", "1").putInt("b", 2).putString("bad", "x").commit()
+        rawDelegate(name).edit().putString("bad", "AAAA").putString("notbase64", "***").commit()
+        assertEquals(mapOf("a" to "1", "b" to 2), prefs.all)
+        assertNull(prefs.getString("notbase64", null))
+    }
+
+    @Test
+    fun wrongTypeReadThrowsClassCast() {
+        val prefs = SecurePreferences.open(context(), uniqueName(), softwareAead())
+        prefs.edit().putString("a", "1").commit()
+        assertTrue(runCatching { prefs.getInt("a", 0) }.exceptionOrNull() is ClassCastException)
+    }
+
+    @Test
+    fun nullAndEmptyKeysAndValuesAreIgnoredOrRemove() {
+        val prefs = SecurePreferences.open(context(), uniqueName(), softwareAead())
+        assertFalse(prefs.contains(null))
+        assertFalse(prefs.contains(""))
+        assertEquals("d", prefs.getString(null, "d"))
+        prefs.edit().putString("a", "1").putStringSet("s", setOf("x")).commit()
+        prefs.edit().putString(null, "x").putString("", "x").remove(null).remove("").putString("a", null).putStringSet("s", null).commit()
+        assertFalse(prefs.contains("a"))
+        assertFalse(prefs.contains("s"))
+        prefs.registerOnSharedPreferenceChangeListener(null)
+        prefs.unregisterOnSharedPreferenceChangeListener(null)
+        prefs.unregisterOnSharedPreferenceChangeListener { _, _ -> }
+    }
+
+    @Test
+    fun applyAndRemoveTakeEffect() {
+        val prefs = SecurePreferences.open(context(), uniqueName(), softwareAead())
+        prefs.edit().putLong("l", 5L).putFloat("f", 1.5f).apply()
+        assertEquals(5L, prefs.getLong("l", 0L))
+        assertEquals(1.5f, prefs.getFloat("f", 0f), 0f)
+        prefs.edit().remove("l").commit()
+        assertFalse(prefs.contains("l"))
+    }
+
+    @Test
     fun duplicateListenerRegistrationIsIdempotent() {
         val prefs = SecurePreferences.open(context(), uniqueName(), softwareAead())
         var count = 0
@@ -116,10 +160,10 @@ class SecurePreferencesTest {
 
     private fun uniqueName(): String = "sp_${System.nanoTime()}"
 
-    private fun softwareAead(): PrefsAead {
+    private fun softwareAead(): Aead {
         val generator = KeyGenerator.getInstance("AES")
         generator.init(256)
-        return AesGcmPrefsAead(generator.generateKey())
+        return AesGcmAead(generator.generateKey())
     }
 
     private fun rawDelegate(logicalName: String): SharedPreferences = context().getSharedPreferences(logicalName, Context.MODE_PRIVATE)

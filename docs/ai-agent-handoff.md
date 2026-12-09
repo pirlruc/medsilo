@@ -1,0 +1,55 @@
+# AI agent handoff — medsilo
+
+## Identity
+
+Offline Android app for a family's medical records (`com.pirlruc.medsilo`). Two modules: `:domain` (pure JVM) and `:app` (Compose), copied from [finsilo](https://github.com/pirlruc/finsilo) with constructor injection through `AppContainer` in `MedsiloApplication.kt`. Backlog: [issues.yml](issues.yml). Architecture: [architecture.md](architecture.md). Privacy rules: [data-handling.md](data-handling.md).
+
+## Current slice
+
+Phase 0 — Foundation (0.1.0), branch `feature-bootstrap`, local only (no GitHub repo yet).
+
+| Epic | State |
+| --- | --- |
+| MS-001 Offline-first app from finsilo | Skeleton built: lock, person profiles, per-person SQLCipher DB v1 |
+| MS-002 Tooling and CI parity | Scaffold app archetype, guardrails 1.21.0, github-scaffold 1.20.0, finsilo CI callers |
+| MS-003 Health-data handling | `docs/data-handling.md` and `scripts/check-no-data-files.sh` done; upstream guardrail proposal waits for owner approval |
+| MS-004 One app lock, master key over per-person keys | In progress |
+
+## How to run checks
+
+```bash
+export JAVA_HOME=/opt/android-studio/jbr ANDROID_HOME=$HOME/Android/Sdk
+./gradlew --max-workers=6 -Dorg.gradle.jvmargs=-Xmx3g :domain:test :domain:koverVerify :app:testDebugUnitTest :app:koverVerifyDebug :app:assembleDebug
+bash scripts/check-ci-local.sh
+python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml docs/issues.yml --validate-only
+```
+
+## Pins
+
+- `docs/guardrails` at 1.21.0, `.github/scaffold` at 1.20.0 (`scripts/analog-pins.env`).
+- androiddevops 1.12.2 (`ba380335…`) and commondevops as in finsilo's callers.
+- Toolchain as finsilo: AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.1, compileSdk/targetSdk 37, minSdk 26, Room 2.8.5, SQLCipher 4.20.0.
+
+## Known pitfalls
+
+All of finsilo's apply. The ones most likely to bite:
+
+- Stay on Room 2 with `SupportOpenHelperFactory`. Use `@Upsert`, never `@Insert(REPLACE)` on parent rows.
+- No `androidx.security-crypto`. Robolectric has no `AndroidKeyStore`, so logic takes an injected AEAD.
+- Do not set `jvmToolchain(17)`; target 17 through `compilerOptions`. `org.gradle.warning.mode=fail` needs `gradle/kover-visibility`.
+- There is no API 37 emulator image; smoke on API 35/36.
+- Repo-owned `.cursor/rules/scanner-exceptions.mdc` links to `docs/scanner-exceptions.md` by GitHub URL, because the rendered copy in `.agents/skills/<name>/` sits at a different depth.
+- No git identity is configured on this host; commit with `-c user.name=… -c user.email=…` and `-s` (DCO).
+- Health data: synthetic fixtures only; no PHI in logs, notifications or issues.
+
+## Suggested next work
+
+1. Finish MS-004 and get `:app` coverage to 95/95 or ask for a KT-TEST-002 deviation.
+2. Owner creates `pirlruc/medsilo` (private), secrets and ruleset; then push `feature-bootstrap`, open the PR, run `setup-issue-scaffold.sh` and `issues-sync.py`.
+3. Phase 1: MS-010-T1 attachment-store design with `architect-critical`.
+
+## Recent history
+
+- `feat: bootstrap medsilo from the finsilo baseline` (`0aff46f`)
+
+*Last updated: 2026-12-09*

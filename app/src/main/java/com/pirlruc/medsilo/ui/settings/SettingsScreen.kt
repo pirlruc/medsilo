@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.ui.lock.LockViewModel
 import com.pirlruc.medsilo.ui.lock.SecuritySettingsCard
+import com.pirlruc.medsilo.ui.lock.securityActions
 
 @Composable
 fun SettingsRoute(lock: LockViewModel, onClose: () -> Unit) {
@@ -26,15 +27,7 @@ fun SettingsRoute(lock: LockViewModel, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onClose) { Text(stringResource(R.string.action_back)) }
         Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
-        SecuritySettingsCard(
-            state = state,
-            onToggleBiometric = lock::requestToggleBiometric,
-            onRotateRecovery = lock::requestRotateRecovery,
-            onDismissRecovery = lock::clearNewRecovery,
-            onConfirmSensitive = lock::confirmSensitiveAction,
-            onCancelSensitive = lock::cancelSensitiveAction,
-            onPin = lock::setPin,
-        )
+        SecuritySettingsCard(state, lock.securityActions())
         AboutCard()
     }
 }

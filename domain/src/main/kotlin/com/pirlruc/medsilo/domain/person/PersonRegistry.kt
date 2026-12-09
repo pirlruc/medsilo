@@ -42,6 +42,12 @@ object PersonRegistry {
         return PersonRecord(id, fileName(id), label.trim())
     }
 
+    /** [records] without person [id]; null for the owner or an unknown id. */
+    fun remove(records: List<PersonRecord>, id: String): List<PersonRecord>? {
+        if (id == DEFAULT_ID || !contains(records, id)) return null
+        return records.filter { it.id != id }
+    }
+
     /** True when [id] is already in [records]. */
     fun contains(records: List<PersonRecord>, id: String): Boolean = records.any { it.id == id }
 
@@ -60,11 +66,5 @@ object PersonRegistry {
     private const val MAX_ID: Int = 16
 }
 
-/** Preference key for one person. The owner keeps the unprefixed key names. */
-object PersonKeys {
-    /** Unprefixed for the owner; `person.<id>.<name>` for everyone else. */
-    fun of(personId: String, name: String): String = if (personId == PersonRegistry.DEFAULT_ID) name else "person.$personId.$name"
-}
-
-/** Mutable id shared by the lock and the database key store. */
+/** Mutable id of the person whose database is active. */
 class PersonSelection(var id: String = PersonRegistry.DEFAULT_ID)

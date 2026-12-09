@@ -25,23 +25,22 @@ fun LockSetupScreen(
         MedSiloBrand()
         Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(
-            "Set a PIN before the records open. Optional biometrics wrap the same records key. " +
-                "Losing both PIN and recovery code makes this copy of the records unreadable.",
+            stringResource(R.string.setup_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        PinSecretField(state.pin, onPin, "PIN (4–8 digits)", enabled)
-        PinSecretField(state.pinConfirm, onConfirm, "Confirm PIN", enabled, ImeAction.Done, onContinue)
+        PinSecretField(state.pin, onPin, stringResource(R.string.setup_pin_label), enabled)
+        PinSecretField(state.pinConfirm, onConfirm, stringResource(R.string.setup_pin_confirm), enabled, ImeAction.Done, onContinue)
         Text(stringResource(R.string.recover_code), style = MaterialTheme.typography.titleMedium)
         RecoveryCodeRow(state.recoveryCode, enabled)
         Text(
-            "Write this down offline. It is not shown again. The PIN and this code wrap the SQLCipher key.",
+            stringResource(R.string.setup_write_down),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        CheckRow(state.recoveryConfirm, enabled, "I saved the recovery code", onSaved)
+        CheckRow(state.recoveryConfirm, enabled, stringResource(R.string.setup_saved_check), onSaved)
         if (state.biometricAvailable) {
-            CheckRow(state.biometric, enabled, "Unlock with biometrics", onBiometric)
+            CheckRow(state.biometric, enabled, stringResource(R.string.setup_bio_check), onBiometric)
         }
         LockError(state.error)
         LockWorkingIndicator(state.working)

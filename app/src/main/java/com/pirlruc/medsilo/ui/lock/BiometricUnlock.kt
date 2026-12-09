@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.pirlruc.medsilo.R
+import javax.crypto.Cipher
 
 internal const val BIOMETRIC_PIN_FALLBACK: String = "PIN_FALLBACK"
 
@@ -21,85 +22,46 @@ internal fun biometricAvailable(activity: FragmentActivity): Boolean {
 @Composable
 internal fun rememberHostActivity(): FragmentActivity? = LocalActivity.current as? FragmentActivity
 
-internal enum class BiometricCryptoMode {
-    SEAL,
-    UNWRAP,
-    CONFIRM,
-}
+/** Prompt result sink. [onError] gets [BIOMETRIC_PIN_FALLBACK] when the user chose the PIN. */
+internal class PromptSink(val onSuccess: (Cipher?) -> Unit, val onError: (String) -> Unit, val onClosed: () -> Unit)
 
 @Composable
-internal fun rememberBiometricPrompt(
-    mode: () -> BiometricCryptoMode,
-    wrapBlob: () -> ByteArray?,
-    personId: () -> String,
-    onResult: (BiometricPrompt.AuthenticationResult) -> Unit,
-    onError: (String) -> Unit,
-    onClosed: () -> Unit,
-): () -> Unit {
+internal fun rememberBiometricPrompt(prepare: () -> Cipher?, sink: PromptSink): () -> Unit {
     val activity = rememberHostActivity()
     val unlockTitle = stringResource(R.string.bio_unlock_title)
     val usePin = stringResource(R.string.bio_use_pin)
     val unavailable = stringResource(R.string.bio_unavailable)
-    val failed = stringResource(R.string.bio_failed)
-    val executor = remember(activity) { activity?.let { ContextCompat.getMainExecutor(it) } }
-    val prompt = remember(activity, executor, onResult, onError, onClosed) {
-        if (activity == null || executor == null) {
-            null
-        } else {
-            BiometricPrompt(activity, executor, biometricCallback(onResult, onError, onClosed))
-        }
+    val prompt = remember(activity, sink) {
+        activity?.let { BiometricPrompt(it, ContextCompat.getMainExecutor(it), biometricCallback(sink)) }
     }
     return launchPrompt@{
         val host = prompt
+        val cipher = if (host == null) null else prepare()
         if (host == null) {
-            onError(unavailable)
-            return@launchPrompt
-        }
-        val crypto = runCatching { cryptoFor(mode(), wrapBlob(), personId()) }.getOrElse { error ->
-            onError(error.message ?: failed)
-            return@launchPrompt
-        }
-        val started =
-            runCatching {
-                host.authenticate(
-                    BiometricPrompt.PromptInfo.Builder()
-                        .setTitle(unlockTitle)
-                        .setNegativeButtonText(usePin)
-                        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                        .build(),
-                    crypto,
-                )
-            }
-        if (started.isFailure) {
-            onError(started.exceptionOrNull()?.message ?: failed)
+            sink.onError(unavailable)
+        } else if (cipher != null) {
+            host.authenticate(
+                BiometricPrompt.PromptInfo.Builder()
+                    .setTitle(unlockTitle)
+                    .setNegativeButtonText(usePin)
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                    .build(),
+                BiometricPrompt.CryptoObject(cipher),
+            )
         }
     }
 }
 
-private fun cryptoFor(mode: BiometricCryptoMode, blob: ByteArray?, personId: String): BiometricPrompt.CryptoObject = when (mode) {
-    BiometricCryptoMode.SEAL -> BiometricKeyWrap.encryptObject(personId)
-    BiometricCryptoMode.UNWRAP -> BiometricKeyWrap.decryptObject(blob ?: error("Biometric wrap is missing."), personId)
-    BiometricCryptoMode.CONFIRM -> BiometricSessionCipher.cryptoObject()
-}
+internal fun biometricCallback(sink: PromptSink): BiometricPrompt.AuthenticationCallback =
+    object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+            sink.onClosed()
+            sink.onSuccess(result.cryptoObject?.cipher)
+        }
 
-private fun biometricCallback(
-    onResult: (BiometricPrompt.AuthenticationResult) -> Unit,
-    onError: (String) -> Unit,
-    onClosed: () -> Unit,
-): BiometricPrompt.AuthenticationCallback = object : BiometricPrompt.AuthenticationCallback() {
-    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-        onClosed()
-        onResult(result)
-    }
-
-    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-        onClosed()
-        if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
-            errorCode != BiometricPrompt.ERROR_USER_CANCELED
-        ) {
-            onError(errString.toString())
-        } else {
-            onError(BIOMETRIC_PIN_FALLBACK)
+        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+            sink.onClosed()
+            val userChoseOther = errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON || errorCode == BiometricPrompt.ERROR_USER_CANCELED
+            sink.onError(if (userChoseOther) BIOMETRIC_PIN_FALLBACK else errString.toString())
         }
     }
-}

@@ -1,11 +1,12 @@
 package com.pirlruc.medsilo.domain.person
 
+import com.pirlruc.medsilo.domain.lock.SlotBlobFuzz
 import java.util.Random
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Test
 
 /**
- * Seeded regression run of [PersonRegistryFuzz]. ClusterFuzzLite calls the companion directly;
+ * Seeded regression run of [PersonRegistryFuzz] and [SlotBlobFuzz]. ClusterFuzzLite calls the companion directly;
  * this class stays on the normal :domain:test run and starts no libFuzzer campaign.
  */
 class PersonRegistryFuzzTest {
@@ -18,6 +19,7 @@ class PersonRegistryFuzzTest {
             val body = ByteArray(random.nextInt(MAX_BYTES))
             random.nextBytes(body)
             assertDoesNotThrow { PersonRegistryFuzz.fuzzerTestOneInput(body) }
+            assertDoesNotThrow { SlotBlobFuzz.fuzzerTestOneInput(body) }
         }
         listOf("a|b|c\n|\n||\n\n#x", "default|x|\u0000\nanna|y|z|w\n", "‮|a|b").forEach {
             assertDoesNotThrow { PersonRegistryFuzz.fuzzerTestOneInput(it.toByteArray()) }

@@ -24,9 +24,12 @@ class PersonRegistryTest {
     }
 
     @Test
-    fun keysArePrefixedOnlyForNonOwners() {
-        assertEquals("sqlcipher_wrap_pin", PersonKeys.of("default", "sqlcipher_wrap_pin"))
-        assertEquals("person.anna.sqlcipher_wrap_pin", PersonKeys.of("anna", "sqlcipher_wrap_pin"))
+    fun removeRefusesTheOwnerAndUnknownPeople() {
+        val anna = checkNotNull(PersonRegistry.add(PersonRegistry.missing(), "Anna"))
+        val rows = PersonRegistry.missing() + anna
+        assertEquals(listOf("default"), PersonRegistry.remove(rows, "anna")?.map { it.id })
+        assertNull(PersonRegistry.remove(rows, "default"))
+        assertNull(PersonRegistry.remove(rows, "ghost"))
         assertEquals(PersonRegistry.DEFAULT_ID, PersonSelection().id)
     }
 

@@ -9,6 +9,9 @@ import org.junit.Test
 
 class HomeViewModelTest {
     private class FakePeople(var active: String = "default", var switchOk: Boolean = true) : PeopleSource {
+        val missingKeys = mutableSetOf<String>()
+        var deleteOk = true
+
         val rows = PersonRegistry.missing().toMutableList()
 
         override fun people(): List<PersonRecord> = rows.toList()
@@ -19,6 +22,14 @@ class HomeViewModelTest {
             val created = PersonRegistry.add(rows, name) ?: return null
             rows += created
             return created
+        }
+
+        override fun available(id: String): Boolean = id !in missingKeys
+
+        override fun delete(id: String): Boolean {
+            if (!deleteOk) return false
+            rows.removeAll { it.id == id }
+            return true
         }
 
         override fun switchTo(id: String): Boolean {
@@ -63,5 +74,31 @@ class HomeViewModelTest {
         assertTrue(model.state.value.switchFailed)
         model.onEvent(HomeEvent.ClearErrors)
         assertFalse(model.state.value.switchFailed)
+    }
+
+    @Test
+    fun deleteRemovesTheRowAndReportsFailure() {
+        val source = FakePeople()
+        val model = HomeViewModel(source)
+        model.onEvent(HomeEvent.Add("Anna"))
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(listOf("default"), model.state.value.people.map { it.id })
+        assertFalse(model.state.value.deleteFailed)
+        source.deleteOk = false
+        model.onEvent(HomeEvent.Delete("default"))
+        assertTrue(model.state.value.deleteFailed)
+        model.onEvent(HomeEvent.ClearErrors)
+        assertFalse(model.state.value.deleteFailed)
+    }
+
+    @Test
+    fun rowsWithoutAKeyAreUnavailable() {
+        val source = FakePeople()
+        val model = HomeViewModel(source)
+        model.onEvent(HomeEvent.Add("Anna"))
+        source.missingKeys += "anna"
+        model.onEvent(HomeEvent.ClearErrors)
+        model.onEvent(HomeEvent.Delete("ghost"))
+        assertEquals(setOf("anna"), model.state.value.unavailable)
     }
 }

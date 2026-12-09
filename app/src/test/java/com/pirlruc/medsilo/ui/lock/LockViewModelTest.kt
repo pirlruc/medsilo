@@ -1,906 +1,526 @@
 package com.pirlruc.medsilo.ui.lock
 
-import androidx.biometric.BiometricPrompt
-import com.pirlruc.medsilo.R
-import com.pirlruc.medsilo.data.security.AppLockRepository
-import com.pirlruc.medsilo.data.security.DatabaseKeySession
-import com.pirlruc.medsilo.domain.lock.AppLockCrypto
-import com.pirlruc.medsilo.domain.lock.PinLockoutPolicy
-import java.security.Key
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.spec.GCMParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import com.pirlruc.medsilo.domain.lock.Keyring
+import com.pirlruc.medsilo.domain.lock.LockoutSample
+import com.pirlruc.medsilo.domain.lock.SlotStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+internal class MemorySlots : SlotStore {
+    val slots = LinkedHashMap<String, ByteArray>()
+    var failWrites = false
+    var failOn: String? = null
+    var crash: RuntimeException? = null
+
+    override fun read(slot: String): ByteArray? = slots[slot]?.copyOf()
+
+    override fun present(slot: String): Boolean = slots.containsKey(slot)
+
+    override fun commit(changes: Map<String, ByteArray?>): Boolean {
+        crash?.let { throw it }
+        if (failWrites || failOn in changes.keys) return false
+        changes.forEach { (slot, value) -> if (value == null) slots.remove(slot) else slots[slot] = value.copyOf() }
+        return true
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class LockViewModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
+    private val store = MemorySlots()
+    private val source = SoftwareCipherSource()
+    private var sample = LockoutSample(1_000_000L, 1_000L, 1)
+    private var opened = 0
+    private var closed = 0
+    private val recovery = "ABCD-1234-EFGH-5678"
 
     @Before
-    fun setMainDispatcher() {
+    fun setUp() {
         Dispatchers.setMain(dispatcher)
     }
 
     @After
-    fun resetMainDispatcher() {
+    fun tearDown() {
         Dispatchers.resetMain()
     }
 
-    @Test
-    fun emptyPinDoesNotUnlockOrCountAsFailure() {
-        val store = FakeAppLock()
-        val viewModel = LockViewModel(store, dispatcher, { 1L })
-        viewModel.unlockWithPin()
-        assertFalse(viewModel.state.value.unlocked)
-        assertTrue(viewModel.state.value.error!!.contains("4–8"))
-        assertEquals(0, store.failedUnlockAttempts())
-    }
+    private fun keyring() = Keyring(store, { sample })
 
-    @Test
-    fun fiveFailedPinsStartLockoutThenCorrectPinWorksAfterCooldown() {
-        val store = FakeAppLock()
-        var now = 1_000_000L
-        val viewModel = LockViewModel(store, dispatcher, { now })
-        repeat(PinLockoutPolicy.ATTEMPTS_BEFORE_LOCKOUT) {
-            viewModel.setPin("0000")
-            viewModel.unlockWithPin()
-        }
-        assertFalse(viewModel.state.value.unlocked)
-        assertTrue(viewModel.state.value.error!!.contains("Too many"))
-        viewModel.setPin("1234")
-        viewModel.unlockWithPin()
-        assertFalse(viewModel.state.value.unlocked)
-        now += PinLockoutPolicy.INITIAL_LOCKOUT_MS + 1
-        viewModel.setPin("1234")
-        viewModel.unlockWithPin()
-        assertTrue(viewModel.state.value.unlocked)
-        assertEquals(0, store.failedUnlockAttempts())
-    }
-
-    @Test
-    fun rotateRecoveryRequiresPin() {
-        val store = FakeAppLock()
-        val viewModel = LockViewModel(store, dispatcher, { 1L })
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestRotateRecovery()
-        assertEquals(SensitiveLockAction.ROTATE_RECOVERY, viewModel.state.value.pendingSensitiveAction)
-        viewModel.setPin("0000")
-        viewModel.confirmSensitiveAction()
-        assertNull(viewModel.state.value.newRecoveryCode)
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        assertTrue(viewModel.state.value.newRecoveryCode != null)
-        assertTrue(store.recovery != FakeAppLock.INITIAL_RECOVERY)
-    }
-
-    @Test
-    fun backgroundRelockKeepsUnsavedRecoveryCode() {
-        val store = FakeAppLock()
-        val viewModel = LockViewModel(store, dispatcher, { 1L })
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestRotateRecovery()
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        val code = viewModel.state.value.newRecoveryCode
-        assertTrue(code != null)
-        viewModel.onAppBackgrounded()
-        assertFalse(viewModel.state.value.unlocked)
-        assertEquals(code, viewModel.state.value.newRecoveryCode)
-    }
-
-    @Test
-    fun backgroundDoesNotLockDuringBiometricPrompt() {
-        val store = FakeAppLock()
-        val viewModel = LockViewModel(store, dispatcher, { 1L })
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.setBiometricPromptActive(true)
-        viewModel.onAppBackgrounded()
-        assertTrue(viewModel.state.value.unlocked)
-    }
-
-    @Test
-    fun backgroundDoesNotLockWhileFilePickerIsOpen() {
-        val store = FakeAppLock()
-        val viewModel = LockViewModel(store, dispatcher, { 1L })
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.setExternalUiActive(true)
-        viewModel.onAppBackgrounded()
-        assertTrue(viewModel.state.value.unlocked)
-        assertTrue(viewModel.state.value.externalUiActive)
-        viewModel.setExternalUiActive(false)
-        assertFalse(viewModel.state.value.externalUiActive)
-        viewModel.onAppBackgrounded()
-        assertFalse(viewModel.state.value.unlocked)
-    }
-
-    @Test
-    fun overlappingPickersKeepSessionUntilTheLastCloses() {
-        val store = FakeAppLock()
-        val viewModel = LockViewModel(store, dispatcher, { 1L })
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.setExternalUiActive(true)
-        viewModel.setExternalUiActive(true)
-        viewModel.setExternalUiActive(false)
-        viewModel.onAppBackgrounded()
-        assertTrue(viewModel.state.value.unlocked)
-        viewModel.setExternalUiActive(false)
-        viewModel.onAppBackgrounded()
-        assertFalse(viewModel.state.value.unlocked)
-    }
-
-    @Test
-    fun completeSetupProvisionsWrappedKey() {
-        val keys = FakeDatabaseKeys()
-        var opened = 0
-        val viewModel = LockViewModel(FakeAppLock(setup = false), dispatcher, { 1L }, keys, openDatabase = { opened += 1 })
-        viewModel.setPin("1234")
-        viewModel.setPinConfirm("1234")
-        viewModel.setRecoveryConfirm(true)
-        viewModel.completeSetup()
-        assertTrue(viewModel.state.value.unlocked)
-        assertEquals(1, keys.provisionCalls)
-        assertEquals(1, opened)
-    }
-
-    @Test
-    fun completeSetupRollsBackWrapsWhenLockStoreFails() {
-        val keys = FakeDatabaseKeys()
-        val viewModel = LockViewModel(FakeAppLock(setup = false, failSetup = true), dispatcher, { 1L }, keys)
-        viewModel.setPin("1234")
-        viewModel.setPinConfirm("1234")
-        viewModel.setRecoveryConfirm(true)
-        viewModel.completeSetup()
-        assertFalse(viewModel.state.value.setupComplete)
-        assertFalse(viewModel.state.value.unlocked)
-        assertEquals(1, keys.provisionCalls)
-        assertEquals(1, keys.evictCalls)
-        assertTrue(keys.discardCalls >= 2)
-        assertFalse(keys.isSessionOpen())
-        assertEquals("Could not store the lock.", viewModel.state.value.error)
-    }
-
-    @Test
-    fun biometricColdStartRequiresPin() {
-        val keys = FakeDatabaseKeys()
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys)
-        viewModel.unlockWithBiometric()
-        assertFalse(viewModel.state.value.unlocked)
-        assertTrue(viewModel.state.value.error!!.contains("PIN"))
-    }
-
-    @Test
-    fun staleBiometricKeyStopsAutoPromptUntilPin() {
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        keys.persistBiometricWrap(byteArrayOf(1, 2, 3))
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys)
-        viewModel.setBiometric(true)
-        viewModel.setBiometricAvailable(true)
-        onBiometricError(viewModel, BIOMETRIC_KEY_RESET)
-        assertTrue(viewModel.state.value.pinFallback)
-        assertEquals(BIOMETRIC_KEY_RESET, viewModel.state.value.error)
-        assertNull(keys.biometricWrapBlob())
-        assertFalse(shouldAutoPrompt(viewModel.state.value))
-    }
-
-    @Test
-    fun databaseOpenFailureStaysOnTheLockScreen() {
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        val viewModel =
-            LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys, openDatabase = { error("file is not a database") })
-        viewModel.unlockWithBiometric()
-        assertFalse(viewModel.state.value.unlocked)
-        assertEquals("file is not a database", viewModel.state.value.error)
-        assertFalse(viewModel.state.value.working)
-    }
-
-    @Test
-    fun biometricWorksWhenSessionAlreadyOpen() {
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        var opened = 0
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys, openDatabase = { opened += 1 })
-        viewModel.unlockWithBiometric()
-        assertTrue(viewModel.state.value.unlocked)
-        assertEquals(1, opened)
-    }
-
-    @Test
-    fun pinUnlockOnLegacyShowsUpgradeUntilConfirm() {
-        val keys = FakeDatabaseKeys(upgrade = true)
-        var opened = 0
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys, openDatabase = { opened += 1 })
-        viewModel.setPin("1234")
-        viewModel.unlockWithPin()
-        assertTrue(viewModel.state.value.wrapUpgradeRequired)
-        assertFalse(viewModel.state.value.unlocked)
-        assertEquals(0, opened)
-        viewModel.completeWrapUpgrade()
-        assertFalse(viewModel.state.value.unlocked)
-        assertEquals(0, keys.finishMigrationCalls)
-        viewModel.setUpgradeRecoveryConfirm(true)
-        viewModel.completeWrapUpgrade()
-        assertTrue(viewModel.state.value.unlocked)
-        assertEquals(1, keys.finishMigrationCalls)
-        assertEquals(1, opened)
-    }
-
-    @Test
-    fun rotateRecoveryRewrapsKey() {
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys)
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestRotateRecovery()
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        assertTrue(keys.lastRewrapRecovery != null)
-    }
-
-    @Test
-    fun provisionFailureDoesNotMarkLockReady() {
-        val store = FakeAppLock(setup = false)
-        val keys = FakeDatabaseKeys(provisionOk = false)
-        val viewModel = LockViewModel(store, dispatcher, { 1L }, keys)
-        viewModel.setPin("1234")
-        viewModel.setPinConfirm("1234")
-        viewModel.setRecoveryConfirm(true)
-        viewModel.completeSetup()
-        assertFalse(store.isSetup())
-        assertEquals(0, store.setupCalls)
-        assertEquals(1, keys.provisionCalls)
-        assertFalse(viewModel.state.value.setupComplete)
-        assertFalse(viewModel.state.value.unlocked)
-    }
-
-    @Test
-    fun rotateRecoveryRollsBackWrapWhenHashStoreFails() {
-        val store = FakeAppLock(failRotate = true)
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        val viewModel = LockViewModel(store, dispatcher, { 1L }, keys)
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestRotateRecovery()
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        assertEquals(1, keys.rollbackWrapCalls)
-        assertTrue(viewModel.state.value.error!!.contains("rotate"))
-    }
-
-    @Test
-    fun recoverRewrapsPin() {
-        val keys = FakeDatabaseKeys()
-        var opened = 0
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys, openDatabase = { opened += 1 })
-        viewModel.showRecover(true)
-        viewModel.setRecoveryTyped(FakeAppLock.INITIAL_RECOVERY)
-        viewModel.setPinConfirm("5678")
-        viewModel.recoverAndResetPin()
-        assertTrue(viewModel.state.value.unlocked)
-        assertEquals("5678", keys.lastRewrapPin)
-        assertEquals(1, opened)
-    }
-
-    @Test
-    fun unlockClearsWorkingFlag() {
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L })
-        viewModel.unlockWithPinGiven("1234")
-        assertFalse(viewModel.state.value.working)
-    }
-
-    @Test
-    fun biometricUnwrapOpensColdSession() {
-        val keys = FakeDatabaseKeys()
-        var opened = 0
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys, openDatabase = { opened += 1 })
-        viewModel.unlockWithUnwrappedKey(ByteArray(32) { 1 })
-        assertTrue(viewModel.state.value.unlocked)
-        assertTrue(keys.sessionOpen)
-        assertEquals(1, opened)
-        assertFalse(viewModel.state.value.pinFallback)
-    }
-
-    @Test
-    fun wrapUpgradeRollsBackWhenRecoveryHashFails() {
-        val store = FakeAppLock(failRotate = true)
-        val keys = FakeDatabaseKeys(upgrade = true)
-        val viewModel = LockViewModel(store, dispatcher, { 1L }, keys)
-        viewModel.setPin("1234")
-        viewModel.unlockWithPin()
-        assertTrue(viewModel.state.value.wrapUpgradeRequired)
-        viewModel.setUpgradeRecoveryConfirm(true)
-        viewModel.completeWrapUpgrade()
-        assertEquals(1, keys.finishMigrationCalls)
-        assertEquals(1, keys.rollbackWrapCalls)
-        assertTrue(viewModel.state.value.error!!.contains("recovery"))
-        assertTrue(viewModel.state.value.wrapUpgradeRequired)
-        assertFalse(viewModel.state.value.unlocked)
-    }
-
-    @Test
-    fun recoverRollsBackWrapWhenPinResetFails() {
-        val store = FakeAppLock(failReset = true)
-        val keys = FakeDatabaseKeys()
-        val viewModel = LockViewModel(store, dispatcher, { 1L }, keys)
-        viewModel.showRecover(true)
-        viewModel.setRecoveryTyped(FakeAppLock.INITIAL_RECOVERY)
-        viewModel.setPinConfirm("5678")
-        viewModel.recoverAndResetPin()
-        assertEquals("5678", keys.lastRewrapPin)
-        assertEquals(1, keys.rollbackWrapCalls)
-        assertFalse(viewModel.state.value.unlocked)
-        assertTrue(viewModel.state.value.error!!.contains("PIN"))
-    }
-
-    @Test
-    fun wrapUpgradeClearsAfterSessionEviction() {
-        val main = StandardTestDispatcher()
-        Dispatchers.setMain(main)
-        val keys = FakeDatabaseKeys(upgrade = true)
-        var evicted = 0
-        val viewModel = lockingViewModel(keys) { evicted += 1 }
-        viewModel.setPin("1234")
-        viewModel.unlockWithPin()
-        assertTrue(viewModel.state.value.wrapUpgradeRequired)
-        viewModel.onAppBackgrounded()
-        main.scheduler.advanceTimeBy(1_000)
-        main.scheduler.runCurrent()
-        assertEquals(1, evicted)
-        assertFalse(viewModel.state.value.wrapUpgradeRequired)
-        assertTrue(viewModel.state.value.sessionEvicted)
-        assertFalse(viewModel.state.value.unlocked)
-    }
-
-    @Test
-    fun biometricUnwrapCopiesKeyBeforeCallerZerosIt() {
-        val main = StandardTestDispatcher()
-        Dispatchers.setMain(main)
-        val keys = FakeDatabaseKeys()
-        var opened = 0
-        val viewModel = LockViewModel(FakeAppLock(), main, { 1L }, keys, openDatabase = { opened += 1 })
-        val key = ByteArray(32) { 7 }
-        viewModel.unlockWithUnwrappedKey(key)
-        key.fill(0)
-        main.scheduler.advanceUntilIdle()
-        assertTrue(keys.capturedUnwrapped.contentEquals(ByteArray(32) { 7 }))
-        assertTrue(viewModel.state.value.unlocked)
-        assertEquals(1, opened)
-    }
-
-    @Test
-    fun setupWithBiometricCheckboxWaitsForSeal() {
-        val store = FakeAppLock(setup = false)
-        val viewModel = LockViewModel(store, dispatcher, { 1L }, FakeDatabaseKeys())
-        viewModel.setPin("1234")
-        viewModel.setPinConfirm("1234")
-        viewModel.setRecoveryConfirm(true)
-        viewModel.setBiometric(true)
-        viewModel.completeSetup()
-        assertTrue(viewModel.state.value.unlocked)
-        assertTrue(viewModel.state.value.pendingBiometricSeal)
-        assertFalse(store.biometricEnabled())
-        viewModel.cancelBiometricSeal()
-        assertFalse(viewModel.state.value.pendingBiometricSeal)
-        assertFalse(viewModel.state.value.biometric)
-        assertFalse(store.biometricEnabled())
-    }
-
-    @Test
-    fun backgroundLocksImmediatelyAndEvictsAfterGrace() {
-        val main = StandardTestDispatcher()
-        Dispatchers.setMain(main)
-        val keys = FakeDatabaseKeys()
-        var evicted = 0
-        val viewModel =
-            LockViewModel(
-                FakeAppLock(),
-                dispatcher,
-                { 1L },
-                keys,
-                {},
-                {
-                    evicted += 1
-                    keys.evictSession()
-                },
-                1_000,
-            )
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.onAppBackgrounded()
-        assertFalse(viewModel.state.value.unlocked)
-        assertTrue(keys.sessionOpen)
-        assertEquals(0, evicted)
-        main.scheduler.advanceTimeBy(999)
-        main.scheduler.runCurrent()
-        assertEquals(0, evicted)
-        main.scheduler.advanceTimeBy(1)
-        main.scheduler.runCurrent()
-        assertEquals(1, evicted)
-        assertTrue(viewModel.state.value.sessionEvicted)
-        assertFalse(keys.sessionOpen)
-    }
-
-    @Test
-    fun backgroundDuringBiometricPromptStillEvictsAfterGrace() {
-        val main = StandardTestDispatcher()
-        Dispatchers.setMain(main)
-        val keys = FakeDatabaseKeys()
-        var evicted = 0
-        val viewModel = lockingViewModel(keys) { evicted += 1 }
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.setBiometricPromptActive(true)
-        viewModel.onAppBackgrounded()
-        assertTrue(viewModel.state.value.unlocked)
-        assertTrue(keys.sessionOpen)
-        main.scheduler.advanceTimeBy(1_000)
-        main.scheduler.runCurrent()
-        assertEquals(1, evicted)
-        assertFalse(keys.sessionOpen)
-        assertFalse(viewModel.state.value.unlocked)
-        assertTrue(viewModel.state.value.sessionEvicted)
-    }
-
-    @Test
-    fun backgroundDuringFilePickerStillEvictsAfterGrace() {
-        val main = StandardTestDispatcher()
-        Dispatchers.setMain(main)
-        val keys = FakeDatabaseKeys()
-        var evicted = 0
-        val viewModel = lockingViewModel(keys) { evicted += 1 }
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.setExternalUiActive(true)
-        viewModel.onAppBackgrounded()
-        assertTrue(viewModel.state.value.unlocked)
-        main.scheduler.advanceTimeBy(1_000)
-        main.scheduler.runCurrent()
-        assertEquals(1, evicted)
-        assertFalse(viewModel.state.value.unlocked)
-        assertFalse(keys.sessionOpen)
-    }
-
-    @Test
-    fun foregroundBeforeGraceKeepsTheSession() {
-        val main = StandardTestDispatcher()
-        Dispatchers.setMain(main)
-        val keys = FakeDatabaseKeys()
-        var evicted = 0
-        val viewModel =
-            LockViewModel(
-                FakeAppLock(),
-                dispatcher,
-                { 1L },
-                keys,
-                {},
-                {
-                    evicted += 1
-                    keys.evictSession()
-                },
-                1_000,
-            )
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.onAppBackgrounded()
-        main.scheduler.advanceTimeBy(500)
-        main.scheduler.runCurrent()
-        viewModel.onAppForegrounded()
-        main.scheduler.advanceTimeBy(5_000)
-        main.scheduler.runCurrent()
-        assertEquals(0, evicted)
-        assertFalse(viewModel.state.value.sessionEvicted)
-        assertTrue(keys.sessionOpen)
-        assertFalse(viewModel.state.value.unlocked)
-    }
-
-    private fun lockingViewModel(keys: FakeDatabaseKeys, onEvict: () -> Unit): LockViewModel = LockViewModel(
-        FakeAppLock(),
-        dispatcher,
-        { 1L },
-        keys,
-        {},
-        {
-            onEvict()
-            keys.evictSession()
-        },
-        1_000,
+    private fun model(keyring: Keyring = keyring(), withBiometrics: Boolean = true, graceMs: Long = 1_000L) = LockViewModel(
+        keyring = keyring,
+        computation = dispatcher,
+        openDatabase = { opened += 1 },
+        closeSession = { closed += 1 },
+        sessionGraceMs = graceMs,
+        biometrics = if (withBiometrics) BiometricMasterWrap(source) else null,
     )
 
-    @Test
-    fun toggleBiometricOnAsksForASealAfterThePin() {
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys)
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestToggleBiometric()
-        assertEquals(SensitiveLockAction.TOGGLE_BIOMETRIC, viewModel.state.value.pendingSensitiveAction)
-        assertTrue(viewModel.state.value.pendingBiometricEnabled)
-        viewModel.cancelSensitiveAction()
-        assertNull(viewModel.state.value.pendingSensitiveAction)
-        viewModel.requestToggleBiometric()
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        assertTrue(viewModel.state.value.pendingBiometricSeal)
-        assertFalse(viewModel.state.value.biometric)
+    private fun provisioned(): LockViewModel {
+        assertTrue(keyring().also { it.provision("2468", recovery) }.isProvisioned())
+        return model()
+    }
+
+    private fun unlocked(): LockViewModel = provisioned().also {
+        it.setPin("2468")
+        it.unlockWithPin()
+        assertTrue(it.state.value.unlocked)
+    }
+
+    private fun setUpFresh(pin: String = "2468", confirm: String = pin, saved: Boolean = true, biometric: Boolean = false): LockViewModel {
+        val model = model()
+        model.setPin(pin)
+        model.setPinConfirm(confirm)
+        model.setRecoveryConfirm(saved)
+        model.setBiometric(biometric)
+        return model
     }
 
     @Test
-    fun finishBiometricSealStoresTheWrapAndCancelRestoresTheFlag() {
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        val store = FakeAppLock()
-        val viewModel = LockViewModel(store, dispatcher, { 1L }, keys)
-        val blob = byteArrayOf(1, 2, 3)
-        viewModel.finishBiometricSeal(blob)
-        assertTrue(viewModel.state.value.biometric)
-        assertEquals("Biometric unlock enabled.", viewModel.state.value.status)
-        assertTrue(keys.biometricWrapBlob()!!.contentEquals(blob))
-        viewModel.cancelBiometricSeal()
-        assertTrue(viewModel.state.value.biometric)
-        viewModel.dropBiometricWrap()
-        assertNull(keys.biometricWrapBlob())
-        assertTrue(viewModel.sessionKeyCopy()!!.isNotEmpty())
+    fun freshInstallOffersARecoveryCodeAndValidatesSetup() {
+        val model = setUpFresh(pin = "12")
+        assertFalse(model.state.value.setupComplete)
+        assertTrue(model.state.value.recoveryCode.isNotBlank())
+        model.completeSetup()
+        assertEquals("PIN must be 4–8 digits.", model.state.value.error)
+        model.setPin("2468")
+        model.completeSetup()
+        assertEquals("PIN confirmation does not match.", model.state.value.error)
+        model.setPinConfirm("2468")
+        model.setRecoveryConfirm(false)
+        model.completeSetup()
+        assertEquals("Confirm that you saved the recovery code.", model.state.value.error)
+        assertEquals(0, opened)
     }
 
     @Test
-    fun finishBiometricSealRollsBackWhenTheWrapOrTheFlagCannotBeStored() {
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        keys.persistWrapOk = false
-        val rejected = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys)
-        rejected.finishBiometricSeal(byteArrayOf(9))
-        assertEquals("Could not store biometric unlock.", rejected.state.value.error)
-        assertNull(keys.biometricWrapBlob())
-
-        val store = FakeAppLock(failSetBiometric = true)
-        val accepted = LockViewModel(store, dispatcher, { 1L }, FakeDatabaseKeys(sessionOpen = true))
-        accepted.finishBiometricSeal(byteArrayOf(4))
-        assertEquals("Could not store biometric unlock.", accepted.state.value.error)
-        assertFalse(accepted.state.value.biometric)
+    fun pinFilteringKeepsDigitsOnly() {
+        val model = model()
+        model.setPin("1a2b3c4d5e6f7g8h9")
+        assertEquals("12345678", model.state.value.pin)
+        model.setPinConfirm("x9y")
+        assertEquals("9", model.state.value.pinConfirm)
+        model.setRecoveryTyped("ab-cd")
+        assertEquals("ab-cd", model.state.value.pin)
     }
 
     @Test
-    fun disablingBiometricsClearsTheWrapUntilKeystoreDeletesTheKey() {
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        keys.persistBiometricWrap(byteArrayOf(7))
-        val store = FakeAppLock()
-        store.setBiometricEnabled(true)
-        val viewModel = LockViewModel(store, dispatcher, { 1L }, keys)
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestToggleBiometric()
-        assertFalse(viewModel.state.value.pendingBiometricEnabled)
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        assertNull(keys.biometricWrapBlob())
-        assertTrue(viewModel.state.value.error != null)
+    fun setupProvisionsOpensTheDatabaseAndAsksToSealBiometrics() {
+        val model = setUpFresh(biometric = true)
+        model.completeSetup()
+        val state = model.state.value
+        assertTrue(state.setupComplete && state.unlocked)
+        assertTrue(state.pendingBiometricSeal)
+        assertEquals(1, opened)
+        assertEquals("", state.pin)
+        assertTrue(store.slots.keys.containsAll(listOf("lock.pin", "lock.recovery", "vault.default")))
     }
 
     @Test
-    fun clearNewRecoveryDropsTheDisplayedCode() {
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, FakeDatabaseKeys(sessionOpen = true))
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestRotateRecovery()
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        assertTrue(viewModel.state.value.newRecoveryCode != null)
-        viewModel.clearNewRecovery()
-        assertNull(viewModel.state.value.newRecoveryCode)
-        assertNull(viewModel.state.value.status)
+    fun setupFailureStaysOnTheSetupScreen() {
+        store.failWrites = true
+        val model = setUpFresh()
+        model.completeSetup()
+        assertEquals("Could not store the lock.", model.state.value.error)
+        assertFalse(model.state.value.setupComplete)
+        assertEquals(0, opened)
     }
 
     @Test
-    fun autoPromptAndModeFollowSealWrapAndLockState() {
-        val locked = LockUiState(setupComplete = true, biometric = true, biometricAvailable = true)
-        assertFalse(shouldAutoPrompt(locked.copy(biometric = false)))
-        assertFalse(shouldAutoPrompt(locked.copy(biometricAvailable = false)))
-        assertFalse(shouldAutoPrompt(locked.copy(working = true)))
-        assertTrue(shouldAutoPrompt(locked.copy(pendingBiometricSeal = true, unlocked = true)))
-        assertTrue(shouldAutoPrompt(locked))
-        assertFalse(shouldAutoPrompt(locked.copy(unlocked = true)))
-        assertFalse(shouldAutoPrompt(locked.copy(recovering = true)))
-        assertFalse(shouldAutoPrompt(locked.copy(pinFallback = true)))
-        assertFalse(shouldAutoPrompt(locked.copy(setupComplete = false)))
-
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, FakeDatabaseKeys(sessionOpen = true))
-        assertEquals(BiometricCryptoMode.CONFIRM, promptMode(viewModel.state.value, viewModel))
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestToggleBiometric()
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        assertEquals(BiometricCryptoMode.SEAL, promptMode(viewModel.state.value, viewModel))
-        viewModel.finishBiometricSeal(byteArrayOf(1, 2, 3, 4))
-        assertEquals(BiometricCryptoMode.UNWRAP, promptMode(viewModel.state.value, viewModel))
-        viewModel.dropBiometricWrap()
-        assertEquals(BiometricCryptoMode.CONFIRM, promptMode(viewModel.state.value, viewModel))
+    fun correctPinUnlocksAndOpensTheDatabase() {
+        val model = unlocked()
+        assertEquals(1, opened)
+        assertNull(model.state.value.error)
+        assertEquals("", model.state.value.pin)
     }
 
     @Test
-    fun biometricErrorsDropAResetKeyAndSkipThePinFallbackMessage() {
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        keys.persistBiometricWrap(byteArrayOf(9))
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys)
-        onBiometricError(viewModel, BIOMETRIC_PIN_FALLBACK)
-        assertTrue(viewModel.state.value.pinFallback)
-        assertNull(viewModel.state.value.error)
-        assertTrue(keys.biometricWrapBlob() != null)
-
-        onBiometricError(viewModel, "sensor busy")
-        assertEquals("sensor busy", viewModel.state.value.error)
-
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestToggleBiometric()
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        onBiometricError(viewModel, BIOMETRIC_KEY_RESET)
-        assertNull(keys.biometricWrapBlob())
-        assertTrue(viewModel.state.value.pinFallback)
-        assertEquals(BIOMETRIC_KEY_RESET, viewModel.state.value.error)
-        assertFalse(viewModel.state.value.pendingBiometricSeal)
+    fun emptyTapIsNotAnAttemptAndWrongPinsLockOut() {
+        val model = provisioned()
+        model.unlockWithPin()
+        assertEquals("Enter a 4–8 digit PIN.", model.state.value.error)
+        assertFalse(store.slots.containsKey("lock.lockout"))
+        model.setPin("0000")
+        model.unlockWithPin()
+        assertEquals("Incorrect PIN.", model.state.value.error)
+        repeat(4) { model.unlockWithPin() }
+        assertTrue(model.state.value.error!!.startsWith("Too many attempts"))
+        model.setPin("2468")
+        model.unlockWithPin()
+        assertTrue(model.state.value.error!!.startsWith("Too many attempts"))
+        assertFalse(model.state.value.unlocked)
+        assertEquals(0, opened)
     }
 
     @Test
-    fun biometricResultSealsUnwrapsAndConfirms() {
-        val key = aesKey()
-        val keys = FakeDatabaseKeys(sessionOpen = true)
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L }, keys)
-        viewModel.unlockWithPinGiven("1234")
-        viewModel.requestToggleBiometric()
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        applyBiometricResult(viewModel, authResult(null))
-        assertEquals("Could not enable biometric unlock.", viewModel.state.value.error)
-
-        viewModel.requestToggleBiometric()
-        viewModel.setPin("1234")
-        viewModel.confirmSensitiveAction()
-        applyBiometricResult(viewModel, authResult(encryptCipher(key)))
-        assertTrue(viewModel.state.value.biometric)
-        val blob = keys.biometricWrapBlob()
-        assertTrue(blob != null && blob.size > 12)
-
-        applyBiometricResult(viewModel, authResult(null))
-        assertTrue(viewModel.state.value.pinFallback)
-
-        viewModel.showPinFallback()
-        applyBiometricResult(viewModel, authResult(decryptCipher(key, blob!!)))
-        assertTrue(viewModel.state.value.unlocked)
-        assertFalse(viewModel.state.value.pinFallback)
-
-        viewModel.dropBiometricWrap()
-        applyBiometricResult(viewModel, authResult(encryptCipher(key)))
-        assertTrue(viewModel.state.value.unlocked)
-        applyBiometricResult(viewModel, authResult(null))
-        assertEquals("Biometric unlock failed", viewModel.state.value.error)
+    fun unsupportedPinSlotReportsAnUnlockFailure() {
+        val model = provisioned()
+        store.slots["lock.pin"] = byteArrayOf(9) + ByteArray(80)
+        model.setPin("2468")
+        model.unlockWithPin()
+        assertEquals("Could not unlock the records.", model.state.value.error)
     }
 
     @Test
-    fun setupRejectsAShortOrMismatchedPinAndPersonSwitchLocksAgain() {
-        val viewModel = LockViewModel(FakeAppLock(setup = false), dispatcher, { 1L })
-        viewModel.setPin("12")
-        viewModel.setPinConfirm("12")
-        viewModel.setRecoveryConfirm(true)
-        viewModel.completeSetup()
-        assertEquals("PIN must be 4–8 digits.", viewModel.state.value.error)
-        viewModel.setPin("1234")
-        viewModel.setPinConfirm("5678")
-        viewModel.completeSetup()
-        assertEquals("PIN confirmation does not match.", viewModel.state.value.error)
-        viewModel.setPinConfirm("1234")
-        viewModel.completeSetup()
-        assertTrue(viewModel.state.value.unlocked)
-        viewModel.lockForPersonSwitch()
-        assertFalse(viewModel.state.value.unlocked)
-        assertEquals("", viewModel.state.value.pin)
-        viewModel.showRecover(true)
-        viewModel.setRecoveryTyped("WRONGCODEWRONGCODE")
-        viewModel.setPinConfirm("1234")
-        viewModel.recoverAndResetPin()
-        assertEquals("Recovery code does not match.", viewModel.state.value.error)
-        assertFalse(viewModel.state.value.unlocked)
+    fun recoveryResetsThePinAndUnlocks() {
+        val model = provisioned()
+        model.showRecover(true)
+        assertTrue(model.state.value.recovering)
+        model.setRecoveryTyped(recovery)
+        model.setPinConfirm("12")
+        model.recoverAndResetPin()
+        assertEquals("Choose a new 4–8 digit PIN.", model.state.value.error)
+        model.setPinConfirm("1357")
+        model.setRecoveryTyped("WRONG-CODE")
+        model.recoverAndResetPin()
+        assertEquals("Recovery code does not match.", model.state.value.error)
+        model.setRecoveryTyped(recovery)
+        model.recoverAndResetPin()
+        assertTrue(model.state.value.unlocked)
+        assertFalse(model.state.value.recovering)
+        assertEquals(1, opened)
+        val again = model()
+        again.setPin("2468")
+        again.unlockWithPin()
+        assertFalse(again.state.value.unlocked)
+        again.setPin("1357")
+        again.unlockWithPin()
+        assertTrue(again.state.value.unlocked)
     }
 
     @Test
-    fun userTextKeepsTheEnglishFallbackWithoutResources() {
-        val viewModel = LockViewModel(FakeAppLock(), dispatcher, { 1L })
-        assertEquals("Could not store the lock.", viewModel.userText(R.string.lock_store_failed, "Could not store the lock."))
+    fun rotatingRecoveryNeedsThePinAndInvalidatesTheOldCode() {
+        val model = unlocked()
+        model.requestRotateRecovery()
+        assertEquals(SensitiveLockAction.ROTATE_RECOVERY, model.state.value.pendingSensitiveAction)
+        model.setPin("0000")
+        model.confirmSensitiveAction()
+        assertEquals("Incorrect PIN.", model.state.value.error)
+        model.setPin("2468")
+        model.confirmSensitiveAction()
+        val code = checkNotNull(model.state.value.newRecoveryCode)
+        assertNull(model.state.value.pendingSensitiveAction)
+        model.clearNewRecovery()
+        assertNull(model.state.value.newRecoveryCode)
+        assertEquals(com.pirlruc.medsilo.domain.lock.Unlock.Wrong, keyring().unlockWithRecovery(recovery))
+        assertEquals(com.pirlruc.medsilo.domain.lock.Unlock.Ok, keyring().unlockWithRecovery(code))
     }
 
-    private fun aesKey(): Key = KeyGenerator.getInstance("AES").apply { init(128) }.generateKey()
-
-    private fun encryptCipher(key: Key): Cipher = Cipher.getInstance("AES/GCM/NoPadding").also { it.init(Cipher.ENCRYPT_MODE, key) }
-
-    private fun decryptCipher(key: Key, blob: ByteArray): Cipher = Cipher.getInstance("AES/GCM/NoPadding").also {
-        it.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob.copyOfRange(0, 12)))
+    @Test
+    fun rotationWriteFailureIsReported() {
+        val model = unlocked()
+        model.requestRotateRecovery()
+        model.setPin("2468")
+        store.failOn = "lock.recovery"
+        model.confirmSensitiveAction()
+        assertEquals("Could not rotate recovery code.", model.state.value.error)
     }
 
-    private fun authResult(cipher: Cipher?): BiometricPrompt.AuthenticationResult {
-        val ctor = BiometricPrompt.AuthenticationResult::class.java.getDeclaredConstructor(
-            BiometricPrompt.CryptoObject::class.java,
-            Int::class.javaPrimitiveType,
-        )
-        ctor.isAccessible = true
-        return ctor.newInstance(
-            cipher?.let { BiometricPrompt.CryptoObject(it) },
-            BiometricPrompt.AUTHENTICATION_RESULT_TYPE_BIOMETRIC,
-        ) as BiometricPrompt.AuthenticationResult
+    @Test
+    fun changingThePinNeedsTheCurrentPinAndAValidNewOne() {
+        val model = unlocked()
+        model.requestChangePin()
+        model.setPin("2468")
+        model.setPinConfirm("")
+        model.confirmSensitiveAction()
+        assertEquals("Choose a new 4–8 digit PIN.", model.state.value.error)
+        model.setPinConfirm("9753")
+        store.failOn = "lock.pin"
+        model.confirmSensitiveAction()
+        assertEquals("Could not reset PIN.", model.state.value.error)
+        store.failOn = null
+        model.confirmSensitiveAction()
+        assertEquals("PIN changed.", model.state.value.status)
+        assertNull(model.state.value.pendingSensitiveAction)
+        assertEquals(com.pirlruc.medsilo.domain.lock.Unlock.Wrong, keyring().unlockWithPin("2468"))
+        assertEquals(com.pirlruc.medsilo.domain.lock.Unlock.Ok, keyring().unlockWithPin("9753"))
     }
 
-    private fun LockViewModel.unlockWithPinGiven(pin: String) {
-        setPin(pin)
-        unlockWithPin()
-        assertTrue(state.value.unlocked)
-    }
-}
-
-private class FakeAppLock(
-    private var setup: Boolean = true,
-    private val failRotate: Boolean = false,
-    private val failSetup: Boolean = false,
-    private val failReset: Boolean = false,
-    private val failSetBiometric: Boolean = false,
-) : AppLockRepository {
-    var pin: String = "1234"
-    var recovery: String = INITIAL_RECOVERY
-    var setupCalls: Int = 0
-    private var biometric = false
-    private var attempts = 0
-    private var lockoutUntil = 0L
-
-    override fun isSetup(): Boolean = setup
-
-    override fun biometricEnabled(): Boolean = biometric
-
-    override fun setBiometricEnabled(enabled: Boolean): Boolean {
-        if (failSetBiometric) return false
-        biometric = enabled
-        return true
+    @Test
+    fun cancellingASensitiveActionClearsTheFields() {
+        val model = unlocked()
+        model.requestToggleBiometric()
+        model.setPin("1")
+        model.cancelSensitiveAction()
+        assertNull(model.state.value.pendingSensitiveAction)
+        assertEquals("", model.state.value.pin)
+        model.confirmSensitiveAction()
+        assertNull(model.state.value.error)
     }
 
-    override fun setup(pin: String, recoveryCode: String, biometric: Boolean): Boolean {
-        setupCalls += 1
-        if (failSetup || !AppLockCrypto.pinOk(pin)) return false
-        this.pin = pin
-        recovery = AppLockCrypto.normalizeRecovery(recoveryCode)
-        this.biometric = biometric
-        setup = true
-        clearUnlockFailures()
-        return true
+    @Test
+    fun biometricEnableSealsAndDisableRemovesTheSlotAndKey() {
+        val model = unlocked()
+        model.requestToggleBiometric()
+        model.setPin("2468")
+        model.confirmSensitiveAction()
+        assertTrue(model.state.value.pendingBiometricSeal)
+        val cipher = checkNotNull(model.prepareBiometric())
+        model.onBiometricSuccess(cipher)
+        assertTrue(model.state.value.biometric)
+        assertNotNull(store.slots["lock.biometric"])
+        assertEquals("Biometric unlock enabled.", model.state.value.status)
+        model.requestToggleBiometric()
+        model.setPin("2468")
+        model.confirmSensitiveAction()
+        assertFalse(model.state.value.biometric)
+        assertNull(store.slots["lock.biometric"])
+        assertEquals(1, source.deletes)
     }
 
-    override fun verifyPin(pin: String): Boolean = pin == this.pin
-
-    override fun verifyRecovery(code: String): Boolean = AppLockCrypto.normalizeRecovery(code) == recovery
-
-    override fun resetPin(newPin: String): Boolean {
-        if (failReset || !AppLockCrypto.pinOk(newPin)) return false
-        pin = newPin
-        clearUnlockFailures()
-        return true
+    @Test
+    fun sealFailureLeavesBiometricsOff() {
+        val model = setUpFresh(biometric = true)
+        model.completeSetup()
+        model.onBiometricSuccess(null)
+        assertEquals("Could not store biometric unlock.", model.state.value.error)
+        assertFalse(model.state.value.pendingBiometricSeal)
+        assertNull(store.slots["lock.biometric"])
+        model.cancelBiometricSeal()
+        assertFalse(model.state.value.biometric)
     }
 
-    override fun rotateRecovery(newCode: String): Boolean {
-        if (failRotate) return false
-        val normalized = AppLockCrypto.normalizeRecovery(newCode)
-        if (normalized.length < 16) return false
-        recovery = normalized
-        return true
+    @Test
+    fun coldStartBiometricUnlockOpensTheMasterWithoutThePin() {
+        val first = unlocked()
+        first.requestToggleBiometric()
+        first.setPin("2468")
+        first.confirmSensitiveAction()
+        first.onBiometricSuccess(checkNotNull(first.prepareBiometric()))
+        opened = 0
+        val cold = model()
+        assertTrue(cold.state.value.biometric)
+        cold.onBiometricSuccess(checkNotNull(cold.prepareBiometric()))
+        assertTrue(cold.state.value.unlocked)
+        assertEquals(1, opened)
     }
 
-    override fun failedUnlockAttempts(): Int = attempts
-
-    override fun pinLockoutUntilMs(): Long = lockoutUntil
-
-    override fun recordFailedUnlock(nowMs: Long) {
-        attempts += 1
-        lockoutUntil = nowMs + PinLockoutPolicy.lockoutMs(attempts)
+    @Test
+    fun biometricMasterOfAnotherKeyringFallsBackToThePin() {
+        val first = unlocked()
+        first.requestToggleBiometric()
+        first.setPin("2468")
+        first.confirmSensitiveAction()
+        first.onBiometricSuccess(checkNotNull(first.prepareBiometric()))
+        store.slots["vault.default"] = ByteArray(80) { 1 }
+        val cold = model()
+        cold.onBiometricSuccess(checkNotNull(cold.prepareBiometric()))
+        assertFalse(cold.state.value.unlocked)
+        assertTrue(cold.state.value.pinFallback)
+        assertEquals("Unlock with biometrics failed. Enter PIN.", cold.state.value.error)
     }
 
-    override fun clearUnlockFailures() {
-        attempts = 0
-        lockoutUntil = 0L
+    @Test
+    fun invalidatedBiometricKeyDropsTheSlotAndShowsThePin() {
+        val first = unlocked()
+        first.requestToggleBiometric()
+        first.setPin("2468")
+        first.confirmSensitiveAction()
+        first.onBiometricSuccess(checkNotNull(first.prepareBiometric()))
+        source.failure = KeyPermanentlyInvalidatedException("enrolled")
+        val cold = model()
+        assertNull(cold.prepareBiometric())
+        assertNull(store.slots["lock.biometric"])
+        assertEquals("Biometrics changed. Enter PIN.", cold.state.value.error)
+        assertTrue(cold.state.value.pinFallback)
+        assertFalse(cold.state.value.biometric)
+        assertEquals(1, source.deletes)
     }
 
-    companion object {
-        const val INITIAL_RECOVERY: String = "ABCD1234EFGH5678"
-    }
-}
-
-private class FakeDatabaseKeys(
-    var sessionOpen: Boolean = false,
-    var upgrade: Boolean = false,
-    var provisionOk: Boolean = true,
-) : DatabaseKeySession {
-    var provisionCalls: Int = 0
-    var finishMigrationCalls: Int = 0
-    var rollbackWrapCalls: Int = 0
-    var discardCalls: Int = 0
-    var evictCalls: Int = 0
-    var lastRewrapPin: String? = null
-    var lastRewrapRecovery: String? = null
-    var capturedUnwrapped: ByteArray? = null
-    var persistWrapOk: Boolean = true
-    private var sessionKey: ByteArray? = if (sessionOpen) ByteArray(32) else null
-    private var biometricWrap: ByteArray? = null
-
-    override fun isSessionOpen(): Boolean = sessionOpen
-
-    override fun sessionKeyOrNull(): ByteArray? = sessionKey?.copyOf()
-
-    override fun needsWrapUpgrade(): Boolean = upgrade
-
-    override fun provision(pin: String, recovery: String): Boolean {
-        provisionCalls += 1
-        if (!provisionOk) return false
-        sessionOpen = true
-        sessionKey = ByteArray(32)
-        upgrade = false
-        return true
+    @Test
+    fun notAuthenticatedAndMissingPiecesKeepTheKeyAndShowThePin() {
+        val first = unlocked()
+        first.requestToggleBiometric()
+        first.setPin("2468")
+        first.confirmSensitiveAction()
+        first.onBiometricSuccess(checkNotNull(first.prepareBiometric()))
+        source.failure = android.security.keystore.UserNotAuthenticatedException()
+        val cold = model()
+        assertNull(cold.prepareBiometric())
+        assertNotNull(store.slots["lock.biometric"])
+        assertEquals(0, source.deletes)
+        assertTrue(cold.state.value.biometric)
+        source.failure = null
+        assertNull(model(withBiometrics = false).prepareBiometric())
+        store.slots.remove("lock.biometric")
+        assertNull(model().prepareBiometric())
+        cold.showPinFallback()
+        assertTrue(cold.state.value.pinFallback)
+        cold.setBiometricAvailable(true)
+        assertTrue(cold.state.value.biometricAvailable)
     }
 
-    override fun unlockWithPin(pin: String): Boolean {
-        sessionOpen = true
-        sessionKey = ByteArray(32)
-        return true
+    @Test
+    fun backgroundingShowsTheOverlayAndKeepsTheMasterUntilTheGraceEnds() {
+        val model = unlocked()
+        model.onAppBackgrounded()
+        assertFalse(model.state.value.unlocked)
+        assertEquals(0, closed)
+        dispatcher.scheduler.advanceTimeBy(999L)
+        model.onAppForegrounded()
+        dispatcher.scheduler.advanceTimeBy(5_000L)
+        assertEquals(0, closed)
+        assertFalse(model.state.value.sessionEvicted)
     }
 
-    override fun unlockWithRecovery(recovery: String): Boolean {
-        sessionOpen = true
-        sessionKey = ByteArray(32)
-        return true
+    @Test
+    fun fifteenMinutesInTheBackgroundClosesTheSessionOnVirtualTime() {
+        val keyring = keyring().also { it.provision("2468", recovery) }
+        val model = model(keyring, graceMs = LockViewModel.SESSION_GRACE_MS)
+        model.setPin("2468")
+        model.unlockWithPin()
+        assertTrue(keyring.isOpen())
+        model.onAppBackgrounded()
+        dispatcher.scheduler.advanceTimeBy(LockViewModel.SESSION_GRACE_MS)
+        assertEquals(0, closed)
+        dispatcher.scheduler.advanceTimeBy(1L)
+        dispatcher.scheduler.runCurrent()
+        assertEquals(1, closed)
+        assertFalse(keyring.isOpen())
+        assertTrue(model.state.value.sessionEvicted)
+        model.setPin("2468")
+        model.unlockWithPin()
+        assertTrue(model.state.value.unlocked)
+        assertFalse(model.state.value.sessionEvicted)
     }
 
-    override fun unlockWithUnwrappedKey(key: ByteArray): Boolean {
-        capturedUnwrapped = key.copyOf()
-        sessionOpen = true
-        sessionKey = key.copyOf()
-        return true
+    @Test
+    fun graceDefaultIsFifteenMinutes() {
+        assertEquals(15 * 60 * 1000L, LockViewModel.SESSION_GRACE_MS)
     }
 
-    override fun biometricWrapBlob(): ByteArray? = biometricWrap
+    @Test
+    fun externalUiAndBiometricPromptSuppressTheOverlay() {
+        val model = unlocked()
+        assertEquals(1, model.setExternalUiActive(true))
+        assertTrue(model.state.value.externalUiActive)
+        model.onAppBackgrounded()
+        assertTrue(model.state.value.unlocked)
+        assertEquals(0, model.setExternalUiActive(false))
+        assertEquals(0, model.setExternalUiActive(false))
+        model.setBiometricPromptActive(true)
+        model.onAppBackgrounded()
+        assertTrue(model.state.value.unlocked)
+        model.setBiometricPromptActive(false)
+        model.onAppBackgrounded()
+        assertFalse(model.state.value.unlocked)
+    }
 
-    override fun persistBiometricWrap(blob: ByteArray?): Boolean {
-        if (!persistWrapOk) {
-            biometricWrap = null
-            return false
+    @Test
+    fun backgroundBeforeSetupDoesNothingAndErrorsAreSettable() {
+        val model = model()
+        model.onAppBackgrounded()
+        assertFalse(model.state.value.sessionEvicted)
+        model.setError("x")
+        assertEquals("x", model.state.value.error)
+        assertEquals("fallback", model.userText(0, "fallback"))
+    }
+
+    private fun withBiometricSlot(): LockViewModel {
+        val first = unlocked()
+        first.requestToggleBiometric()
+        first.setPin("2468")
+        first.confirmSensitiveAction()
+        first.onBiometricSuccess(checkNotNull(first.prepareBiometric()))
+        return first
+    }
+
+    @Test
+    fun biometricUnlockWithoutACipherOrSlotFallsBackToThePin() {
+        withBiometricSlot()
+        keyring().close()
+        val cold = model()
+        cold.onBiometricSuccess(null)
+        assertTrue(cold.state.value.pinFallback)
+        store.slots.remove("lock.biometric")
+        val noSlot = model()
+        noSlot.onBiometricSuccess(checkNotNull(SoftwareCipherSource().decrypt(ByteArray(12))))
+        assertFalse(noSlot.state.value.unlocked)
+        val noWrap = model(withBiometrics = false)
+        noWrap.onBiometricSuccess(null)
+        assertFalse(noWrap.state.value.unlocked)
+    }
+
+    @Test
+    fun sealWithoutAMasterOrAWrapReportsFailure() {
+        val locked = setUpFresh(biometric = true)
+        locked.completeSetup()
+        locked.cancelBiometricSeal()
+        val noWrap = withBiometricsOff()
+        noWrap.requestToggleBiometric()
+        noWrap.setPin("2468")
+        noWrap.confirmSensitiveAction()
+        noWrap.onBiometricSuccess(SoftwareCipherSource().encrypt())
+        assertEquals("Could not store biometric unlock.", noWrap.state.value.error)
+        noWrap.requestToggleBiometric()
+        noWrap.cancelSensitiveAction()
+    }
+
+    private fun withBiometricsOff(): LockViewModel {
+        val keyring = keyring().also { it.provision("2468", recovery) }
+        return model(keyring, withBiometrics = false).also {
+            it.setPin("2468")
+            it.unlockWithPin()
         }
-        biometricWrap = blob
-        return true
     }
 
-    override fun rewrapPin(newPin: String): Boolean {
-        lastRewrapPin = newPin
-        return true
+    @Test
+    fun cancellingTheSealKeepsAnExistingSlotEnabled() {
+        val model = withBiometricSlot()
+        model.cancelBiometricSeal()
+        assertTrue(model.state.value.biometric)
+        val noWrap = withBiometricsOff()
+        noWrap.requestToggleBiometric()
+        noWrap.setPin("2468")
+        noWrap.confirmSensitiveAction()
+        noWrap.cancelBiometricSeal()
+        assertFalse(noWrap.state.value.biometric)
     }
 
-    override fun rewrapRecovery(newRecovery: String): Boolean {
-        lastRewrapRecovery = newRecovery
-        return true
+    @Test
+    fun disablingBiometricsWithoutAWrapStillClearsTheSlot() {
+        val model = withBiometricSlot()
+        val noWrap = model(model.let { keyring() }, withBiometrics = false)
+        noWrap.setPin("2468")
+        noWrap.unlockWithPin()
+        noWrap.requestToggleBiometric()
+        noWrap.setPin("2468")
+        noWrap.confirmSensitiveAction()
+        assertNull(store.slots["lock.biometric"])
     }
 
-    override fun finishLegacyMigration(pin: String, recovery: String): Boolean {
-        finishMigrationCalls += 1
-        upgrade = false
-        sessionOpen = true
-        sessionKey = ByteArray(32)
-        return true
+    @Test
+    fun storageExceptionsBecomeAnErrorMessage() {
+        val model = provisioned()
+        model.setPin("2468")
+        store.crash = IllegalStateException("disk gone")
+        model.unlockWithPin()
+        assertEquals("disk gone", model.state.value.error)
+        store.crash = IllegalStateException()
+        model.unlockWithPin()
+        assertEquals("Could not unlock the records.", model.state.value.error)
+        assertFalse(model.state.value.working)
     }
 
-    override fun evictSession() {
-        evictCalls += 1
-        sessionOpen = false
-        sessionKey?.fill(0)
-        sessionKey = null
-    }
-
-    override fun discardOrphanWraps(): Boolean {
-        discardCalls += 1
-        if (sessionOpen) return true
-        return true
-    }
-
-    override fun rollbackLastWrap(): Boolean {
-        rollbackWrapCalls += 1
-        return true
+    @Test
+    fun backgroundingWhileLockedOrClosedDoesNothing() {
+        provisioned()
+        keyring().close()
+        val model = model()
+        model.onAppBackgrounded()
+        dispatcher.scheduler.advanceTimeBy(5_000L)
+        assertEquals(0, closed)
+        assertFalse(model.state.value.sessionEvicted)
     }
 }

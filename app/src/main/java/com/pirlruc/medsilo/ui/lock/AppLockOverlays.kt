@@ -24,12 +24,6 @@ internal fun LockChromeLayer(state: LockUiState, viewModel: LockViewModel, promp
                 onBiometric = viewModel::setBiometric,
                 onContinue = viewModel::completeSetup,
             )
-        state.wrapUpgradeRequired ->
-            WrapUpgradeScreen(
-                state = state,
-                onSaved = viewModel::setUpgradeRecoveryConfirm,
-                onContinue = viewModel::completeWrapUpgrade,
-            )
         !state.unlocked && state.recovering -> RecoveringOverlay(state, viewModel)
         !state.unlocked || state.pendingBiometricSeal -> UnlockOverlay(state, viewModel, prompt)
     }
