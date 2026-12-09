@@ -6,7 +6,7 @@ Offline Android app for a family's medical records (`com.pirlruc.medsilo`). Two 
 
 ## Current slice
 
-Phase 0 — Foundation (0.1.0), branch `feature-bootstrap`, local only (no GitHub repo yet).
+Phase 0 — Foundation (0.1.0), branch `feature-bootstrap`, PR into `main` on the public repo [pirlruc/medsilo](https://github.com/pirlruc/medsilo).
 
 | Epic | State |
 | --- | --- |
@@ -43,6 +43,7 @@ All of finsilo's apply. The ones most likely to bite:
 - Do not set `jvmToolchain(17)`; target 17 through `compilerOptions`. `org.gradle.warning.mode=fail` needs `gradle/kover-visibility`.
 - There is no API 37 emulator image; smoke on API 35/36.
 - Repo-owned `.cursor/rules/scanner-exceptions.mdc` links to `docs/scanner-exceptions.md` by GitHub URL, because the rendered copy in `.agents/skills/<name>/` sits at a different depth.
+- The repo is public like finsilo. Private guardrails and github-scaffold pins are read through `GUARDRAILS_READ_TOKEN`; never commit real health data.
 - No git identity is configured on this host; commit with `-c user.name=… -c user.email=…` and `-s` (DCO).
 - `ObservedCommit` carries `@Suppress("ApplySharedPref")` with `lint-exception-until: 2026-12-16`; renew or replace it before that date or `check-lint-exceptions.py` fails.
 - FLAG_SECURE makes emulator screenshots black; smoke checks read `uiautomator dump` text.
@@ -50,13 +51,14 @@ All of finsilo's apply. The ones most likely to bite:
 
 ## Suggested next work
 
-1. Owner creates `pirlruc/medsilo` (private), secrets and ruleset; then push `feature-bootstrap`, open the PR, run `setup-issue-scaffold.sh` and `issues-sync.py`.
+1. Get the bootstrap PR green and merged; copy finsilo's `default-branch` and `tags` rulesets; run `setup-issue-scaffold.sh` and `issues-sync.py`.
 2. Phase 1: MS-010-T1 attachment-store design with `architect-critical`.
 
 ## Recent history
 
-- `feat: bootstrap medsilo from the finsilo baseline` (`0aff46f`)
-- `feat(lock): one app lock with a master key over per-person keys` (`f28506c`)
-- `docs(handoff): record phase 0 state`
+- `feat: bootstrap medsilo from the finsilo baseline` (`13be140`)
+- `feat(lock): one app lock with a master key over per-person keys` (`67e14d3`)
+- `docs(handoff): record phase 0 state` (`9b0b7ce`)
+- `docs(deviations): cite the guardrails epic for the compose branch gap` (`1a4ac74`)
 
 *Last updated: 2026-12-09*
