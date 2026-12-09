@@ -18,7 +18,7 @@ deviations:
       hand-written composables cannot be reached by unit tests (about 140
       of 177 missed branches at 0.1.0); line coverage stays at 95 and
       :domain at 95/95. Proposed upstream as GR-COMPOSE-COV-001
-      (pirlruc/guardrails#740); drop this entry when it lands.
+      (pirlruc/guardrails#742); drop this entry when it lands.
     epic: MS-002
     owner: pirlruc
     approved_by: pirlruc

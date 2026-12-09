@@ -32,7 +32,7 @@ python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml do
 
 ## Coverage
 
-`:domain` 100% line / 97.5% branch. `:app` 96.3% line / 79.2% branch under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#740](https://github.com/pirlruc/guardrails/pull/740). Drop the deviation when it lands.
+`:domain` 100% line / 97.5% branch. `:app` 96.3% line / 79.2% branch under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
 
 ## Known pitfalls
 
