@@ -1,0 +1,44 @@
+# Which repos to sync and what to bootstrap them with.
+#
+# Copy to docs/issues-sync-targets.yml. Only needed when driving several repos from one
+# checkout — a single repo works without this file, using docs/issues.yml and the repo
+# inferred from `git remote`.
+#
+# If this file exists with an empty or commented-out `targets:` list, scripts fall back
+# to the current repo. Never leave a live `repo:` entry that is not the consuming repo.
+#
+# Read by issues-sync-all.sh, issues-resync-all.sh, and setup-issue-scaffold.sh.
+#
+# `yaml` paths are relative to the directory holding this file's repo root, so they stay
+# valid regardless of where the checkout lives.
+
+# targets:
+#   - repo: owner/example
+#     yaml: docs/issues.yml
+
+labels:
+  - { name: epic, color: "5319E7", description: "Decision record" }
+  - { name: task, color: "0E8A16", description: "Unit of work under an epic" }
+  - { name: ai-architect, color: "7057FF", description: "Architecture or planning" }
+  - { name: ai-implementer, color: "1D76DB", description: "Implementation" }
+  - { name: ai-reviewer, color: "ededed", description: "Review or triage" }
+
+milestones:
+  - name: Phase 0 — Foundation
+    description: Repo, scaffold, CI, lock and person vaults (0.1.0)
+  - name: Phase 1 — Records core
+    description: Records and encrypted attachments (0.2.0)
+  - name: Phase 2 — OCR & lab parsing
+    description: On-device OCR and lab parsing (0.3.0)
+  - name: Phase 3 — Trends & glucose
+    description: Lab trends, glucose and device imports (0.4.0)
+  - name: Phase 4 — Medication
+    description: Medication reminders and refills (0.5.0)
+  - name: Phase 5 — Calendar
+    description: Appointments and calendar integration (0.6.0)
+  - name: Phase 6 — Export & share
+    description: Download, share and backup (0.7.0)
+  - name: Phase 7 — Hardening
+    description: Emergency card, a11y, security review (0.8.0 to 1.0.0)
+  - name: Deferred
+    description: Deferred decisions

@@ -1,0 +1,22 @@
+name: cflite
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 1 * *"
+
+concurrency:
+  group: cflite-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  fuzz:
+    permissions:
+      contents: read
+    uses: pirlruc/androiddevops/.github/workflows/android-jvm-fuzz.yml@ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
+    with:
+      gradle_args: ":domain:test --tests com.pirlruc.medsilo.domain.person.PersonRegistryFuzzTest"
+      java_version: "21"
+      fuzz_iterations: "200"

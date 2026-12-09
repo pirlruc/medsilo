@@ -1,0 +1,45 @@
+complexity:
+  # KT-CPLX-001. detekt 2.x reports when complexity > allowedComplexity, so
+  # allowedComplexity is the inclusive max (profile max_cyclomatic_complexity).
+  # Composable is not ignored. KT-CPLX-002 is LongMethod plus detekt's own
+  # maintainability rules — not a Python-style maintainability index.
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 10
+  LongMethod:
+    active: true
+    allowedLines: 80
+  LongParameterList:
+    active: true
+    allowedConstructorParameters: 12
+    allowedFunctionParameters: 8
+  TooManyFunctions:
+    active: false
+  ComplexCondition:
+    active: false
+
+style:
+  MagicNumber:
+    active: false
+  WildcardImport:
+    active: true
+  ReturnCount:
+    active: true
+    max: 4
+  ThrowsCount:
+    max: 3
+  MaxLineLength:
+    active: false
+  LoopWithTooManyJumpStatements:
+    active: true
+    maxJumpCount: 1
+  UseCheckOrError:
+    active: false
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: false
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']

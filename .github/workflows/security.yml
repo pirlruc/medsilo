@@ -1,0 +1,35 @@
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  secrets:
+    permissions:
+      contents: read
+      packages: read
+    uses: pirlruc/commondevops/.github/workflows/common-secrets-sast.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    with:
+      blocking: true
+      scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+
+  supply-chain:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+      security-events: write
+    uses: pirlruc/commondevops/.github/workflows/common-supply-chain.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    with:
+      blocking: true
+      scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+      license_engine: spdx-deny

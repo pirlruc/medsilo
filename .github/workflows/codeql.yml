@@ -1,0 +1,26 @@
+name: codeql
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  codeql:
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    uses: pirlruc/androiddevops/.github/workflows/android-codeql.yml@ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
+    with:
+      scripts_ref: ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
+      java_version: "21"
+      build_command: ./gradlew --no-daemon --rerun-tasks :domain:compileKotlin :app:compileDebugKotlin
+    secrets:
+      checkout_token: ${{ secrets.GITHUB_TOKEN }}

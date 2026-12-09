@@ -1,0 +1,255 @@
+package com.pirlruc.medsilo.domain.lock
+
+import java.security.SecureRandom
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+private class MemoryStore : SlotStore {
+    val slots = LinkedHashMap<String, ByteArray>()
+    var failWrites = false
+
+    override fun read(slot: String): ByteArray? = slots[slot]?.copyOf()
+
+    override fun present(slot: String): Boolean = slots.containsKey(slot)
+
+    override fun commit(changes: Map<String, ByteArray?>): Boolean {
+        if (failWrites) return false
+        changes.forEach { (slot, value) -> if (value == null) slots.remove(slot) else slots[slot] = value.copyOf() }
+        return true
+    }
+}
+
+class KeyringTest {
+    private val store = MemoryStore()
+    private var sample = LockoutSample(wallMs = 1_000_000L, elapsedMs = 10_000L, bootCount = 1)
+    private val recovery = "ABCD-1234-EFGH-5678"
+
+    private fun keyring(): Keyring = Keyring(store, { sample }, SecureRandom())
+
+    private fun provisioned(): Keyring = keyring().also { assertTrue(it.provision("2468", recovery)) }
+
+    @Test
+    fun provisionWritesThreeSlotsInOneCommitAndStaysOpen() {
+        val keyring = keyring()
+        assertFalse(keyring.isProvisioned())
+        assertTrue(keyring.provision("2468", recovery))
+        assertTrue(keyring.isProvisioned())
+        assertTrue(keyring.isOpen())
+        assertEquals(setOf("lock.pin", "lock.recovery", "vault.default"), store.slots.keys)
+        assertEquals(32, keyring.personKey("default")?.size)
+    }
+
+    @Test
+    fun provisionRejectsBadInputRepeatsAndFailedWrites() {
+        assertFalse(keyring().provision("12", recovery))
+        assertFalse(keyring().provision("2468", "--"))
+        store.failWrites = true
+        val failing = keyring()
+        assertFalse(failing.provision("2468", recovery))
+        assertFalse(failing.isOpen())
+        store.failWrites = false
+        provisioned()
+        assertFalse(keyring().provision("2468", recovery))
+    }
+
+    @Test
+    fun pinAndRecoveryOpenTheSameMaster() {
+        val first = provisioned()
+        val key = checkNotNull(first.personKey("default"))
+        first.close()
+        val second = keyring()
+        assertEquals(Unlock.Ok, second.unlockWithPin("2468"))
+        assertArrayEquals(key, second.personKey("default"))
+        second.close()
+        assertEquals(Unlock.Ok, keyring().unlockWithRecovery("abcd 1234 efgh 5678"))
+    }
+
+    @Test
+    fun wrongPinIsPersistedAndFiveFailuresLockOut() {
+        provisioned().close()
+        repeat(4) { assertEquals(Unlock.Wrong, keyring().unlockWithPin("0000")) }
+        assertEquals(0L, keyring().lockoutRemainingMs())
+        assertEquals(Unlock.Wrong, keyring().unlockWithPin("0000"))
+        assertEquals(PinLockoutPolicy.INITIAL_LOCKOUT_MS, keyring().lockoutRemainingMs())
+        val locked = keyring().unlockWithPin("2468")
+        assertEquals(Unlock.LockedOut(PinLockoutPolicy.INITIAL_LOCKOUT_MS), locked)
+        assertEquals(Unlock.LockedOut(PinLockoutPolicy.INITIAL_LOCKOUT_MS), keyring().unlockWithRecovery(recovery))
+    }
+
+    @Test
+    fun lockoutSurvivesRebootAndClockRollbackButNotTime() {
+        provisioned().close()
+        repeat(5) { keyring().unlockWithPin("0000") }
+        sample = LockoutSample(wallMs = 1_000_000L - 600_000L, elapsedMs = 10_000L, bootCount = 1)
+        assertTrue(keyring().lockoutRemainingMs() > 0)
+        sample = LockoutSample(wallMs = 1_000_000L, elapsedMs = 10_000L, bootCount = 2)
+        assertTrue(keyring().lockoutRemainingMs() > 0)
+        sample = LockoutSample(wallMs = 1_000_000L + 31_000L, elapsedMs = 41_000L, bootCount = 1)
+        assertEquals(0L, keyring().lockoutRemainingMs())
+        assertEquals(Unlock.Ok, keyring().unlockWithPin("2468"))
+        assertFalse(store.slots.containsKey("lock.lockout"))
+    }
+
+    @Test
+    fun unsupportedSlotsDoNotCountAsAttempts() {
+        assertEquals(Unlock.Unsupported, keyring().unlockWithPin("2468"))
+        provisioned().close()
+        store.slots["lock.pin"] = byteArrayOf(9) + ByteArray(80)
+        assertEquals(Unlock.Unsupported, keyring().unlockWithPin("2468"))
+        assertFalse(store.slots.containsKey("lock.lockout"))
+        store.failWrites = true
+        store.slots["lock.pin"] = SecretWrap.seal("2468", Purpose.PIN, ByteArray(32))
+        assertEquals(Unlock.Unsupported, keyring().unlockWithPin("2468"))
+    }
+
+    @Test
+    fun recoveryResetReplacesOnlyThePinAndClearsLockout() {
+        val first = provisioned()
+        first.setBiometricBlob(byteArrayOf(1, 2, 3))
+        assertTrue(first.addPerson("anna"))
+        first.close()
+        repeat(5) { keyring().unlockWithPin("0000") }
+        sample = sample.copy(wallMs = sample.wallMs + 60_000L, elapsedMs = sample.elapsedMs + 60_000L)
+        val before = store.slots.mapValues { it.value.copyOf() }
+        val reset = keyring()
+        assertEquals(Unlock.Unsupported, reset.resetPin(recovery, "12"))
+        assertEquals(Unlock.Wrong, reset.resetPin("WRONG-CODE", "1357"))
+        sample = sample.copy(wallMs = sample.wallMs + 600_000L, elapsedMs = sample.elapsedMs + 600_000L)
+        assertEquals(Unlock.Ok, reset.resetPin(recovery, "1357"))
+        assertFalse(store.slots.containsKey("lock.lockout"))
+        for ((slot, bytes) in before) {
+            if (slot == "lock.pin" || slot == "lock.lockout") continue
+            assertArrayEquals(bytes, store.slots[slot], slot)
+        }
+        reset.close()
+        assertEquals(Unlock.Wrong, keyring().unlockWithPin("2468"))
+        assertEquals(Unlock.Ok, keyring().unlockWithPin("1357"))
+        assertNotNull(store.slots["lock.biometric"])
+    }
+
+    @Test
+    fun resetReportsLockoutAndWriteFailure() {
+        provisioned().close()
+        store.failWrites = false
+        repeat(5) { keyring().unlockWithPin("0000") }
+        assertTrue(keyring().resetPin(recovery, "1357") is Unlock.LockedOut)
+        sample = sample.copy(wallMs = sample.wallMs + 600_000L, elapsedMs = sample.elapsedMs + 600_000L)
+        val failing = object : SlotStore by store {
+            private var calls = 0
+
+            override fun commit(changes: Map<String, ByteArray?>): Boolean = (++calls <= 1) && store.commit(changes)
+        }
+        assertEquals(Unlock.Unsupported, Keyring(failing, { sample }).resetPin(recovery, "1357"))
+    }
+
+    @Test
+    fun changePinAndRotateRecoveryTouchOneSlotEach() {
+        val keyring = provisioned()
+        val vault = store.slots.getValue("vault.default").copyOf()
+        val recoverySlot = store.slots.getValue("lock.recovery").copyOf()
+        assertFalse(keyring.changePin(""))
+        assertFalse(keyring.changePin("12"))
+        assertTrue(keyring.changePin("1357"))
+        assertArrayEquals(recoverySlot, store.slots["lock.recovery"])
+        assertArrayEquals(vault, store.slots["vault.default"])
+        val pinSlot = store.slots.getValue("lock.pin").copyOf()
+        assertFalse(keyring.rotateRecovery("--"))
+        assertTrue(keyring.rotateRecovery("WXYZ-0000-1111-2222"))
+        assertArrayEquals(pinSlot, store.slots["lock.pin"])
+        keyring.close()
+        assertEquals(Unlock.Wrong, keyring().unlockWithRecovery(recovery))
+        assertEquals(Unlock.Ok, keyring().unlockWithRecovery("wxyz00001111 2222"))
+        assertEquals(Unlock.Ok, keyring().unlockWithPin("1357"))
+    }
+
+    @Test
+    fun lockedKeyringRefusesEveryMutation() {
+        provisioned().close()
+        val locked = keyring()
+        assertFalse(locked.changePin("1357"))
+        assertFalse(locked.rotateRecovery(recovery))
+        assertFalse(locked.addPerson("anna"))
+        assertNull(locked.personKey("default"))
+        assertNull(locked.masterForSeal())
+    }
+
+    @Test
+    fun peopleGetRandomKeysAndOnlyNonOwnersCanBeRemoved() {
+        val keyring = provisioned()
+        assertTrue(keyring.addPerson("anna"))
+        assertFalse(keyring.addPerson("anna"))
+        assertFalse(keyring.addPerson(""))
+        assertTrue(keyring.hasPerson("anna"))
+        val anna = checkNotNull(keyring.personKey("anna"))
+        assertFalse(anna.contentEquals(checkNotNull(keyring.personKey("default"))))
+        keyring.close()
+        val reopened = keyring()
+        reopened.unlockWithPin("2468")
+        assertArrayEquals(anna, reopened.personKey("anna"))
+        assertNull(reopened.personKey("ghost"))
+        assertFalse(reopened.removePerson("default"))
+        assertTrue(reopened.removePerson("anna"))
+        assertTrue(reopened.removePerson("anna"))
+        assertFalse(reopened.hasPerson("anna"))
+        assertNull(reopened.personKey("anna"))
+        store.failWrites = true
+        assertFalse(reopened.addPerson("bob"))
+        assertFalse(reopened.removePerson("bob"))
+    }
+
+    @Test
+    fun personKeysAreCopiesAndCloseZeroesHeldArrays() {
+        val keyring = provisioned()
+        keyring.addPerson("anna")
+        val copy = checkNotNull(keyring.personKey("anna"))
+        copy.fill(0)
+        assertFalse(checkNotNull(keyring.personKey("anna")).all { it == 0.toByte() })
+        val seal = checkNotNull(keyring.masterForSeal())
+        seal.fill(0)
+        assertFalse(checkNotNull(keyring.masterForSeal()).all { it == 0.toByte() })
+        val held = keyring.heldSecrets()
+        assertEquals(3, held.size)
+        keyring.close()
+        assertFalse(keyring.isOpen())
+        assertTrue(held.all { array -> array.all { it == 0.toByte() } })
+        assertTrue(keyring.heldSecrets().isEmpty())
+    }
+
+    @Test
+    fun masterFromBiometricsIsVerifiedAgainstTheOwnerSlot() {
+        val first = provisioned()
+        val master = checkNotNull(first.masterForSeal())
+        val owner = checkNotNull(first.personKey("default"))
+        first.close()
+        val second = keyring()
+        assertEquals(Unlock.Wrong, second.unlockWithMaster(ByteArray(32)))
+        assertFalse(second.isOpen())
+        assertEquals(Unlock.Ok, second.unlockWithMaster(master))
+        assertArrayEquals(owner, second.personKey("default"))
+        assertEquals(Unlock.Ok, second.unlockWithMaster(master))
+        store.slots.remove("vault.default")
+        assertEquals(Unlock.Unsupported, keyring().unlockWithMaster(master))
+    }
+
+    @Test
+    fun biometricSlotPresenceIsTheFlag() {
+        val keyring = provisioned()
+        assertNull(keyring.biometricBlob())
+        assertTrue(keyring.setBiometricBlob(byteArrayOf(5)))
+        assertArrayEquals(byteArrayOf(5), keyring.biometricBlob())
+        assertTrue(keyring.setBiometricBlob(null))
+        assertNull(keyring.biometricBlob())
+    }
+
+    @Test
+    fun corruptLockoutSlotCountsAsFresh() {
+        provisioned().close()
+        store.slots["lock.lockout"] = ByteArray(3)
+        assertEquals(0L, keyring().lockoutRemainingMs())
+    }
+}

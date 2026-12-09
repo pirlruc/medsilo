@@ -1,0 +1,70 @@
+name: quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  pins:
+    permissions:
+      contents: read
+    uses: pirlruc/commondevops/.github/workflows/common-pins-verify.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    with:
+      scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+      pin_script: scripts/check-analog-pins.sh
+
+  drift:
+    permissions:
+      contents: read
+    uses: pirlruc/commondevops/.github/workflows/common-threshold-drift.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    with:
+      scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+      drift_script: scripts/check-threshold-drift.sh
+    secrets:
+      checkout_token: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && secrets.DEPENDABOT_GITHUB_TOKEN || secrets.GUARDRAILS_READ_TOKEN }}
+
+  scaffold:
+    permissions:
+      contents: read
+      issues: read
+    uses: pirlruc/commondevops/.github/workflows/common-scaffold-verify.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    with:
+      blocking: true
+      scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    secrets:
+      packs_token: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && secrets.DEPENDABOT_GITHUB_TOKEN || secrets.GUARDRAILS_READ_TOKEN }}
+
+  tokens:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
+    permissions:
+      contents: read
+    uses: pirlruc/commondevops/.github/workflows/common-token-audit.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    with:
+      scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    secrets:
+      guardrails_token: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && secrets.DEPENDABOT_GITHUB_TOKEN || secrets.GUARDRAILS_READ_TOKEN }}
+
+  guardrails-analog:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - name: Clone analog and compare Kotlin keys
+        env:
+          GUARDRAILS_READ_TOKEN: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && secrets.DEPENDABOT_GITHUB_TOKEN || secrets.GUARDRAILS_READ_TOKEN }}
+        run: |
+          bash scripts/ci-init-guardrails.sh
+          python3 scripts/read_kotlin_threshold.py statement_coverage
+          python3 scripts/read_kotlin_threshold.py branch_coverage
+          python3 scripts/check-hardcoded-ui.py

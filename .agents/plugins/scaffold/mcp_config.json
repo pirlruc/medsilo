@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "maestro": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "v=$(maestro --version 2>/dev/null); if [ \"$v\" != 2.13.0 ]; then echo \"maestro 2.13.0 required, found ${v:-none} (MCP-SEC-004)\" >&2; exit 1; fi; exec maestro mcp"
+      ]
+    }
+  }
+}

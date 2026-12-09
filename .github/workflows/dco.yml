@@ -1,0 +1,27 @@
+name: dco
+
+on:
+  pull_request:
+
+concurrency:
+  group: dco-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  signoff:
+    permissions:
+      contents: read
+    uses: pirlruc/commondevops/.github/workflows/common-dco.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+
+  DCO:
+    name: DCO
+    needs: signoff
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Keep the required check name
+        run: echo "common-dco passed"

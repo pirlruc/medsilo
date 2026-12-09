@@ -1,0 +1,46 @@
+name: ops-reuse
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ops-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  infra:
+    permissions:
+      contents: read
+      packages: read
+    uses: pirlruc/commondevops/.github/workflows/common-infra-lint.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    with:
+      blocking: true
+      scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+      shell_scripts: "scripts/*.sh"
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: pirlruc/commondevops/.github/workflows/common-dependency-review.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+
+  scorecard:
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      security-events: write
+    uses: pirlruc/commondevops/.github/workflows/common-scorecard.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    with:
+      blocking: false
+      publish_results: false
+
+  sweep:
+    permissions:
+      actions: write
+    uses: pirlruc/commondevops/.github/workflows/artifact-sweep.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0

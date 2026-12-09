@@ -1,0 +1,561 @@
+# Authored backlog for medsilo. Source of truth for GitHub Epic/Task issues.
+#
+# Schema: https://github.com/pirlruc/github-scaffold/blob/1.20.0/docs/issues-schema.md
+# Methodology: https://github.com/pirlruc/methodologies/tree/1.17.0/github-issue-adr
+#
+# The Epic is the decision record — there are no ADR markdown files.
+# Deviations from guardrails go in docs/guardrail-deviations.yml, not here.
+# `id` values are permanent: issues are matched by the [ID] in their title.
+#
+# Sync:
+#   bash scripts/setup-issue-scaffold.sh
+#   python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml docs/issues.yml --validate-only
+#   python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml docs/issues.yml --dry-run
+#   python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml docs/issues.yml
+
+milestones:
+  - name: Phase 0 — Foundation
+    epics:
+      - id: MS-001
+        status: open
+        title: Offline-first Android app derived from finsilo
+        overview:
+          problem: >-
+            The family keeps exams, consultations, sick-leave notes, lab
+            results and glucose readings on paper and in email. Health data is
+            GDPR special-category data, so where it lives decides the whole
+            security and operations burden.
+          goal: >-
+            A standalone Android app whose data never leaves the phone unless
+            the user exports it, built on finsilo's proven lock, encryption,
+            vault and CI baseline.
+        decision: >-
+          In the context of a family medical-records app that may later ship
+          to the Play Store, facing the custody burden of server-held health
+          data and the cost of running a backend, we decided a standalone
+          offline-first Android app with one SQLCipher vault per family member,
+          copying finsilo's two-module architecture, to achieve on-device-only
+          health data and immediate reuse of finsilo's security and CI, accepting
+          no web access and no live in-app sharing until MS-DEF-002 is revisited.
+        out_of_scope:
+          - A backend API or webapp (MS-DEF-002)
+          - Billing and premium tiers (MS-DEF-001)
+        architecture:
+          target: ":domain (pure JVM) and :app (Compose) with a hand-written AppContainer"
+          modules:
+            - domain/src/main/kotlin/com/pirlruc/medsilo/domain/lock
+            - domain/src/main/kotlin/com/pirlruc/medsilo/domain/vault
+            - app/src/main/java/com/pirlruc/medsilo/data/security
+            - app/src/main/java/com/pirlruc/medsilo/ui/lock
+        acceptance_criteria:
+          - PIN, recovery code and optional biometric unlock gate every screen
+          - Each person profile has its own SQLCipher database
+          - allowBackup is false and the manifest has no INTERNET permission
+          - FLAG_SECURE is on every screen that shows health data
+        guardrail_refs:
+          - ANDROID-SEC-001
+          - ANDROID-SEC-003
+          - ANDROID-SEC-004
+          - APP-CRED-001
+          - KT-SEC-005
+        tasks:
+          - id: MS-001-T1
+            status: open
+            title: Port lock, secure preferences and vault registry from finsilo
+            instructions:
+              files:
+                - domain/src/main/kotlin/com/pirlruc/medsilo/domain/lock
+                - domain/src/main/kotlin/com/pirlruc/medsilo/domain/vault
+                - app/src/main/java/com/pirlruc/medsilo/data/security
+                - app/src/main/java/com/pirlruc/medsilo/ui/lock
+            verification:
+              - ./gradlew :domain:test :app:testDebugUnitTest
+              - ./gradlew koverVerify
+            guardrail_refs:
+              - KT-TEST-002
+          - id: MS-001-T2
+            status: open
+            title: Person profiles home screen with per-person encrypted database
+            instructions:
+              files:
+                - app/src/main/java/com/pirlruc/medsilo/data/local
+                - app/src/main/java/com/pirlruc/medsilo/ui/home
+                - app/schemas
+            verification:
+              - ./gradlew :app:testDebugUnitTest
+              - Emulator smoke shows PIN setup, unlock and adding a person
+            guardrail_refs:
+              - APP-SQL-001
+      - id: MS-002
+        status: open
+        title: Repository tooling, guardrails and CI parity
+        overview:
+          problem: >-
+            A new repository drifts from org gates unless the scaffold,
+            guardrails and ops workflows are pinned from the first commit.
+          goal: >-
+            Scaffold archetype app, pinned guardrails and github-scaffold,
+            finsilo's SHA-pinned ops callers, and a green local parity run
+            before the first push.
+        decision: >-
+          In the context of bootstrapping medsilo, facing gate drift between
+          local runs and GitHub Actions, we decided to copy finsilo's CI callers
+          and local parity scripts with the same androiddevops and commondevops
+          pins, to achieve identical gates from day one, accepting that medsilo
+          follows finsilo's ops bumps by hand.
+        architecture:
+          target: .github/workflows and scripts/check-ci-local.sh
+          modules:
+            - .github/workflows
+            - scripts
+            - config
+            - docs/guardrails
+            - .github/scaffold
+        acceptance_criteria:
+          - docs/guardrails is pinned at 1.21.0 and .github/scaffold at 1.20.0
+          - scripts/check-ci-local.sh passes on the host
+          - Org Kotlin thresholds apply without deviations
+        guardrail_refs:
+          - KT-DELIV-001
+          - KT-BUILD-005
+          - KT-TEST-002
+          - ANDROID-LINT-001
+        tasks:
+          - id: MS-002-T1
+            status: open
+            title: Pin submodules and sync scaffold templates
+            instructions:
+              files:
+                - .gitmodules
+                - .github/scaffold-archetype
+                - docs/issues-sync-targets.yml
+            verification:
+              - git -C docs/guardrails describe --tags --exact-match HEAD
+              - git -C .github/scaffold describe --tags --exact-match HEAD
+          - id: MS-002-T2
+            status: open
+            title: Adapt CI callers, fuzz target and local parity scripts
+            instructions:
+              files:
+                - .github/workflows
+                - .clusterfuzzlite
+                - scripts/check-ci-local.sh
+            verification:
+              - bash scripts/check-ci-local.sh
+            guardrail_refs:
+              - APP-PARSE-001
+          - id: MS-002-T3
+            status: open
+            title: Create the GitHub repository, secrets and ruleset
+            instructions:
+              files:
+                - docs/ai-agent-handoff.md
+            verification:
+              - gh repo view pirlruc/medsilo
+              - Required checks are green on the bootstrap pull request
+      - id: MS-003
+        status: open
+        title: Health-data handling rules
+        overview:
+          problem: >-
+            The org guardrails cover credentials and secrets but not personal
+            health data, so logs, notifications, fixtures and exports have no rule.
+          goal: >-
+            A repo-level docs/data-handling.md enforced by checks, and a
+            proposal to add a health-data or PII rule to pirlruc/guardrails.
+        decision: >-
+          In the context of health data on a phone, facing a missing org
+          guardrail for PII, we decided repo-level data-handling rules with
+          scripted checks plus an upstream guardrail proposal, to achieve
+          enforceable privacy now, accepting that the rule text may change when
+          the guardrail lands.
+        acceptance_criteria:
+          - Fixtures are synthetic and a check rejects real data files
+          - Logs and lock-screen notifications carry no health data
+          - The guardrail proposal is filed after owner approval
+        guardrail_refs:
+          - APP-LOG-001
+          - ANDROID-SEC-002
+        tasks:
+          - id: MS-003-T1
+            status: open
+            title: Write data-handling rules and the synthetic-fixture check
+            instructions:
+              files:
+                - docs/data-handling.md
+                - scripts/check-no-data-files.sh
+            verification:
+              - bash scripts/check-no-data-files.sh
+          - id: MS-003-T2
+            status: open
+            title: Propose a health-data and PII guardrail upstream
+            verification:
+              - Issue filed in pirlruc/guardrails after approval
+
+      - id: MS-004
+        status: open
+        title: One app lock with a master key over per-person keys
+        overview:
+          problem: >-
+            The lock ported from finsilo gives each person their own PIN and
+            recovery code and relocks on every switch, which suits separate
+            ledgers but not one owner managing a family's records.
+          goal: >-
+            One PIN, one recovery code and optional biometrics unlock the app.
+            Each person's database keeps its own random key, wrapped by an app
+            master key, and deleting a person destroys that key.
+        decision: >-
+          In the context of a multi-person offline vault, facing a PIN per
+          person and a relock on every switch, we decided on one master key
+          that the PIN, recovery code and biometrics wrap and that wraps random
+          per-person keys, to achieve one unlock and destruction of a deleted
+          person's data by deleting its key, accepting that one PIN compromise
+          exposes every person.
+        description: >-
+          Biometrics unlock the master key from a cold start, unlike finsilo's
+          FS-027. Legacy finsilo wrap-upgrade and alias-migration paths are
+          removed because medsilo has no installed users.
+        architecture:
+          target: Keyring in :domain with SlotStore and Aead seams; thin Keystore wrappers in :app
+          modules:
+            - domain/src/main/kotlin/com/pirlruc/medsilo/domain/lock
+            - app/src/main/java/com/pirlruc/medsilo/data/security
+            - app/src/main/java/com/pirlruc/medsilo/ui/lock
+        acceptance_criteria:
+          - The master key and person keys are random, never derived from the PIN
+          - Recovery reset re-wraps only the PIN slot and keeps person keys byte-identical
+          - Lockout is checked before PBKDF2 and survives reboot and clock changes
+          - Biometric invalidation deletes the key and falls back to the PIN
+          - Deleting a person removes its wrapped key, then its database files
+        guardrail_refs:
+          - ANDROID-SEC-001
+          - ANDROID-SEC-002
+          - ANDROID-SEC-004
+          - ANDROID-SEC-005
+          - KT-SEC-006
+          - KT-TEST-002
+          - APP-PARSE-001
+        tasks:
+          - id: MS-004-T1
+            status: open
+            title: Keyring, SecretWrap and VaultKeyWrap in :domain
+            verification:
+              - ./gradlew :domain:test :domain:koverVerify
+          - id: MS-004-T2
+            status: open
+            title: Rewire app lock, biometrics and person delete onto the keyring
+            verification:
+              - ./gradlew :app:testDebugUnitTest :app:koverVerifyDebug
+              - Emulator smoke unlocks once and switches person without relock
+
+  - name: Phase 1 — Records core
+    epics:
+      - id: MS-010
+        status: open
+        title: Medical records and encrypted attachments
+        overview:
+          problem: >-
+            Exams, consultations, sick-leave notes, lab panels and vaccines need
+            one searchable home with their original scans and PDFs.
+          goal: >-
+            Typed records per person with tags and search, and original files
+            stored encrypted in app-private storage.
+        decision: >-
+          In the context of storing scans and PDFs next to SQLCipher rows,
+          facing large binaries that do not belong in the database, we decided
+          per-file AES-GCM streaming encryption with a key derived from the
+          person's vault key, to achieve encrypted originals that die with the
+          vault, accepting a custom file format that needs its own migration path.
+        architecture:
+          target: Record and Attachment entities plus an encrypted file store
+          modules:
+            - domain/src/main/kotlin/com/pirlruc/medsilo/domain/record
+            - app/src/main/java/com/pirlruc/medsilo/data/files
+            - app/src/main/java/com/pirlruc/medsilo/ui/records
+        acceptance_criteria:
+          - Record types EXAM, CONSULTATION, SICK_LEAVE, LAB_PANEL, VACCINE and OTHER
+          - Import from the document picker and the camera
+          - Attachments are unreadable outside the app and deleted with the person
+          - Search by text, type, tag and date range
+        guardrail_refs:
+          - ANDROID-SEC-001
+          - APP-SQL-001
+          - KT-TEST-002
+        tasks:
+          - id: MS-010-T1
+            status: open
+            title: Design the encrypted attachment store (architect-critical)
+            verification:
+              - Design notes reviewed against OWASP MASVS-STORAGE
+          - id: MS-010-T2
+            status: open
+            title: Record and attachment entities, DAOs and migration
+            verification:
+              - ./gradlew :app:testDebugUnitTest
+          - id: MS-010-T3
+            status: open
+            title: Records list, detail, import and search screens
+            verification:
+              - Emulator smoke imports a PDF and a camera photo
+
+  - name: Phase 2 — OCR & lab parsing
+    epics:
+      - id: MS-020
+        status: open
+        title: On-device OCR and lab-report parsing
+        overview:
+          problem: >-
+            Typing lab values by hand is slow and error-prone, but lab reports
+            are too sensitive to send to a cloud service.
+          goal: >-
+            Scan a report, recognise text on the device, propose analyte rows,
+            and let the user review and confirm before anything is saved.
+        decision: >-
+          In the context of digitising Portuguese lab reports, facing the
+          privacy cost of cloud OCR, we decided ML Kit document scanning and
+          bundled text recognition on the device with a rule-based analyte
+          parser and a mandatory review step, to achieve offline extraction the
+          user verifies, accepting lower accuracy than a cloud model on messy scans.
+        out_of_scope:
+          - Cloud or LLM extraction (rejected for privacy)
+        acceptance_criteria:
+          - No image or text leaves the device
+          - An analyte catalogue maps pt and en names and aliases to a canonical unit
+          - Nothing is saved until the user confirms the proposed rows
+          - The parser has a fuzz test and property tests
+        guardrail_refs:
+          - APP-PARSE-001
+          - APP-DATA-001
+        tasks:
+          - id: MS-020-T1
+            status: open
+            title: Analyte catalogue and lab-report text parser in :domain
+            verification:
+              - ./gradlew :domain:test
+          - id: MS-020-T2
+            status: open
+            title: Document scanner and text recognition integration
+            verification:
+              - Emulator smoke scans a synthetic report
+          - id: MS-020-T3
+            status: open
+            title: Review-and-confirm screen for proposed lab rows
+
+  - name: Phase 3 — Trends & glucose
+    epics:
+      - id: MS-030
+        status: open
+        title: Lab trends, glucose log and device imports
+        overview:
+          problem: >-
+            Results only mean something over time, and glucose readings come
+            from meters, sensors and Health Connect.
+          goal: >-
+            Per-analyte charts with the lab's reference band, a glucose log
+            with averages and time in range, and imports from Health Connect
+            and meter CSV exports.
+        decision: >-
+          In the context of showing health trends, facing medical-device
+          regulation risk, we decided charts and arithmetic only, with
+          out-of-range flags that repeat the lab's own reference range, to
+          achieve useful trends outside EU MDR scope, accepting no advice,
+          alerts on values or dosing help.
+        acceptance_criteria:
+          - Charts show reference bands from the source report
+          - Glucose stats include average, min, max and time in range
+          - Health Connect reads glucose, blood pressure and weight with per-type consent
+          - LibreView and meter CSV imports have fuzz tests
+        guardrail_refs:
+          - APP-PARSE-001
+          - ANDROID-SEC-002
+        tasks:
+          - id: MS-030-T1
+            status: open
+            title: Analyte and glucose trend charts
+          - id: MS-030-T2
+            status: open
+            title: Health Connect read integration
+          - id: MS-030-T3
+            status: open
+            title: Meter and LibreView CSV import
+
+  - name: Phase 4 — Medication
+    epics:
+      - id: MS-040
+        status: open
+        title: Medication reminders and refill estimates
+        overview:
+          problem: >-
+            Regular medication is easy to miss, and running out is noticed too late.
+          goal: >-
+            Dose schedules with reminders, a taken or skipped log, stock
+            tracking, and a refill date with a reminder before it.
+        decision: >-
+          In the context of dose reminders, facing Doze and alarm restrictions,
+          we decided exact alarms with a WorkManager fallback and stock maths in
+          :domain, to achieve on-time reminders and a predictable refill date,
+          accepting the SCHEDULE_EXACT_ALARM permission prompt.
+        acceptance_criteria:
+          - Reminders survive reboot and time-zone changes
+          - Lock-screen notifications show no medication names
+          - The refill estimate uses stock, dose size and schedule only
+        guardrail_refs:
+          - ANDROID-SEC-004
+          - KT-TEST-002
+        tasks:
+          - id: MS-040-T1
+            status: open
+            title: Medication, schedule, dose log and stock model
+          - id: MS-040-T2
+            status: open
+            title: Exact-alarm reminders and refill notifications
+
+  - name: Phase 5 — Calendar
+    epics:
+      - id: MS-050
+        status: open
+        title: Appointments and calendar integration
+        overview:
+          problem: >-
+            Appointments live in Google, Outlook or Apple calendars that the app
+            cannot reach without accounts or OAuth apps.
+          goal: >-
+            Appointments in the app, written to a calendar the phone already
+            syncs, and an .ics export for Apple users.
+        decision: >-
+          In the context of calendar integration, facing OAuth apps and tokens
+          for Google and Microsoft, we decided to write through Android's
+          CalendarContract to the device calendars and export .ics files, to
+          achieve Google, Outlook and Apple coverage without any account in the
+          app, accepting that the calendar event holds only the text the user allows.
+        acceptance_criteria:
+          - The user picks the target calendar and the event text
+          - .ics export works through the share sheet
+        guardrail_refs:
+          - ANDROID-SEC-001
+        tasks:
+          - id: MS-050-T1
+            status: open
+            title: Appointment model and screens
+          - id: MS-050-T2
+            status: open
+            title: CalendarContract writer and .ics export
+
+  - name: Phase 6 — Export & share
+    epics:
+      - id: MS-060
+        status: open
+        title: Download, share and backup records
+        overview:
+          problem: >-
+            Records must reach doctors and family members, and survive a lost phone.
+          goal: >-
+            Originals ZIP, CSV, doctor-visit summary PDF, emergency-card PDF,
+            an encrypted family bundle, and encrypted backup with optional WebDAV.
+        decision: >-
+          In the context of sharing health records without a server, facing
+          plaintext exports leaving the app, we decided share-sheet and email
+          exports with an explicit unencrypted warning plus an encrypted .msl
+          bundle for medsilo-to-medsilo transfer, to achieve doctor-friendly and
+          family-safe sharing, accepting that a plaintext PDF is out of our
+          control once sent.
+        acceptance_criteria:
+          - Every plaintext export shows a warning before it leaves the app
+          - The .msl bundle needs a passphrase and imports into another phone
+          - The doctor-visit summary covers a chosen period, labs, glucose and current medication
+          - WebDAV upload is opt-in and HTTPS only
+        guardrail_refs:
+          - APP-TLS-001
+          - APP-PARSE-001
+        tasks:
+          - id: MS-060-T1
+            status: open
+            title: Backup codec and .msl family bundle (architect-critical)
+          - id: MS-060-T2
+            status: open
+            title: Doctor-visit summary and emergency-card PDFs
+          - id: MS-060-T3
+            status: open
+            title: Share sheet, FileProvider and WebDAV upload
+
+  - name: Phase 7 — Hardening
+    epics:
+      - id: MS-070
+        status: open
+        title: Emergency card, accessibility and security review
+        overview:
+          problem: >-
+            Allergies, blood type and emergency contacts must be quick to find,
+            and the app needs a security review before family use.
+          goal: >-
+            Emergency information per person, accessible screens, MobSF and
+            emulator flows, and a MASVS review before 1.0.0.
+        decision: >-
+          In the context of a 1.0.0 private release, facing the trade-off
+          between quick emergency access and the app lock, we decided an
+          emergency card inside the app plus a printable PDF and no lock-screen
+          widget, to achieve fast access for the owner without exposing data on
+          a locked phone, accepting that first responders need the printed card.
+        acceptance_criteria:
+          - Emergency info covers blood type, allergies, conditions, vaccines and contacts
+          - TalkBack and font-scale checks pass on key screens
+          - MobSF and the MASVS review have no open high findings
+        guardrail_refs:
+          - ANDROID-SEC-002
+          - ANDROID-TEST-001
+        tasks:
+          - id: MS-070-T1
+            status: open
+            title: Emergency information model and screens
+          - id: MS-070-T2
+            status: open
+            title: Accessibility pass and emulator flows
+          - id: MS-070-T3
+            status: open
+            title: MASVS security review and 1.0.0 private release
+
+  - name: Deferred
+    epics:
+      - id: MS-DEF-001
+        status: deferred
+        title: Play Store release
+        overview:
+          problem: >-
+            A public release needs a privacy policy, a Data safety form, a DPIA
+            and possibly billing.
+          goal: >-
+            Decide store readiness after the private 1.0.0.
+        decision: >-
+          In the context of a family-first rollout, facing store and GDPR
+          paperwork, we decided to defer the Play Store release until after the
+          private 1.0.0, to achieve a stable app first, accepting a later
+          compliance pass.
+        guardrail_refs:
+          - APP-BILL-001
+          - APP-ENT-001
+          - ANDROID-SIGN-001
+      - id: MS-DEF-002
+        status: deferred
+        title: Sync relay or webapp for in-app sharing
+        overview:
+          problem: >-
+            Live in-app sharing between people needs a server.
+          goal: >-
+            Revisit an end-to-end encrypted relay only if file and email sharing
+            prove insufficient.
+        decision: >-
+          In the context of sharing between family members, facing the custody
+          of health data on a server, we decided to defer any relay or webapp,
+          to achieve no server-side health data, accepting manual bundle exchange.
+      - id: MS-DEF-003
+        status: deferred
+        title: Health expenses for the IRS deduction
+        overview:
+          problem: >-
+            Health invoices count toward the Portuguese IRS deduction.
+          goal: >-
+            Attach invoices to records and total yearly health spending.
+        decision: >-
+          In the context of the first release scope, facing a finance feature in
+          a medical app, we decided to defer health expenses, to achieve a
+          focused 1.0.0, accepting manual tracking meanwhile.

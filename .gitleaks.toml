@@ -1,0 +1,4 @@
+title = "MedSilo"
+
+[extend]
+useDefault = true

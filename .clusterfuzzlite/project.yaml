@@ -1,0 +1,6 @@
+language: jvm
+fuzzing_engines:
+  - libfuzzer
+fuzz_targets:
+  - com.pirlruc.medsilo.domain.person.PersonRegistryFuzz
+  - com.pirlruc.medsilo.domain.lock.SlotBlobFuzz
