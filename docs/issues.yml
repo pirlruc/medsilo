@@ -355,6 +355,12 @@ milestones:
           - id: MS-020-T3
             status: open
             title: Review-and-confirm screen for proposed lab rows
+          - id: MS-020-T4
+            status: open
+            title: Wipe decrypted state from record screens when the vault closes
+            verification:
+              - Lock eviction or a person switch clears the viewer bitmap and the unsaved edit draft (view model tests)
+              - ./gradlew :app:testDebugUnitTest :app:koverVerifyDebug
 
   - name: Phase 3 — Trends & glucose
     epics:
