@@ -1,7 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!--
+      ML Kit's telemetry transport (transport-backend-cct) declares these. The app never
+      talks to the network, so the merge removes them; without INTERNET the kernel denies
+      sockets to this uid. scripts/check-merged-manifest.py and ManifestNetworkTest enforce it.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <!-- Photos go through ACTION_IMAGE_CAPTURE, so the app needs no CAMERA permission. -->
     <queries>
