@@ -11,22 +11,22 @@ FIXTURE="fixtures/synthetic/records/synthetic-lab-report.pdf"
 DEVICE_DIR="/sdcard/Download"
 
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
-    echo "maestro: skipped on GitHub Actions"
-    exit 0
+	echo "maestro: skipped on GitHub Actions"
+	exit 0
 fi
 
 sdk="${ANDROID_HOME:-$HOME/Android/Sdk}"
 if ! command -v adb >/dev/null 2>&1; then
-    PATH="$sdk/platform-tools:$PATH"
+	PATH="$sdk/platform-tools:$PATH"
 fi
 if ! command -v adb >/dev/null 2>&1; then
-    echo "maestro: skipped, adb is not on PATH"
-    exit 0
+	echo "maestro: skipped, adb is not on PATH"
+	exit 0
 fi
 
 if ! adb devices | awk 'NR > 1 && $2 == "device" { found = 1 } END { exit !found }'; then
-    echo "maestro: skipped, no device"
-    exit 0
+	echo "maestro: skipped, no device"
+	exit 0
 fi
 
 export JAVA_HOME="${JAVA_HOME:-/opt/android-studio/jbr}"
@@ -40,24 +40,24 @@ adb shell content call --uri content://media --method scan_volume --arg external
 os="$(docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)"
 args=(--rm)
 if [[ "$os" == *"Docker Desktop"* ]]; then
-    # The container reaches the host adb server over the Docker Desktop gateway, so it must listen on all interfaces.
-    adb kill-server >/dev/null 2>&1 || true
-    adb -a start-server >/dev/null 2>&1
-    adb wait-for-device
-    args+=(--add-host=host.docker.internal:host-gateway)
-    args+=(-e "ADB_SERVER_SOCKET=tcp:host.docker.internal:5037")
+	# The container reaches the host adb server over the Docker Desktop gateway, so it must listen on all interfaces.
+	adb kill-server >/dev/null 2>&1 || true
+	adb -a start-server >/dev/null 2>&1
+	adb wait-for-device
+	args+=(--add-host=host.docker.internal:host-gateway)
+	args+=(-e "ADB_SERVER_SOCKET=tcp:host.docker.internal:5037")
 else
-    args+=(--network host)
+	args+=(--network host)
 fi
 
 status=0
 docker run "${args[@]}" \
-    -v "$sdk/platform-tools:/opt/platform-tools:ro" \
-    -e PATH="/opt/platform-tools:/opt/maestro/bin:/opt/java/openjdk/bin:/usr/bin" \
-    -v "$ROOT:/workspace" \
-    -w /workspace \
-    "$IMAGE" \
-    maestro test .maestro || status=$?
+	-v "$sdk/platform-tools:/opt/platform-tools:ro" \
+	-e PATH="/opt/platform-tools:/opt/maestro/bin:/opt/java/openjdk/bin:/usr/bin" \
+	-v "$ROOT:/workspace" \
+	-w /workspace \
+	"$IMAGE" \
+	maestro test .maestro || status=$?
 
 adb shell rm -f "$DEVICE_DIR/$(basename "$FIXTURE")" >/dev/null 2>&1 || true
 adb shell pm clear "$APP" >/dev/null 2>&1 || true
