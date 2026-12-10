@@ -2,6 +2,7 @@
 """Fail-closed SPDX license gate on the Gradle CycloneDX BOM (SC-LIC-001)."""
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import sys
@@ -13,6 +14,8 @@ BOM = Path(
 )
 ANALOG = ROOT / "docs" / "guardrails" / "supply-chain" / "profile.thresholds.yml"
 CONSUMER = ROOT / "config" / "supply-chain.profile.thresholds.yml"
+DEVIATIONS = ROOT / "docs" / "guardrail-deviations.yml"
+Coordinate = tuple[str, str, str]
 
 
 def parse_list(path: Path, key: str) -> list[str]:
@@ -91,6 +94,86 @@ def component_licenses(component: dict) -> list[str]:
     return found
 
 
+def load_exemptions(path: Path, today: datetime.date) -> dict[Coordinate, str]:
+    """Exact (group, name, version) -> licence from SC-LIC-001 deviation `components`.
+
+    A missing file means no exemptions. A malformed entry or an expired review
+    date raises SystemExit (fail closed).
+    """
+    if not path.is_file():
+        return {}
+    try:
+        import yaml
+    except ImportError:
+        raise SystemExit(f"{path}: PyYAML is required to read deviations (fail closed)") from None
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as error:
+        raise SystemExit(f"{path}: invalid YAML: {error} (fail closed)") from None
+    if not isinstance(data, dict) or not isinstance(data.get("deviations"), list):
+        raise SystemExit(f"{path}: expected a top-level `deviations` list (fail closed)")
+    exempt: dict[Coordinate, str] = {}
+    for entry in data["deviations"]:
+        if not isinstance(entry, dict) or entry.get("id") != "SC-LIC-001" or "components" not in entry:
+            continue
+        review = entry.get("review")
+        if isinstance(review, str):
+            try:
+                review = datetime.date.fromisoformat(review)
+            except ValueError:
+                review = None
+        if not isinstance(review, datetime.date) or isinstance(review, datetime.datetime):
+            raise SystemExit(f"{path}: SC-LIC-001 review is not a YYYY-MM-DD date (fail closed)")
+        if review < today:
+            raise SystemExit(f"{path}: SC-LIC-001 deviation expired on {review}; re-approve or remove it")
+        items = entry["components"]
+        if not isinstance(items, list) or not items:
+            raise SystemExit(f"{path}: SC-LIC-001 components must be a non-empty list (fail closed)")
+        for item in items:
+            if not isinstance(item, dict) or set(item) != {"coordinate", "license"}:
+                raise SystemExit(f"{path}: SC-LIC-001 component needs exactly coordinate and license: {item!r}")
+            coordinate, licence = item["coordinate"], item["license"]
+            parts = coordinate.split(":") if isinstance(coordinate, str) else []
+            if len(parts) != 3 or not all(part.strip() == part and part for part in parts):
+                raise SystemExit(f"{path}: SC-LIC-001 coordinate must be group:name:version: {coordinate!r}")
+            if not isinstance(licence, str) or not licence.strip():
+                raise SystemExit(f"{path}: SC-LIC-001 license must be a non-empty string: {item!r}")
+            key = (parts[0], parts[1], parts[2])
+            if key in exempt:
+                raise SystemExit(f"{path}: SC-LIC-001 lists {coordinate} twice (fail closed)")
+            exempt[key] = licence
+    return exempt
+
+
+def evaluate(
+    components: list[dict],
+    deny: list[str],
+    allow: list[str],
+    exclude: set[str],
+    exempt: dict[Coordinate, str],
+) -> tuple[list[str], list[str], list[str]]:
+    """Return (denied, disallowed, exemptions_used)."""
+    denied: list[str] = []
+    disallowed: list[str] = []
+    used: list[str] = []
+    for component in components:
+        name = str(component.get("bom-ref") or component.get("name") or "unknown")
+        if name in exclude or str(component.get("name") or "") in exclude or str(component.get("group") or "") in exclude:
+            continue
+        licenses = component_licenses(component)
+        blob = " ".join(licenses)
+        for needle in deny:
+            if needle and needle.lower() in blob.lower():
+                denied.append(f"{name}: {blob}")
+        if allow and licenses and not any(item in allow for item in licenses):
+            key = (str(component.get("group") or ""), str(component.get("name") or ""), str(component.get("version") or ""))
+            if key in exempt and exempt[key] in licenses:
+                used.append(f"{':'.join(key)}: {exempt[key]}")
+            else:
+                disallowed.append(f"{name}: {blob}")
+    return denied, disallowed, used
+
+
 def main() -> int:
     deny, allow = load_policy()
     if not BOM.is_file():
@@ -103,21 +186,12 @@ def main() -> int:
     if not components:
         print("CycloneDX BOM has no components (fail closed)", file=sys.stderr)
         return 1
-    denied: list[str] = []
-    disallowed: list[str] = []
     exclude = {item.strip() for item in os.environ.get("LICENSE_GATE_EXCLUDE", "com.pirlruc.medsilo").split(",") if item.strip()}
-    for component in components:
-        name = str(component.get("bom-ref") or component.get("name") or "unknown")
-        if name in exclude or str(component.get("name") or "") in exclude or str(component.get("group") or "") in exclude:
-            continue
-        licenses = component_licenses(component)
-        blob = " ".join(licenses)
-        for needle in deny:
-            if needle and needle.lower() in blob.lower():
-                denied.append(f"{name}: {blob}")
-        if allow and licenses and not any(item in allow for item in licenses):
-            disallowed.append(f"{name}: {blob}")
-    print(f"SC-LIC-001: {len(components)} components, deny={len(deny)} allow={len(allow)}")
+    exempt = load_exemptions(DEVIATIONS, datetime.date.today())
+    denied, disallowed, used = evaluate(components, deny, allow, exclude, exempt)
+    for row in used:
+        print(f"SC-LIC-001 exemption (docs/guardrail-deviations.yml): {row}")
+    print(f"SC-LIC-001: {len(components)} components, deny={len(deny)} allow={len(allow)} exemptions_used={len(used)}")
     if denied:
         print("Denied licenses:", file=sys.stderr)
         for row in denied:
