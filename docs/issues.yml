@@ -263,7 +263,7 @@ milestones:
   - name: Phase 1 — Records core
     epics:
       - id: MS-010
-        status: open
+        status: done
         title: Medical records and encrypted attachments
         overview:
           problem: >-
@@ -295,17 +295,17 @@ milestones:
           - KT-TEST-002
         tasks:
           - id: MS-010-T1
-            status: open
+            status: done
             title: Design the encrypted attachment store (architect-critical)
             verification:
               - Design notes reviewed against OWASP MASVS-STORAGE
           - id: MS-010-T2
-            status: open
+            status: done
             title: Record and attachment entities, DAOs and migration
             verification:
               - ./gradlew :app:testDebugUnitTest
           - id: MS-010-T3
-            status: open
+            status: done
             title: Records list, detail, import and search screens
             verification:
               - Emulator smoke imports a PDF and a camera photo
