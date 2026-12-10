@@ -12,7 +12,7 @@ Phase 0 — Foundation (0.1.0), merged to `main` on the public repo [pirlruc/med
 | --- | --- |
 | MS-001 Offline-first app from finsilo | Done |
 | MS-002 Tooling and CI parity | Done (sbom self-pin fixed in PR #2) |
-| MS-003 Health-data handling | `docs/data-handling.md` and `scripts/check-no-data-files.sh` done; upstream guardrail proposal waits for owner approval |
+| MS-003 Health-data handling | Done. Upstream proposal GR-PII-001 is [pirlruc/guardrails#745](https://github.com/pirlruc/guardrails/issues/745) |
 | MS-004 One app lock, master key over per-person keys | Done: `:domain` `Keyring`, `SecretWrap`, `VaultKeyWrap`, `SlotStore`; `:app` `PrefsSlotStore`, `BiometricMasterWrap`, `KeystoreBiometricCipherSource`; person delete destroys the key first |
 
 ## How to run checks

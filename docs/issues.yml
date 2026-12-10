@@ -166,7 +166,7 @@ milestones:
             guardrail_refs:
               - KT-BUILD-005
       - id: MS-003
-        status: open
+        status: done
         title: Health-data handling rules
         overview:
           problem: >-
@@ -199,10 +199,10 @@ milestones:
             verification:
               - bash scripts/check-no-data-files.sh
           - id: MS-003-T2
-            status: open
+            status: done
             title: Propose a health-data and PII guardrail upstream
             verification:
-              - Issue filed in pirlruc/guardrails after approval
+              - gh issue view 745 -R pirlruc/guardrails
 
       - id: MS-004
         status: done
