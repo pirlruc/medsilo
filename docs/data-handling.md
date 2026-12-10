@@ -23,6 +23,13 @@ Measured in the MS-020-T2a spike on an API 36 emulator in airplane mode, with `c
 - **Residual: in-process native code.** Recognition runs in `libmlkit_google_ocr_pipeline.so` inside the app process, the same residual class as pdfium. It has no network permission, but it can read the decrypted bitmap while it runs. The app never logs recognised text (APP-LOG-001).
 - **Release builds.** R8 removes the no-arg constructors of ML Kit's `ComponentRegistrar` classes, which makes the first recognizer call throw. `app/proguard-rules.pro` keeps them.
 
+### Where recognised text and bitmaps live
+
+- **Page bitmaps** exist in memory only, one at a time per process (a single permit). Since API 26 their pixels are native memory, and `recycle()` does not zero them: the same residual class as pdfium. Nothing writes them to disk; a PDF is decrypted to the existing unlinked `view/` scratch file.
+- **Recognised text** lives in the review screen's state until the person confirms. A lock, eviction or person switch wipes it (`onVaultClosed`); it is never in saved state, logs, the clipboard or notifications.
+- **On confirm**, the report text goes to `attachment.extracted_text` and its FTS4 index (`attachment_fts`), both inside the SQLCipher database, capped at 64 KiB of UTF-8. After a delete, free pages in that file keep remnants that only the database key can read, the same as `record_fts`. Confirmed rows are in `lab_result` (value as decimal text).
+- The same wipe applies to the attachment viewer's decoded image and the record form's unsaved draft (MS-020-T4).
+
 ## Logs and notifications
 
 - Logs carry ids, counts and error classes only, never names, values, analytes, medication or file names (APP-LOG-001).

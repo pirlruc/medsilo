@@ -35,7 +35,7 @@ python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml do
 
 ## Coverage
 
-`:domain` 98.6% line / 97.6% branch (after MS-020-T1). `:app` 96.3% line / 79.2% branch under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
+`:domain` 98.6% line / 97.6% branch (after MS-020-T1). `:app` 97.0% line / 83.8% branch (after MS-020-T2) under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
 
 ## Known pitfalls
 
@@ -63,11 +63,17 @@ All of finsilo's apply. The ones most likely to bite:
 - The docs workflow runs shfmt and markdownlint. `check-ci-local.sh` runs them through `scripts/run-doc-format.sh` (host tools, otherwise Docker).
 - The repo allows merge commits only: `gh pr merge --merge`.
 - `:domain` lab parsing (MS-020-T1, `domain/lab/`): the catalogue is a Kotlin table (`CatalogueData.kt`); ids are a pinned contract (`AnalyteCatalogueTest` lists release 0.3.0). Every conversion factor cites a molar mass in a comment; add a unit only with a derivation. Fuzz targets `LabReportFuzz` and `DecimalParserFuzz` are registered in `.clusterfuzzlite/` and both fuzz workflows. Synthetic inputs live in `fixtures/synthetic/labs/`.
+- Room v3 (MS-020-T2): `AutoMigration(2, 3, spec = RebuildAttachmentFts)`, no manual `Migration`. The generated AutoMigration class does not create FTS sync triggers, but Room's open delegate (`onPreMigrate` drops, `onPostMigrate` recreates all `room_fts_content_sync_*` triggers) does on every open, so the triggers exist once the database is opened through `Room.databaseBuilder`. `MigrationTestHelper.runMigrationsAndValidate` runs neither step: test triggers through the real Room open (`RecordMigrationTest`). Never add `fallbackToDestructiveMigration*`.
+- FTS rowid invariant: `record_fts` and `attachment_fts` both key on the implicit rowid of TEXT-primary-key tables. `VACUUM` or `sqlcipher_export` may renumber it. Never run either without rebuilding both FTS tables (`INSERT INTO t(t) VALUES('rebuild')`). Nothing does today.
+- R8 and ML Kit: release builds need the `ComponentRegistrar` keep rule in `app/proguard-rules.pro` (no-arg constructors), or the first recognizer call throws. Prove it with an `assembleRelease` install and one recognition after any ML Kit or R8 change.
+- `RoomDatabase.isOpen` lags while a close is pending; `saveLabReview` also recognises Room's "is closed" message. A failed `openDatabase()` now ends fully locked (`closeSession` + `keyring.close`) with the fixed `lock_open_failed` string.
+- OCR (`data/ocr`): ML Kit is imported only by `MlKitTextRecognizer` (uncoverable on the JVM). One page bitmap per process through `AppContainer.ocrPermit`; the recogniser recycles the bitmap in its completion listener, never in the coroutine. Recognised text, analyte names, values and file names are never logged. The EXIF rotation comes from `domain/lab/ExifOrientation` because lint rejects `android.media.ExifInterface` and AndroidX ExifInterface is not an approved dependency.
+- Record screens that hold decrypted content watch `RecordsData.onVaultClosed` and move to a terminal closed state (`ViewerContent.Closed`, `RecordEditUiState.closed`); `RecordsStores` is activity-scoped, so `onCleared()` does not run at lock.
 - Leaving for the picker or camera calls `LockViewModel.setExternalUiActive`, so the app does not relock while they are open.
 
 ## Suggested next work
 
-1. Phase 2, MS-020 OCR and lab parsing: design with `architect`. Fill in `attachment.extracted_text` and add it to search.
+1. Phase 2, MS-020-T3: `ui-designer` builds `LabReviewScreen`/`LabReviewViewModel`, lab rows on record detail and the entry points on top of `RecordsSession.scanner` and `RecordsData.saveLabReview`/`observeLabResults`/`onVaultClosed`.
 2. Tag `v0.2.0` once the release signing secrets are configured.
 
 ## Recent history
@@ -77,5 +83,6 @@ All of finsilo's apply. The ones most likely to bite:
 - `docs(handoff): record phase 0 state` (`9b0b7ce`)
 - `docs(deviations): cite the guardrails epic for the compose branch gap` (`1a4ac74`)
 - `feat(records): add records core with encrypted attachments (MS-010)` (PR #49, `ce3886e`)
+- `feat(app): add lab results, report-text search and Room v3 (MS-020-T2)`, `feat(ocr): add the lab scanner, page rasterizer and ML Kit adapter (MS-020-T2)`, `fix(lock): end fully locked with a fixed message when the database will not open`, `fix(records): wipe the viewer and the edit draft when the vault closes (MS-020-T4)` (branch `feature-ocr-lab-parsing`)
 
 *Last updated: 2026-12-10*
