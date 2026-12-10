@@ -46,7 +46,8 @@ All of finsilo's apply. The ones most likely to bite:
 - The repo is public like finsilo. Private guardrails and github-scaffold pins are read through `GUARDRAILS_READ_TOKEN`; never commit real health data.
 - A workflow that calls a reusable workflow in this repo pins a medsilo SHA. After the rename it still carried finsilo's SHA, failed to load, and showed no check on the PR; check `gh run list --workflow` for load failures.
 - No git identity is configured on this host; commit with `-c user.name=… -c user.email=…` and `-s` (DCO).
-- `ObservedCommit` carries `@Suppress("ApplySharedPref")` with `lint-exception-until: 2026-12-16`; renew or replace it before that date or `check-lint-exceptions.py` fails.
+- Lint `ApplySharedPref` fires only when a `commit()` result is ignored. `commitObserved()` returns it, so it needs no suppression.
+- Android Studio does not run `gradlew`, so it misses the Kover visibility agent and fails on `warning.mode=fail`. `scripts/setup-android-studio.sh` writes the absolute agent path into `~/.gradle/gradle.properties` (MS-002-T4).
 - FLAG_SECURE makes emulator screenshots black; smoke checks read `uiautomator dump` text.
 - Health data: synthetic fixtures only; no PHI in logs, notifications or issues.
 
