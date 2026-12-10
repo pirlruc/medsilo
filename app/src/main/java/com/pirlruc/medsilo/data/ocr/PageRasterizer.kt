@@ -1,14 +1,15 @@
 package com.pirlruc.medsilo.data.ocr
 
 import android.graphics.Bitmap
-import android.media.ExifInterface
 import android.os.ParcelFileDescriptor
 import com.pirlruc.medsilo.data.files.PdfPages
 import com.pirlruc.medsilo.data.files.SampledDecoder
+import com.pirlruc.medsilo.domain.lab.ExifOrientation
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MediaType
 import com.pirlruc.medsilo.ui.records.RecordsData
 import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -80,17 +81,21 @@ class PageRasterizer(
         override suspend fun close() = Unit
 
         private fun rotation(): Int = try {
-            data.openStream(info)?.use { stream ->
-                when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                    ExifInterface.ORIENTATION_ROTATE_90 -> 90
-                    ExifInterface.ORIENTATION_ROTATE_180 -> 180
-                    ExifInterface.ORIENTATION_ROTATE_270 -> 270
-                    else -> 0
-                }
-            } ?: 0
+            data.openStream(info)?.use { stream -> ExifOrientation.degrees(head(stream)) } ?: 0
         } catch (_: IOException) {
             0
         }
+    }
+
+    private fun head(stream: InputStream): ByteArray {
+        val buffer = ByteArray(ExifOrientation.HEAD_BYTES)
+        var filled = 0
+        while (filled < buffer.size) {
+            val read = stream.read(buffer, filled, buffer.size - filled)
+            if (read < 0) break
+            filled += read
+        }
+        return buffer.copyOf(filled)
     }
 
     private class PdfSource(private val pages: PdfPages) : RasterSource {
