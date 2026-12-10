@@ -13,6 +13,12 @@ class PersonDirectory(private val directory: File) {
         return PersonRegistry.decode(file.readText())
     }
 
+    /** The registry only when the file exists, can be read, and is not blank; null otherwise. Never a guess. */
+    fun readOrNull(): List<PersonRecord>? {
+        val text = runCatching { File(directory, PersonRegistry.REGISTRY_FILE).takeIf { it.isFile }?.readText() }.getOrNull()
+        return text?.takeIf { it.isNotBlank() }?.let(PersonRegistry::decode)
+    }
+
     /** The record [label] would become, or null when the name is empty or already used. Writes nothing. */
     fun prepare(label: String): PersonRecord? = PersonRegistry.add(read(), label)
 

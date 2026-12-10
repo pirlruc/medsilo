@@ -67,9 +67,7 @@ object SecretWrap {
         val iterations = ByteBuffer.wrap(header, 2, 4).int
         val derived = AppLockCrypto.deriveKey(secret, salt, iterations)
         try {
-            // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
             cipher.init(mode, SecretKeySpec(derived, "AES"), GCMParameterSpec(TAG_BYTES * 8, iv))
             cipher.updateAAD(header + purpose.label.toByteArray())
             return cipher.doFinal(input)

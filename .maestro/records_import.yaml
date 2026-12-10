@@ -1,0 +1,91 @@
+# CUI-TEST-002: set a PIN, add a record, import a synthetic PDF and a camera photo, open both.
+# Run with scripts/run-maestro.sh, which installs the debug build and pushes
+# fixtures/synthetic/records/synthetic-lab-report.pdf to the device's Download folder first.
+# Synthetic data only: no real person, record, or document.
+appId: com.pirlruc.medsilo
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+- tapOn:
+    id: person_row_default
+- assertVisible:
+    id: records_empty
+- tapOn:
+    id: records_add
+- tapOn:
+    id: edit_type_exam
+- tapOn:
+    id: edit_field_title
+- inputText: "Synthetic blood test"
+- hideKeyboard
+- tapOn:
+    id: edit_field_exam_kind
+- inputText: "Synthetic panel"
+- hideKeyboard
+- tapOn:
+    id: edit_save
+- assertVisible:
+    id: record_detail
+# Document picker (system UI): the pushed synthetic PDF is listed under Recent.
+- tapOn:
+    id: record_add_file
+- tapOn:
+    text: "synthetic-lab-report.pdf"
+- extendedWaitUntil:
+    visible:
+      id: record_notice
+    timeout: 20000
+- tapOn:
+    id: "attachment_[0-9a-f-]{36}"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: viewer_page
+    timeout: 20000
+- tapOn:
+    id: viewer_next
+- extendedWaitUntil:
+    visible:
+      id: viewer_page
+    timeout: 20000
+- tapOn:
+    id: records_back
+# Camera hand-off (system camera app, no CAMERA permission in MedSilo).
+- tapOn:
+    id: record_take_photo
+- tapOn:
+    text: "While using the app"
+    optional: true
+- tapOn:
+    id: "com.android.camera2:id/shutter_button"
+- tapOn:
+    id: "com.android.camera2:id/done_button"
+- extendedWaitUntil:
+    visible:
+      id: "attachment_[0-9a-f-]{36}"
+      index: 1
+    timeout: 20000
+- tapOn:
+    id: "attachment_[0-9a-f-]{36}"
+    index: 1
+- extendedWaitUntil:
+    visible:
+      id: viewer_image
+    timeout: 20000
+- tapOn:
+    id: records_back
+- tapOn:
+    id: records_back
+- assertVisible:
+    id: "record_row_[0-9a-f-]{36}"

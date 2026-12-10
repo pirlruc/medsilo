@@ -4,3 +4,4 @@ fuzzing_engines:
 fuzz_targets:
   - com.pirlruc.medsilo.domain.person.PersonRegistryFuzz
   - com.pirlruc.medsilo.domain.lock.SlotBlobFuzz
+  - com.pirlruc.medsilo.domain.record.file.AttachmentFuzz

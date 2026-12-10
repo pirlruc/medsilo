@@ -1,0 +1,181 @@
+package com.pirlruc.medsilo.ui.records
+
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.pirlruc.medsilo.R
+import com.pirlruc.medsilo.domain.record.MediaType
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+
+/** MIME types offered by the document picker. The stored type is sniffed from the bytes, not taken from here. */
+internal val PICKER_TYPES: Array<String> = MediaType.entries.map { it.mime }.toTypedArray()
+
+private fun newKey(): String = UUID.randomUUID().toString()
+
+private val StackSaver = Saver<List<NavEntry>, ArrayList<String>>(
+    save = { RecordsNav.encode(it) },
+    restore = { RecordsNav.decode(it, ::newKey) },
+)
+
+/**
+ * The records section of the active person. [session] is null while the records are locked.
+ * [externalUi] is told when the picker or camera covers the app, so leaving for them does not lock it.
+ */
+@Composable
+fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boolean) -> Unit, onExit: () -> Unit) {
+    if (session == null) {
+        Column(Modifier.padding(16.dp)) {
+            RecordsTopBar(personName, onExit)
+            MessageState(stringResource(R.string.records_locked), RecordsTags.ERROR)
+        }
+        return
+    }
+    val stores: RecordsStores = viewModel()
+    var stack by rememberSaveable(stateSaver = StackSaver) { mutableStateOf(RecordsNav.start(newKey())) }
+    SideEffect { stores.retain(stack.map { it.key }) }
+    BackHandler { if (stack.size > 1) stack = RecordsNav.pop(stack) else onExit() }
+    val entry = stack.last()
+    val back = { stack = RecordsNav.pop(stack) }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides stores.owner(session.key, entry.key)) {
+        when (val route = entry.route) {
+            RecordsRoute.List -> ListRoute(
+                session,
+                personName,
+                onOpen = { stack = RecordsNav.push(stack, RecordsRoute.Detail(it), newKey()) },
+                onAdd = { stack = RecordsNav.push(stack, RecordsRoute.Edit(null), newKey()) },
+                onBack = onExit,
+            )
+            is RecordsRoute.Detail -> DetailRoute(
+                session,
+                route.recordId,
+                externalUi,
+                navigate = { stack = RecordsNav.push(stack, it, newKey()) },
+                onClosed = { stack = RecordsNav.closeRecord(stack, route.recordId) },
+                onBack = back,
+            )
+            is RecordsRoute.Edit -> EditRoute(
+                session,
+                route.recordId,
+                onSaved = { stack = RecordsNav.saved(stack, it, newKey()) },
+                onBack = back,
+            )
+            is RecordsRoute.Viewer -> ViewerRoute(session, route, back)
+        }
+    }
+}
+
+@Composable
+private fun ListRoute(session: RecordsSession, personName: String, onOpen: (String) -> Unit, onAdd: () -> Unit, onBack: () -> Unit) {
+    val model: RecordsListViewModel = viewModel(factory = viewModelFactory { initializer { RecordsListViewModel(session.data) } })
+    val state by model.state.collectAsStateWithLifecycle()
+    RecordsListScreen(personName, state, model::onEvent, onOpen, onAdd, onBack)
+}
+
+@Composable
+private fun DetailRoute(
+    session: RecordsSession,
+    recordId: String,
+    externalUi: (Boolean) -> Unit,
+    navigate: (RecordsRoute) -> Unit,
+    onClosed: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val model: RecordDetailViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                val loader = ThumbnailLoader(session.data, session.thumbnails, Dispatchers.IO)
+                RecordDetailViewModel(recordId, session.data, session.importer, session.capture, loader)
+            }
+        },
+    )
+    val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.closed) { if (state.closed) onClosed() }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        externalUi(false)
+        model.onEvent(RecordDetailEvent.Picked(uri))
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        externalUi(false)
+        model.onEvent(RecordDetailEvent.Captured(saved))
+    }
+    RecordDetailScreen(
+        state = state,
+        onEvent = model::onEvent,
+        onEdit = { navigate(RecordsRoute.Edit(recordId)) },
+        onOpenFile = { navigate(RecordsRoute.Viewer(recordId, it)) },
+        onPickFile = { launchExternal(externalUi, { picker.launch(PICKER_TYPES) }) { model.onEvent(RecordDetailEvent.Picked(null)) } },
+        onTakePhoto = {
+            model.prepareCapture()?.let { uri ->
+                launchExternal(externalUi, { camera.launch(uri) }) { model.onEvent(RecordDetailEvent.CameraFailed) }
+            }
+        },
+        onBack = onBack,
+    )
+}
+
+/** Marks external UI active around [launch]; [failed] runs when no activity can handle it. */
+internal fun launchExternal(externalUi: (Boolean) -> Unit, launch: () -> Unit, failed: () -> Unit) {
+    externalUi(true)
+    try {
+        launch()
+    } catch (_: ActivityNotFoundException) {
+        externalUi(false)
+        failed()
+    }
+}
+
+@Composable
+private fun EditRoute(session: RecordsSession, recordId: String?, onSaved: (String) -> Unit, onBack: () -> Unit) {
+    val model: RecordEditViewModel = viewModel(factory = viewModelFactory { initializer { RecordEditViewModel(recordId, session.data) } })
+    val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.savedId) { state.savedId?.let(onSaved) }
+    RecordEditScreen(state, isNew = recordId == null, onEvent = model::onEvent, onBack = onBack)
+}
+
+@Composable
+private fun ViewerRoute(session: RecordsSession, route: RecordsRoute.Viewer, onBack: () -> Unit) {
+    val width = LocalWindowInfo.current.containerSize.width
+    val model: AttachmentViewerViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                val pdf = Dispatchers.IO.limitedParallelism(1)
+                AttachmentViewerViewModel(
+                    route.recordId,
+                    route.attachmentId,
+                    session.data,
+                    Dispatchers.IO,
+                    { PdfRendererPages.open(it, pdf) },
+                    width,
+                )
+            }
+        },
+    )
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.onEvent(AttachmentViewerEvent.Stop) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { model.onEvent(AttachmentViewerEvent.Start) }
+    val state by model.state.collectAsStateWithLifecycle()
+    AttachmentViewerScreen(state, model::onEvent, onBack)
+}

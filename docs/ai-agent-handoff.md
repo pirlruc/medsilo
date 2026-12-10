@@ -21,6 +21,8 @@ Phase 0 — Foundation (0.1.0), merged to `main` on the public repo [pirlruc/med
 export JAVA_HOME=/opt/android-studio/jbr ANDROID_HOME=$HOME/Android/Sdk
 ./gradlew --max-workers=6 -Dorg.gradle.jvmargs=-Xmx3g :domain:test :domain:koverVerify :app:testDebugUnitTest :app:koverVerifyDebug :app:assembleDebug
 bash scripts/check-ci-local.sh
+bash scripts/run-maestro.sh   # device flows; skips without a device and on GitHub Actions
+./gradlew :app:recordRoborazziDebug -Proborazzi.test.verify=false   # re-record screenshot goldens, then review the PNGs
 python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml docs/issues.yml --validate-only
 ```
 
@@ -42,6 +44,8 @@ All of finsilo's apply. The ones most likely to bite:
 - No `androidx.security-crypto`. Robolectric has no `AndroidKeyStore`, so logic takes an injected AEAD.
 - Do not set `jvmToolchain(17)`; target 17 through `compilerOptions`. `org.gradle.warning.mode=fail` needs `gradle/kover-visibility`.
 - There is no API 37 emulator image; smoke on API 35/36.
+- Semgrep runs `p/kotlin p/github-actions p/secrets` (KT-SEC-002), not the default `auto`: `auto` plus `--error` fails on INFO `gcm-detection` for every AES-GCM call. Do not add semgrep suppression comments; `scripts/check_suppressions.py` rejects a marker without a `deviation:` citation.
+- Tests use no `Thread.sleep`; the suppression check counts it. Synchronise with latches, injected dispatchers or returned jobs.
 - Repo-owned `.cursor/rules/scanner-exceptions.mdc` links to `docs/scanner-exceptions.md` by GitHub URL, because the rendered copy in `.agents/skills/<name>/` sits at a different depth.
 - The repo is public like finsilo. Private guardrails and github-scaffold pins are read through `GUARDRAILS_READ_TOKEN`; never commit real health data.
 - A workflow that calls a reusable workflow in this repo pins a medsilo SHA. After the rename it still carried finsilo's SHA, failed to load, and showed no check on the PR; check `gh run list --workflow` for load failures.
@@ -50,10 +54,16 @@ All of finsilo's apply. The ones most likely to bite:
 - Android Studio does not run `gradlew`, so it misses the Kover visibility agent and fails on `warning.mode=fail`. `scripts/setup-android-studio.sh` writes the absolute agent path into `~/.gradle/gradle.properties` (MS-002-T4).
 - FLAG_SECURE makes emulator screenshots black; smoke checks read `uiautomator dump` text.
 - Health data: synthetic fixtures only; no PHI in logs, notifications or issues.
+- Roborazzi goldens live in `app/src/test/screenshots/`. `gradle.properties` sets `roborazzi.test.verify=true`, so `:app:testDebugUnitTest` (and CI) fails on any pixel change. Record with `-Proborazzi.test.verify=false`, or the record run also verifies against missing goldens.
+- Compose `testTag`s are exposed as resource ids (`testTagsAsResourceId` at the app root), so Maestro selects by `id:`. Tags carry record/attachment UUIDs or person registry ids, never names or titles.
+- Robolectric gives each test a new cache dir, but `FileProvider` caches its roots statically. Tests that make capture URIs call `resetFileProviderRoots()` first (`ui/records/RecordsFakes.kt`).
+- Robolectric has no pdfium: `ShadowPdfRenderer` (test sources) stands in for `PdfRenderer`'s native methods.
+- Maestro runs in the pinned `android-maestro` image. On Docker Desktop the host adb server must listen on all interfaces (`adb kill-server; adb -a start-server`); `scripts/run-maestro.sh` does this, pushes the synthetic PDF to `/sdcard/Download`, and deletes it afterwards. The emulator camera is `com.android.camera2`.
+- Leaving for the picker or camera calls `LockViewModel.setExternalUiActive`, so the app does not relock while they are open.
 
 ## Suggested next work
 
-1. Phase 1: MS-010-T1 attachment-store design with `architect-critical`.
+1. Phase 1: finish MS-010 verification (Android Studio path, PR, issues sync, 0.2.0). T1–T3 are implemented on `feature-records-core`.
 
 ## Recent history
 
@@ -62,4 +72,4 @@ All of finsilo's apply. The ones most likely to bite:
 - `docs(handoff): record phase 0 state` (`9b0b7ce`)
 - `docs(deviations): cite the guardrails epic for the compose branch gap` (`1a4ac74`)
 
-*Last updated: 2026-12-09*
+*Last updated: 2026-12-10*

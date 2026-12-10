@@ -17,6 +17,6 @@ jobs:
       contents: read
     uses: pirlruc/androiddevops/.github/workflows/android-jvm-fuzz.yml@ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
     with:
-      gradle_args: ":domain:test --tests com.pirlruc.medsilo.domain.person.PersonRegistryFuzzTest"
+      gradle_args: ":domain:test --tests com.pirlruc.medsilo.domain.person.PersonRegistryFuzzTest --tests com.pirlruc.medsilo.domain.record.file.AttachmentFuzzTest"
       java_version: "21"
       fuzz_iterations: "200"

@@ -7,13 +7,27 @@ import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.test.core.app.ApplicationProvider
+import com.pirlruc.medsilo.data.files.FileFixtures
+import com.pirlruc.medsilo.data.files.ImportSource
+import com.pirlruc.medsilo.data.files.StorageDirs
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.domain.person.PersonRegistry
+import com.pirlruc.medsilo.domain.record.RecordDraft
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -33,6 +47,8 @@ class AppContainerTest {
     private var onDisk = false
     private val recovery = "ABCD-1234-EFGH-5678"
 
+    private val storage: StorageDirs by lazy { FileFixtures.dirs(File(application.noBackupFilesDir, "t${System.nanoTime()}")) }
+
     private val directory: File get() = checkNotNull(application.getDatabasePath(PersonRegistry.DEFAULT_FILE).parentFile)
 
     @Before
@@ -49,7 +65,7 @@ class AppContainerTest {
         databases.forEach { runCatching { it.close() } }
     }
 
-    private fun container(): AppContainer = AppContainer(application, prefs, { fileName, passphrase ->
+    private fun container(dispatcher: CoroutineDispatcher = Dispatchers.IO): AppContainer = AppContainer(application, prefs, { fileName, passphrase ->
         opened += fileName to passphrase
         if (failOpen) error("not a database")
         val builder = if (onDisk) {
@@ -58,9 +74,9 @@ class AppContainerTest {
             Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java)
         }
         builder.allowMainThreadQueries().build().also { databases += it }
-    })
+    }, storage = storage, vaultDispatcher = dispatcher)
 
-    private fun unlocked(): AppContainer = container().also { assertTrue(it.keyring.provision("1234", recovery)) }
+    private fun unlocked(dispatcher: CoroutineDispatcher = Dispatchers.IO): AppContainer = container(dispatcher).also { assertTrue(it.keyring.provision("1234", recovery)) }
 
     @Test
     fun startsLockedOnTheOwnerAndRefusesProfilesUntilOpen() {
@@ -206,6 +222,118 @@ class AppContainerTest {
         container.switchPerson("anna")
         prefs.edit().clear().commit()
         assertFalse(container.deletePerson("anna"))
+    }
+
+    @Test
+    fun recordsAreLockedUntilTheDatabaseOpensAndGoAgainOnClose() {
+        val container = unlocked()
+        assertTrue(runCatching { container.records }.exceptionOrNull() is IllegalStateException)
+        container.openDatabase()
+        assertNotNull(container.records)
+        val bitmap = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+        container.thumbnails["a"] = bitmap
+        container.closeDatabase()
+        assertNull(container.thumbnails["a"])
+        assertTrue(runCatching { container.records }.exceptionOrNull() is IllegalStateException)
+    }
+
+    @Test
+    fun keyCopiesAreIndependentAndLockedKeyringGivesNone() {
+        val container = unlocked()
+        val first = checkNotNull(container.personKeyCopy("default"))
+        first.fill(0)
+        assertTrue(checkNotNull(container.personKeyCopy("default")).any { it != 0.toByte() })
+        container.keyring.close()
+        assertNull(container.personKeyCopy("default"))
+    }
+
+    @Test
+    fun unlockSweepsOrphanFilesOfTheOpenedPerson() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val dir = File(storage.attachments, "default").apply { mkdirs() }
+        val orphan = File(dir, "123e4567-e89b-42d3-a456-426614174000.bin").apply { writeText("x") }
+        container.openDatabase()
+        runBlocking { container.joinVault() }
+        assertFalse(orphan.exists())
+    }
+
+    @Test
+    fun startupSweepWipesUnregisteredPeopleWithoutAKeySlotButNeverTheOwnerOrSlottedOnes() {
+        val container = unlocked(Dispatchers.Unconfined)
+        container.createPerson("Anna")
+        com.pirlruc.medsilo.data.PersonDirectory(directory).remove("anna")
+        listOf("stranger", "anna", "default").forEach { FileFixtures.write(File(storage.attachments, "$it/a.bin"), "x") }
+        FileFixtures.write(File(storage.view, "plain.pdf"), "x")
+        container.startupSweep()
+        runBlocking { container.joinVault() }
+        assertFalse(File(storage.attachments, "stranger").exists())
+        assertFalse(File(storage.view, "plain.pdf").exists())
+        assertTrue(File(storage.attachments, "anna/a.bin").exists())
+        assertTrue(File(storage.attachments, "default/a.bin").exists())
+    }
+
+    @Test
+    fun aMissingOrCorruptRegistryWipesNoPeopleButStillClearsViewScratch() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val registry = File(directory, PersonRegistry.REGISTRY_FILE)
+        listOf("missing", "blank", "unreadable").forEach { mode ->
+            registry.deleteRecursively()
+            when (mode) {
+                "blank" -> registry.writeText("  \n")
+                "unreadable" -> registry.mkdir()
+            }
+            FileFixtures.write(File(storage.attachments, "stranger/a.bin"), "x")
+            FileFixtures.write(File(storage.view, "plain.pdf"), "x")
+            container.startupSweep()
+            runBlocking { container.joinVault() }
+            assertFalse(mode, File(storage.view, "plain.pdf").exists())
+            assertTrue(mode, File(storage.attachments, "stranger/a.bin").exists())
+        }
+        registry.deleteRecursively()
+    }
+
+    @Test
+    fun aNewPersonStartsWithAnEmptyDirectoryEvenIfAStaleOneExisted() {
+        val container = unlocked()
+        FileFixtures.write(File(storage.attachments, "anna/stale.bin"), "x")
+        container.createPerson("Anna")
+        assertFalse(File(storage.attachments, "anna").exists())
+    }
+
+    @Test
+    fun deletingAPersonStopsTheirImportAndRemovesTheirFiles() {
+        val container = unlocked()
+        container.createPerson("Anna")
+        container.switchPerson("anna")
+        val id = (runBlocking { container.records.save(null, RecordDraft("R", 20_000)) } as com.pirlruc.medsilo.data.SaveResult.Saved).id
+        val started = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        var first = true
+        val source = ImportSource(null, null) {
+            FileFixtures.Hooked(FileFixtures.pdf(200_000).inputStream()) {
+                if (first) {
+                    first = false
+                    started.countDown()
+                    released.await()
+                }
+            }
+        }
+        val repository = container.records
+        val call = CoroutineScope(Dispatchers.Default).async { runCatching { repository.attach(id, source) } }
+        // Child of the job that deletePerson cancels: its cancellation, not a timer, lets the blocked read go on.
+        CoroutineScope(container.vaultJob + Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                released.countDown()
+            }
+        }
+        started.await()
+        assertTrue(container.deletePerson("anna"))
+        assertTrue(runBlocking { call.await() }.exceptionOrNull() is CancellationException)
+        assertFalse(File(storage.attachments, "anna").exists())
+        assertEquals(listOf("default"), container.people().map { it.id })
+        assertTrue(container.isDatabaseOpen())
     }
 
     @Test

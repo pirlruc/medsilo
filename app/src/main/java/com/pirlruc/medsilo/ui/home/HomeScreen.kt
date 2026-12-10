@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -116,7 +117,8 @@ private fun AddPersonDialog(rejected: Boolean, onAdd: (String) -> Unit, onDismis
 private fun PersonRow(person: PersonRecord, available: Boolean, onSelect: () -> Unit, onDelete: () -> Unit) {
     val owner = person.id == PersonRegistry.DEFAULT_ID
     val name = if (owner) stringResource(R.string.person_me) else person.label
-    Card(Modifier.fillMaxWidth().clickable(enabled = available, onClick = onSelect)) {
+    // The id is the person's registry id, never their name.
+    Card(Modifier.fillMaxWidth().clickable(enabled = available, onClick = onSelect).testTag("person_row_${person.id}")) {
         Row(
             Modifier.padding(16.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

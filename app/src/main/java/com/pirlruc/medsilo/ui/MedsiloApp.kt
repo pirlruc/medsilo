@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pirlruc.medsilo.AppContainer
@@ -23,19 +25,28 @@ import com.pirlruc.medsilo.ui.home.HomeViewModel
 import com.pirlruc.medsilo.ui.home.Selection
 import com.pirlruc.medsilo.ui.lock.AppLockGate
 import com.pirlruc.medsilo.ui.lock.LockViewModel
-import com.pirlruc.medsilo.ui.records.RecordsScreen
+import com.pirlruc.medsilo.ui.records.RecordsHost
+import com.pirlruc.medsilo.ui.records.recordsSession
 import com.pirlruc.medsilo.ui.settings.SettingsRoute
 
 @Composable
 fun MedsiloApp(container: AppContainer) {
     val lock: LockViewModel = viewModel(factory = LockViewModel.factory(container))
-    AppLockGate(lock) {
-        UnlockedApp(lock, viewModel(factory = HomeViewModel.factory(container)))
+    // Test tags double as resource ids, so Maestro flows select controls by id (CUI-A11Y-001).
+    Box(Modifier.semantics { testTagsAsResourceId = true }) {
+        AppLockGate(lock) {
+            UnlockedApp(lock, viewModel(factory = HomeViewModel.factory(container))) { name, back ->
+                RecordsHost(container.recordsSession(), name, { active -> lock.setExternalUiActive(active) }, back)
+            }
+        }
     }
 }
 
+/** The records section for the person named [personName]; [onBack] returns home. */
+internal typealias RecordsSection = @Composable (personName: String, onBack: () -> Unit) -> Unit
+
 @Composable
-internal fun UnlockedApp(lock: LockViewModel, home: HomeViewModel) {
+internal fun UnlockedApp(lock: LockViewModel, home: HomeViewModel, records: RecordsSection) {
     var screen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
     val state by home.state.collectAsStateWithLifecycle()
     BackHandler(enabled = screen != AppScreen.HOME) { screen = AppScreen.HOME }
@@ -58,7 +69,7 @@ internal fun UnlockedApp(lock: LockViewModel, home: HomeViewModel) {
                     } else {
                         active.label
                     }
-                    RecordsScreen(personName = name, onBack = { screen = AppScreen.HOME })
+                    records(name) { screen = AppScreen.HOME }
                 }
                 AppScreen.SETTINGS -> SettingsRoute(lock = lock, onClose = { screen = AppScreen.HOME })
             }

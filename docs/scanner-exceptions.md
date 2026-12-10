@@ -12,8 +12,6 @@ Other rows are **scope filters** (what the tool is asked to look at).
 | Tool | ID / annotation | Location | Why this is not a code fix | Review |
 | --- | --- | --- | --- | --- |
 | Kotlin | `@Suppress("DEPRECATION")` `lint-exception: platform-api` | `KeystoreAesGcmKey.requireBiometricEveryUse` | `setUserAuthenticationValidityDurationSeconds(-1)` is the API 26–29 call. `setUserAuthenticationParameters` exists only on API 30+. minSdk 26 is locked. A 14-day `lint-exception-until` would force a deviation or a minSdk bump. | 2027-06-30 |
-| semgrep | `nosemgrep: java.android.security.exported_activity.exported_activity` | `AndroidManifest.xml` `MainActivity` | The launcher activity must be exported for `MAIN` / `LAUNCHER`. | 2027-06-30 |
-| semgrep | `nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection` | `domain` `AesGcmAead`, `SecretWrap`, `VaultKeyWrap`; `app` `KeystoreBiometricCipherSource` | The rule flags every AES-GCM call. Each seal uses a new IV (`SecureRandom`, or provider-generated for the Keystore key) stored with the ciphertext. Decrypt uses that stored IV. Every blob carries a version byte and binds its purpose or person id as AAD. | 2027-06-30 |
 
 Room migrations are `AutoMigration` only, so generated SQL stays outside `app/src/main`. Do not add `mobsf-ignore`.
 
@@ -24,6 +22,7 @@ CI fail bar (CI-005: High/Critical). They do not mute a known vuln in medsilo so
 
 | Tool | Filter | Why this is scope, not a fix | Alternative if we “solved it in code” |
 | --- | --- | --- | --- |
+| semgrep | `semgrep_config: p/kotlin p/github-actions p/secrets` | KT-SEC-002 names `p/kotlin` as the org config. The default `auto` adds INFO audit rules (`gcm-detection` on every AES-GCM call) that `--error` turns into failures and that needed semgrep suppression comments. | Add a pack only when it covers a language this repo ships. |
 | semgrep | `--exclude .github/scaffold --exclude docs/guardrails` | Those paths are other repositories’ trees, pinned as submodules. Scanning them reports the analog repo, not medsilo. CI does not check the scaffold out. | Drop the exclude only if the submodule is removed. |
 | semgrep | `--severity ERROR` | CI-005 / KT-SEC-002: warning-level community rules are noisy; ERROR fails the job. | `semgrep login` + org pack (LIM-SG). |
 | CodeQL | `paths-ignore`: analog dirs, `**/build/**`, `**/generated/**` | Same analog pin; generated/KSP SQL is not authored. | N/A |

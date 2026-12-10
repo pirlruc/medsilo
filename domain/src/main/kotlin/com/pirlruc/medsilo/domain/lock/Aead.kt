@@ -21,7 +21,6 @@ interface Aead {
  */
 class AesGcmAead(private val key: SecretKey) : Aead {
     override fun seal(aad: ByteArray, plain: ByteArray): ByteArray {
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
         cipher.updateAAD(aad)
@@ -33,9 +32,7 @@ class AesGcmAead(private val key: SecretKey) : Aead {
         val ivLength = if (blob.isEmpty()) -1 else blob[0].toInt() and 0xFF
         if (ivLength !in MIN_IV_BYTES..MAX_IV_BYTES || blob.size < 1 + ivLength + TAG_BYTES) return null
         return runCatching {
-            // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BYTES * 8, blob, 1, ivLength))
             cipher.updateAAD(aad)
             cipher.doFinal(blob, 1 + ivLength, blob.size - 1 - ivLength)
