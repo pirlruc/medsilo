@@ -24,6 +24,21 @@ deviations:
     approved_by: pirlruc
     review: 2027-06-30
 
+  - id: SC-LIC-001
+    why: >-
+      The CycloneDX BOM reports the licence "ML Kit Terms of Service" (not
+      Apache-2.0 or BSD-3-Clause) for the seven ML Kit artifacts that
+      com.google.mlkit:text-recognition:16.0.1 brings in: com.google.mlkit
+      text-recognition 16.0.1, text-recognition-bundled-common 17.0.0,
+      common 18.11.0, vision-common 17.3.0, vision-interfaces 16.3.0, and
+      com.google.android.gms play-services-mlkit-text-recognition 19.0.1 and
+      play-services-mlkit-text-recognition-common 19.1.0. license_allow_list
+      is not widened; only these artifacts are covered.
+    epic: MS-020
+    owner: pirlruc
+    approved_by: pirlruc
+    review: 2027-06-30
+
 # Parameterized guardrail — the org default is a number and the repo uses a different one.
 # Lowering a gate requires `epic` and `approved_by`.
 #
