@@ -22,7 +22,7 @@ CI fail bar (CI-005: High/Critical). They do not mute a known vuln in medsilo so
 
 | Tool | Filter | Why this is scope, not a fix | Alternative if we “solved it in code” |
 | --- | --- | --- | --- |
-| semgrep | `semgrep_config: p/kotlin p/github-actions p/secrets` | KT-SEC-002 names `p/kotlin` as the org config. The default `auto` adds INFO audit rules (`gcm-detection` on every AES-GCM call) that `--error` turns into failures and that needed `nosemgrep` markers. | Add a pack only when it covers a language this repo ships. |
+| semgrep | `semgrep_config: p/kotlin p/github-actions p/secrets` | KT-SEC-002 names `p/kotlin` as the org config. The default `auto` adds INFO audit rules (`gcm-detection` on every AES-GCM call) that `--error` turns into failures and that needed semgrep suppression comments. | Add a pack only when it covers a language this repo ships. |
 | semgrep | `--exclude .github/scaffold --exclude docs/guardrails` | Those paths are other repositories’ trees, pinned as submodules. Scanning them reports the analog repo, not medsilo. CI does not check the scaffold out. | Drop the exclude only if the submodule is removed. |
 | semgrep | `--severity ERROR` | CI-005 / KT-SEC-002: warning-level community rules are noisy; ERROR fails the job. | `semgrep login` + org pack (LIM-SG). |
 | CodeQL | `paths-ignore`: analog dirs, `**/build/**`, `**/generated/**` | Same analog pin; generated/KSP SQL is not authored. | N/A |

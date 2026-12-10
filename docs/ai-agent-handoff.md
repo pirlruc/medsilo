@@ -44,7 +44,7 @@ All of finsilo's apply. The ones most likely to bite:
 - No `androidx.security-crypto`. Robolectric has no `AndroidKeyStore`, so logic takes an injected AEAD.
 - Do not set `jvmToolchain(17)`; target 17 through `compilerOptions`. `org.gradle.warning.mode=fail` needs `gradle/kover-visibility`.
 - There is no API 37 emulator image; smoke on API 35/36.
-- Semgrep runs `p/kotlin p/github-actions p/secrets` (KT-SEC-002), not the default `auto`: `auto` plus `--error` fails on INFO `gcm-detection` for every AES-GCM call. Do not add `nosemgrep`; `scripts/check_suppressions.py` rejects a marker without a `deviation:` citation.
+- Semgrep runs `p/kotlin p/github-actions p/secrets` (KT-SEC-002), not the default `auto`: `auto` plus `--error` fails on INFO `gcm-detection` for every AES-GCM call. Do not add semgrep suppression comments; `scripts/check_suppressions.py` rejects a marker without a `deviation:` citation.
 - Tests use no `Thread.sleep`; the suppression check counts it. Synchronise with latches, injected dispatchers or returned jobs.
 - Repo-owned `.cursor/rules/scanner-exceptions.mdc` links to `docs/scanner-exceptions.md` by GitHub URL, because the rendered copy in `.agents/skills/<name>/` sits at a different depth.
 - The repo is public like finsilo. Private guardrails and github-scaffold pins are read through `GUARDRAILS_READ_TOKEN`; never commit real health data.
