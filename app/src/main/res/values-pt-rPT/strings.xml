@@ -105,6 +105,7 @@
     <string name="lock_title">Bloqueio da aplicação</string>
     <string name="lock_too_many" tools:ignore="PluralsCandidate">Demasiadas tentativas. Tente de novo em %1$d segundo(s).</string>
     <string name="lock_unlock_failed">Não foi possível destrancar os registos.</string>
+    <string name="lock_open_failed">Não foi possível abrir os registos. Nada foi alterado.</string>
     <string name="person_me">Eu</string>
     <string name="record_add_file">Adicionar ficheiro</string>
     <string name="record_date_range">%1$s – %2$s</string>

@@ -105,6 +105,7 @@
     <string name="lock_title">App lock</string>
     <string name="lock_too_many" tools:ignore="PluralsCandidate">Too many attempts. Try again in %1$d second(s).</string>
     <string name="lock_unlock_failed">Could not unlock the records.</string>
+    <string name="lock_open_failed">Could not open the records. Nothing was changed.</string>
     <string name="person_me">Me</string>
     <string name="record_add_file">Add file</string>
     <string name="record_date_range">%1$s – %2$s</string>
