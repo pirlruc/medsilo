@@ -25,6 +25,10 @@ interface AttachmentDao {
     @Query("SELECT COUNT(*) FROM attachment WHERE sha256 = :sha256")
     suspend fun countWithHash(sha256: ByteArray): Int
 
+    /** Sets or clears the searchable report text of [id], only when it belongs to [recordId]. 0 when it does not. */
+    @Query("UPDATE attachment SET extracted_text = :text WHERE id = :id AND record_id = :recordId")
+    suspend fun setExtractedText(id: String, recordId: String, text: String?): Int
+
     @Query("DELETE FROM attachment WHERE id = :id")
     suspend fun delete(id: String): Int
 }

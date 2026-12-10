@@ -4,16 +4,20 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.pirlruc.medsilo.AppContainer
 import com.pirlruc.medsilo.data.AttachResult
+import com.pirlruc.medsilo.data.LabReviewSave
+import com.pirlruc.medsilo.data.LabSaveResult
 import com.pirlruc.medsilo.data.RecordRepository
 import com.pirlruc.medsilo.data.SaveResult
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordDraft
 import com.pirlruc.medsilo.domain.record.RecordQuery
 import java.io.InputStream
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.Flow
 
 /** What the records screens read and write. [RepositoryRecords] is the production one; tests pass fakes. */
@@ -36,6 +40,18 @@ interface RecordsData {
     fun openStream(info: AttachmentInfo): InputStream?
 
     suspend fun openPdf(info: AttachmentInfo): ParcelFileDescriptor?
+
+    /** Confirmed lab results of a record by display order. */
+    fun observeLabResults(recordId: String): Flow<List<LabResult>>
+
+    /** Saves a lab review in one transaction; anything but `Saved` wrote nothing. */
+    suspend fun saveLabReview(request: LabReviewSave): LabSaveResult
+
+    /** Runs [block] as a vault child that a lock, person switch, or the caller's cancellation cancels. */
+    suspend fun <T> inVaultCancellable(block: suspend () -> T): T
+
+    /** Runs [action] once, off the main thread, when the vault closes or the handle is disposed. It must not block. */
+    fun onVaultClosed(action: () -> Unit): DisposableHandle
 }
 
 /** Forwards every call to the open person's [RecordRepository]. */
@@ -57,6 +73,14 @@ class RepositoryRecords(private val repository: RecordRepository) : RecordsData 
     override fun openStream(info: AttachmentInfo): InputStream? = repository.openStream(info)
 
     override suspend fun openPdf(info: AttachmentInfo): ParcelFileDescriptor? = repository.openPdf(info)
+
+    override fun observeLabResults(recordId: String): Flow<List<LabResult>> = repository.observeLabResults(recordId)
+
+    override suspend fun saveLabReview(request: LabReviewSave): LabSaveResult = repository.saveLabReview(request)
+
+    override suspend fun <T> inVaultCancellable(block: suspend () -> T): T = repository.inVaultCancellable(block)
+
+    override fun onVaultClosed(action: () -> Unit): DisposableHandle = repository.onVaultClosed(action)
 }
 
 /**

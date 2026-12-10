@@ -8,7 +8,7 @@ import androidx.room.PrimaryKey
 
 /**
  * Row of one encrypted original file. [id] is also the file name and the id inside the file header.
- * No key material lives here. [sha256] is a duplicate hint only. [extractedText] is reserved and stays null.
+ * No key material lives here. [sha256] is a duplicate hint only. [extractedText] is the recognised report text, written only when the person confirms a lab review (null otherwise).
  */
 @Entity(
     tableName = "attachment",

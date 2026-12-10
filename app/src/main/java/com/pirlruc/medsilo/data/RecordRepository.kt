@@ -10,10 +10,17 @@ import com.pirlruc.medsilo.data.files.ImportRefused
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.StoredFile
 import com.pirlruc.medsilo.data.local.AttachmentEntity
+import com.pirlruc.medsilo.data.local.LabResultMapper
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
+import com.pirlruc.medsilo.data.local.RecordFull
 import com.pirlruc.medsilo.data.local.RecordMapper
 import com.pirlruc.medsilo.data.local.RecordTagCrossRef
 import com.pirlruc.medsilo.data.local.TagEntity
+import com.pirlruc.medsilo.domain.lab.LabIssue
+import com.pirlruc.medsilo.domain.lab.LabResult
+import com.pirlruc.medsilo.domain.lab.LabResultDraft
+import com.pirlruc.medsilo.domain.lab.LabResultValidator
+import com.pirlruc.medsilo.domain.lab.OcrText
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.FtsQuery
 import com.pirlruc.medsilo.domain.record.MediaType
@@ -27,11 +34,15 @@ import java.io.InputStream
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** Outcome of [RecordRepository.save]. */
 sealed interface SaveResult {
@@ -70,6 +81,7 @@ class RecordRepository(
     private val records = database.recordDao()
     private val attachments = database.attachmentDao()
     private val tags = database.tagDao()
+    private val labResults = database.labResultDao()
 
     /** Records matching [query], newest first by record date. */
     fun observeRecords(query: RecordQuery = RecordQuery()): Flow<List<MedicalRecord>> {
@@ -178,6 +190,102 @@ class RecordRepository(
         store.open(personId, info.id, info.plainSize) { context.ensureActive() }?.use(pdf::open)
     }
 
+    /** Confirmed lab results of [recordId] by display order. A row whose text no longer validates is left out. */
+    fun observeLabResults(recordId: String): Flow<List<LabResult>> =
+        labResults.observe(recordId).map { rows -> rows.mapNotNull(LabResultMapper::toDomain) }
+
+    /**
+     * Saves a lab review in one transaction; every check runs before the first write, so any result other than
+     * [LabSaveResult.Saved] wrote nothing. The caller's own cancellation propagates; a vault closed by lock or
+     * person switch gives [LabSaveResult.Locked].
+     */
+    suspend fun saveLabReview(request: LabReviewSave): LabSaveResult {
+        val drafts = when (request) {
+            is LabReviewSave.FromAttachment -> request.rows
+            is LabReviewSave.EditAll -> request.rows.map { it.draft }
+        }.map(LabResultValidator::clean)
+        val rowIssues = drafts.withIndex().associate { (index, draft) ->
+            index to LabResultValidator.check(draft)
+        }.filterValues { it.isNotEmpty() }
+        if (rowIssues.isNotEmpty()) return LabSaveResult.Invalid(rows = rowIssues)
+        return try {
+            inVault { database.withTransaction { reviewInTransaction(request, drafts) } }
+        } catch (_: CancellationException) {
+            // The vault was cancelled while the caller was not; the caller's own cancellation is rethrown here.
+            currentCoroutineContext().ensureActive()
+            LabSaveResult.Locked
+        } catch (error: IllegalStateException) {
+            // Room reports a closed database this way. Anything else is a bug and must not read as a lock.
+            if (database.isOpen && !closedUnderneath(error)) throw error
+            LabSaveResult.Locked
+        }
+    }
+
+    /**
+     * `RoomDatabase.isOpen` lags while a close is pending behind an open transaction, so a close that has begun
+     * is also recognised by Room's own message for it.
+     */
+    private fun closedUnderneath(error: IllegalStateException): Boolean = error.message.orEmpty().contains("is closed")
+
+    private suspend fun reviewInTransaction(request: LabReviewSave, drafts: List<LabResultDraft>): LabSaveResult {
+        val full = records.find(request.recordId) ?: return LabSaveResult.NoRecord
+        return when (request) {
+            is LabReviewSave.FromAttachment -> replaceFromAttachment(full, request, drafts)
+            is LabReviewSave.EditAll -> replaceAll(full, request, drafts)
+        }
+    }
+
+    private suspend fun replaceFromAttachment(
+        full: RecordFull,
+        request: LabReviewSave.FromAttachment,
+        drafts: List<LabResultDraft>,
+    ): LabSaveResult {
+        val recordId = request.recordId
+        attachments.find(request.attachmentId)?.takeIf { it.recordId == recordId } ?: return LabSaveResult.AttachmentGone
+        if (labResults.countOutside(recordId, request.attachmentId) + drafts.size > LabResultValidator.MAX_ROWS) return tooMany()
+        val header = headerChange(full, request.header)
+        val headerIssues = header?.let(RecordValidator::check).orEmpty()
+        if (headerIssues.isNotEmpty()) return LabSaveResult.Invalid(record = headerIssues)
+        // Checks are done. From here every failure throws, so the transaction rolls back whole.
+        labResults.deleteOfAttachment(recordId, request.attachmentId)
+        val base = labResults.nextOrder(recordId)
+        insertRows(recordId, drafts.map { it to request.attachmentId }, base)
+        attachments.setExtractedText(request.attachmentId, recordId, request.extractedText?.let(OcrText::capForStorage))
+        header?.let { records.upsert(RecordMapper.toEntity(recordId, it, full.record.createdAt, nowMs())) }
+        return LabSaveResult.Saved(drafts.size)
+    }
+
+    private suspend fun replaceAll(full: RecordFull, request: LabReviewSave.EditAll, drafts: List<LabResultDraft>): LabSaveResult {
+        val recordId = full.record.id
+        if (drafts.size > LabResultValidator.MAX_ROWS) return tooMany()
+        // A source file that vanished is what SET NULL would have made of it.
+        val known = attachments.idsOf(recordId).toSet()
+        val sources = request.rows.map { row -> row.attachmentId?.takeIf { it in known } }
+        labResults.deleteOfRecord(recordId)
+        insertRows(recordId, drafts.zip(sources), 0)
+        return LabSaveResult.Saved(drafts.size)
+    }
+
+    private suspend fun insertRows(recordId: String, rows: List<Pair<LabResultDraft, String?>>, base: Int) {
+        val entities = rows.mapIndexed { index, (draft, source) ->
+            val result =
+                checkNotNull(LabResultValidator.toResult(draft, newId(), recordId, source, base + index)) { "A checked row must convert." }
+            LabResultMapper.toEntity(result)
+        }
+        labResults.insertAll(entities)
+    }
+
+    private fun tooMany() = LabSaveResult.Invalid(batch = setOf(LabIssue.TOO_MANY_ROWS))
+
+    /** The cleaned draft of [full] with [patch] applied, or null when the patch changes nothing. */
+    private fun headerChange(full: RecordFull, patch: RecordHeaderPatch): RecordDraft? {
+        val date = patch.dateEpochDay?.takeIf { it != full.record.dateEpochDay }
+        val provider = patch.provider?.takeIf { it != full.record.provider }
+        if (date == null && provider == null) return null
+        val base = RecordMapper.draftOf(full)
+        return RecordValidator.clean(base.copy(dateEpochDay = date ?: base.dateEpochDay, provider = provider ?: base.provider))
+    }
+
     /** Post-unlock cleanup of half-written and orphaned files. Safe to run at any time. */
     suspend fun sweep() {
         inVault { store.sweep(personId) { attachments.allIds().toSet() } }
@@ -192,6 +300,35 @@ class RecordRepository(
         }
         tags.link(links)
         tags.deleteUnused()
+    }
+
+    /**
+     * Runs [block] as a vault child. A lock or person switch cancels it (the caller gets `CancellationException`),
+     * and so does the caller's own cancellation, unlike [inVault], whose commits must finish.
+     */
+    suspend fun <T> inVaultCancellable(block: suspend () -> T): T {
+        val work = scope.async { block() }
+        try {
+            return work.await()
+        } finally {
+            work.cancel()
+        }
+    }
+
+    /**
+     * Runs [action] once, on the vault dispatcher, when the vault is cancelled (lock, eviction, person switch) or the
+     * returned handle is disposed. It runs at once when the vault is already cancelled. [action] must not block and
+     * must be thread-safe.
+     */
+    fun onVaultClosed(action: () -> Unit): DisposableHandle {
+        val watcher = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                action()
+            }
+        }
+        return DisposableHandle { watcher.cancel() }
     }
 
     private suspend fun <T> inVault(block: suspend () -> T): T = scope.async { block() }.await()
