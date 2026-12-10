@@ -30,9 +30,7 @@ object VaultKeyWrap {
     }
 
     private fun gcm(mode: Int, master: ByteArray, id: String, iv: ByteArray, input: ByteArray): ByteArray {
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         cipher.init(mode, SecretKeySpec(master, "AES"), GCMParameterSpec(TAG_BYTES * 8, iv))
         cipher.updateAAD("medsilo.vault.v1|$id".toByteArray())
         return cipher.doFinal(input)

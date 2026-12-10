@@ -19,6 +19,8 @@ jobs:
     uses: pirlruc/commondevops/.github/workflows/common-secrets-sast.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
     with:
       blocking: true
+      # KT-SEC-002: p/kotlin is the org config; Actions and secrets packs keep the auto coverage that matters here.
+      semgrep_config: p/kotlin p/github-actions p/secrets
       scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
 
   supply-chain:

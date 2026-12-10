@@ -10,9 +10,7 @@ internal object ChunkCipher {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
     fun seal(key: SecretKeySpec, nonce: ByteArray, aad: ByteArray, plain: ByteArray, length: Int): ByteArray {
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(AttachmentFormat.TAG_BYTES * 8, nonce))
         cipher.updateAAD(aad)
         return cipher.doFinal(plain, 0, length)
@@ -20,9 +18,7 @@ internal object ChunkCipher {
 
     /** The plaintext, or null when the tag does not verify. */
     fun open(key: SecretKeySpec, nonce: ByteArray, aad: ByteArray, sealed: ByteArray, length: Int): ByteArray? = try {
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(AttachmentFormat.TAG_BYTES * 8, nonce))
         cipher.updateAAD(aad)
         cipher.doFinal(sealed, 0, length)

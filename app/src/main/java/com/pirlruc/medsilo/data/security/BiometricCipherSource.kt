@@ -25,7 +25,6 @@ internal class KeystoreBiometricCipherSource(debug: Boolean = BuildConfig.DEBUG)
     private val alias: String = "com.pirlruc.medsilo.bio_master." + if (debug) "debug" else "release"
 
     override fun encrypt(): Cipher {
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, KeystoreAesGcmKey.getOrCreate(alias))
         return cipher
@@ -33,9 +32,7 @@ internal class KeystoreBiometricCipherSource(debug: Boolean = BuildConfig.DEBUG)
 
     override fun decrypt(iv: ByteArray): Cipher {
         val key = KeystoreAesGcmKey.find(alias) ?: throw KeyPermanentlyInvalidatedException("Biometric key is missing.")
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
         return cipher
     }
