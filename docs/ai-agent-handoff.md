@@ -6,7 +6,7 @@ Offline Android app for a family's medical records (`com.pirlruc.medsilo`). Two 
 
 ## Current slice
 
-Phase 0 — Foundation (0.1.0), merged to `main` on the public repo [pirlruc/medsilo](https://github.com/pirlruc/medsilo) (PR #1). Issues #3–#44 synced from `docs/issues.yml`.
+Phase 1 — Records core (0.2.0), merged to `main` on the public repo [pirlruc/medsilo](https://github.com/pirlruc/medsilo) (PR #49). Phase 0 (0.1.0) was PR #1. Issues #3–#44 are synced from `docs/issues.yml`.
 
 | Epic | State |
 | --- | --- |
@@ -14,6 +14,7 @@ Phase 0 — Foundation (0.1.0), merged to `main` on the public repo [pirlruc/med
 | MS-002 Tooling and CI parity | Done (sbom self-pin fixed in PR #2) |
 | MS-003 Health-data handling | Done. Upstream proposal GR-PII-001 is [pirlruc/guardrails#745](https://github.com/pirlruc/guardrails/issues/745) |
 | MS-004 One app lock, master key over per-person keys | Done: `:domain` `Keyring`, `SecretWrap`, `VaultKeyWrap`, `SlotStore`; `:app` `PrefsSlotStore`, `BiometricMasterWrap`, `KeystoreBiometricCipherSource`; person delete destroys the key first |
+| MS-010 Medical records and encrypted attachments | Done (#16–#19): six record types, tags, FTS4 search, MSAF v1 attachment store, list/detail/edit/viewer screens |
 
 ## How to run checks
 
@@ -59,11 +60,14 @@ All of finsilo's apply. The ones most likely to bite:
 - Robolectric gives each test a new cache dir, but `FileProvider` caches its roots statically. Tests that make capture URIs call `resetFileProviderRoots()` first (`ui/records/RecordsFakes.kt`).
 - Robolectric has no pdfium: `ShadowPdfRenderer` (test sources) stands in for `PdfRenderer`'s native methods.
 - Maestro runs in the pinned `android-maestro` image. On Docker Desktop the host adb server must listen on all interfaces (`adb kill-server; adb -a start-server`); `scripts/run-maestro.sh` does this, pushes the synthetic PDF to `/sdcard/Download`, and deletes it afterwards. The emulator camera is `com.android.camera2`.
+- The docs workflow runs shfmt and markdownlint. `check-ci-local.sh` runs them through `scripts/run-doc-format.sh` (host tools, otherwise Docker).
+- The repo allows merge commits only: `gh pr merge --merge`.
 - Leaving for the picker or camera calls `LockViewModel.setExternalUiActive`, so the app does not relock while they are open.
 
 ## Suggested next work
 
-1. Phase 1: finish MS-010 verification (Android Studio path, PR, issues sync, 0.2.0). T1–T3 are implemented on `feature-records-core`.
+1. Phase 2, MS-020 OCR and lab parsing: design with `architect`. Fill in `attachment.extracted_text` and add it to search.
+2. Tag `v0.2.0` once the release signing secrets are configured.
 
 ## Recent history
 
@@ -71,5 +75,6 @@ All of finsilo's apply. The ones most likely to bite:
 - `feat(lock): one app lock with a master key over per-person keys` (`67e14d3`)
 - `docs(handoff): record phase 0 state` (`9b0b7ce`)
 - `docs(deviations): cite the guardrails epic for the compose branch gap` (`1a4ac74`)
+- `feat(records): add records core with encrypted attachments (MS-010)` (PR #49, `ce3886e`)
 
 *Last updated: 2026-12-10*
