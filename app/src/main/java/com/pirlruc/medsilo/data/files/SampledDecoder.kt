@@ -17,6 +17,30 @@ object SampledDecoder {
         return sample
     }
 
+    /**
+     * Smallest power of two that brings both sides to at most [maxSide]. Unlike [sampleSize], which targets a display
+     * and can leave a side near twice [maxSide], this is a hard ceiling (used for recognition input).
+     */
+    fun sampleSizeAtMost(width: Int, height: Int, maxSide: Int): Int {
+        var sample = 1
+        while ((width + sample - 1) / sample > maxSide || (height + sample - 1) / sample > maxSide) sample *= 2
+        return sample
+    }
+
+    /** Width and height from the header only, or null when the stream cannot be opened or is not an image. */
+    fun bounds(open: () -> InputStream?): Pair<Int, Int>? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        if (!readWith(open, bounds) || bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        return bounds.outWidth to bounds.outHeight
+    }
+
+    /** The image decoded with [sample], or null when the stream cannot be opened or parsed. */
+    fun decodeSampled(open: () -> InputStream?, sample: Int): Bitmap? {
+        var bitmap: Bitmap? = null
+        readWith(open, BitmapFactory.Options().apply { inSampleSize = sample }) { bitmap = it }
+        return bitmap
+    }
+
     /** The decoded image, or null when either pass cannot open or parse the stream. */
     fun decode(open: () -> InputStream?, maxSide: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

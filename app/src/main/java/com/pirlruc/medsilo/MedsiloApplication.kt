@@ -35,6 +35,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 class MedsiloApplication : Application() {
@@ -77,6 +78,12 @@ class AppContainer internal constructor(
     @Volatile
     internal var vaultJob: Job = SupervisorJob()
         private set
+
+    /**
+     * The one page bitmap the OCR pipeline may keep alive in this process. It spans sessions on purpose: an ML Kit task
+     * outlives a cancelled scan, and a re-unlock may start the next scan while the old task still runs.
+     */
+    internal val ocrPermit = Semaphore(1)
 
     private val retired = java.util.concurrent.CopyOnWriteArrayList<Job>()
 

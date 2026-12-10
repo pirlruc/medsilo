@@ -38,6 +38,15 @@ internal class FakePages(override val pageCount: Int, private val failing: Set<I
         return if (index in failing) null else Bitmap.createBitmap(4, 6, Bitmap.Config.ARGB_8888)
     }
 
+    val longSides = mutableListOf<Pair<Int, Int>>()
+    val bitmaps = mutableListOf<Bitmap>()
+
+    override suspend fun renderLongSide(index: Int, longSidePx: Int): Bitmap? {
+        gate?.await()
+        longSides += index to longSidePx
+        return if (index in failing) null else Bitmap.createBitmap(4, 6, Bitmap.Config.ARGB_8888).also { bitmaps += it }
+    }
+
     override suspend fun close() {
         closed += 1
     }

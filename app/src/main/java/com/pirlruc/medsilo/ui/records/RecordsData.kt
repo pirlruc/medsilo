@@ -10,13 +10,18 @@ import com.pirlruc.medsilo.data.RecordRepository
 import com.pirlruc.medsilo.data.SaveResult
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportSource
+import com.pirlruc.medsilo.data.files.PdfRendererPages
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.data.ocr.LabScanner
+import com.pirlruc.medsilo.data.ocr.MlKitTextRecognizer
+import com.pirlruc.medsilo.data.ocr.PageRasterizer
 import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordDraft
 import com.pirlruc.medsilo.domain.record.RecordQuery
 import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.Flow
 
@@ -93,6 +98,8 @@ class RecordsSession(
     val importer: (Uri) -> ImportSource,
     val capture: CaptureFiles,
     val thumbnails: ThumbnailCache,
+    /** Reads lab values from an attachment. Built from the same repository as [data], so a switch cannot mix them. */
+    val scanner: LabScanner,
 )
 
 /** The open session, or null while the records are locked. */
@@ -102,5 +109,8 @@ fun AppContainer.recordsSession(): RecordsSession? {
     } catch (_: IllegalStateException) {
         return null
     }
-    return RecordsSession(repository, RepositoryRecords(repository), contentImporter::fromUri, captureFiles, thumbnails)
+    val data = RepositoryRecords(repository)
+    val rasterizer = PageRasterizer(data, Dispatchers.IO) { PdfRendererPages.open(it, Dispatchers.IO.limitedParallelism(1)) }
+    val scanner = LabScanner(data, rasterizer, MlKitTextRecognizer(), ocrPermit)
+    return RecordsSession(repository, data, contentImporter::fromUri, captureFiles, thumbnails, scanner)
 }

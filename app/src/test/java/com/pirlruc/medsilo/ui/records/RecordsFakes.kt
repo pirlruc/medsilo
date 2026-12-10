@@ -21,8 +21,14 @@ import com.pirlruc.medsilo.domain.record.RecordDraft
 import com.pirlruc.medsilo.domain.record.RecordQuery
 import java.io.InputStream
 import java.time.LocalDate
+import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -74,8 +80,12 @@ internal class FakeRecordsData : RecordsData {
     var failLabSave: Throwable? = null
     private val vaultWatchers = mutableListOf<() -> Unit>()
 
-    /** What a lock does to the real repository: every pending `onVaultClosed` action runs, once. */
+    private var vault = SupervisorJob()
+
+    /** What a lock does to the real repository: vault children are cancelled and every pending `onVaultClosed` action runs, once. */
     fun closeVault() {
+        vault.cancel()
+        vault = SupervisorJob()
         val pending = vaultWatchers.toList()
         vaultWatchers.clear()
         pending.forEach { it() }
@@ -146,7 +156,15 @@ internal class FakeRecordsData : RecordsData {
         return labSaveResult ?: LabSaveResult.Saved(0)
     }
 
-    override suspend fun <T> inVaultCancellable(block: suspend () -> T): T = block()
+    override suspend fun <T> inVaultCancellable(block: suspend () -> T): T {
+        val scope = CoroutineScope(vault + (currentCoroutineContext()[ContinuationInterceptor] ?: Dispatchers.Default))
+        val work = scope.async { block() }
+        try {
+            return work.await()
+        } finally {
+            work.cancel()
+        }
+    }
 
     override fun onVaultClosed(action: () -> Unit): DisposableHandle {
         var done = false

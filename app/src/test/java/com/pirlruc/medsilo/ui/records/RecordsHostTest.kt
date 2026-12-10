@@ -29,9 +29,14 @@ import com.pirlruc.medsilo.data.AttachResult
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.data.ocr.FakeRecognizer
+import com.pirlruc.medsilo.data.ocr.LabScanner
+import com.pirlruc.medsilo.data.ocr.PageRasterizer
 import com.pirlruc.medsilo.domain.record.MediaType
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -90,6 +95,7 @@ class RecordsHostTest {
         importer = { ImportSource(3, null) { byteArrayOf(1, 2, 3).inputStream() } },
         capture = CaptureFiles(context, File(context.cacheDir, "capture")),
         thumbnails = ThumbnailCache(),
+        scanner = LabScanner(data, PageRasterizer(data, Dispatchers.IO) { null }, FakeRecognizer(), Semaphore(1)),
     )
 
     private fun show(session: () -> RecordsSession?) {
