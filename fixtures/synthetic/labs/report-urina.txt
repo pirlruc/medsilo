@@ -1,0 +1,10 @@
+SYNTHETIC-FIXTURE invented values, not a real report
+HEMOGRAMA
+Leucócitos 7,10 x10^3/µL 4,00 - 11,00
+URINA TIPO II
+pH 5,5 5,0 - 8,0
+Densidade 1,015 1,005 - 1,030
+Leucócitos 25 /µL < 10
+Eritrócitos 3 /µL < 5
+Nitritos Negativo
+Proteínas Negativo

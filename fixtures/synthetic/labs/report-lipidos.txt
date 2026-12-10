@@ -1,0 +1,6 @@
+SYNTHETIC-FIXTURE invented values, not a real report
+PERFIL LIPIDICO
+Colesterol total 210 mg/dL Desejavel < 200 Limite 200-239 Elevado > 240
+Colesterol HDL 55 mg/dL H: 40 - 60 M: 50 - 70
+Colesterol LDL 130 mg/dL < 130
+Triglicerídeos 150 mg/dL < 150
