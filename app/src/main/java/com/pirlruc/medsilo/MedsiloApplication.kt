@@ -2,11 +2,19 @@ package com.pirlruc.medsilo
 
 import android.app.Application
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.room.Room
 import com.pirlruc.medsilo.data.PersonDirectory
 import com.pirlruc.medsilo.data.PersonProfileRepository
+import com.pirlruc.medsilo.data.RecordRepository
+import com.pirlruc.medsilo.data.files.AttachmentStore
+import com.pirlruc.medsilo.data.files.CaptureFiles
+import com.pirlruc.medsilo.data.files.ContentImporter
+import com.pirlruc.medsilo.data.files.DecryptedPdf
+import com.pirlruc.medsilo.data.files.StorageDirs
+import com.pirlruc.medsilo.data.files.ThumbnailCache
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.data.security.CredentialKeys
 import com.pirlruc.medsilo.data.security.KeystoreBiometricCipherSource
@@ -20,6 +28,12 @@ import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.domain.person.PersonSelection
 import com.pirlruc.medsilo.ui.lock.BiometricMasterWrap
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
@@ -31,6 +45,7 @@ class MedsiloApplication : Application() {
         super.onCreate()
         System.loadLibrary("sqlcipher")
         container = AppContainer(this)
+        container.startupSweep()
     }
 }
 
@@ -43,6 +58,8 @@ class AppContainer internal constructor(
     private val credentials: SharedPreferences,
     private val opener: DatabaseOpener,
     internal val biometrics: BiometricMasterWrap? = null,
+    private val storage: StorageDirs = StorageDirs.of(application),
+    private val vaultDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val personSelection = PersonSelection()
     val keyring = Keyring(PrefsSlotStore(credentials), ::lockoutSample)
@@ -53,11 +70,39 @@ class AppContainer internal constructor(
     @Volatile
     private var profileRepository: PersonProfileRepository? = null
 
+    /**
+     * Parent of every file or database coroutine the records layer starts. Cancelled on lock and on person
+     * switch, and joined before a person is deleted. A fresh job replaces it afterwards.
+     */
+    @Volatile
+    private var vaultJob: Job = SupervisorJob()
+
+    private val retired = java.util.concurrent.CopyOnWriteArrayList<Job>()
+
+    @Volatile
+    private var recordRepository: RecordRepository? = null
+
+    /** Owner of the encrypted attachment files. Works while the database is closed; it needs only a key copy. */
+    val attachmentStore = AttachmentStore(storage, ::personKeyCopy, Build.VERSION.SDK_INT >= HEIF_API)
+
+    /** Picker results to import sources. */
+    val contentImporter = ContentImporter(application.contentResolver)
+
+    /** Camera temp files and the FileProvider grant behind them. */
+    val captureFiles = CaptureFiles(application, storage.capture)
+
+    /** Decoded thumbnails, in memory only; emptied on lock and on person switch. */
+    val thumbnails = ThumbnailCache()
+
     /** SQLCipher keeps this array while the database is open. It is zeroed only after close(). */
     private var passphrase: ByteArray? = null
 
     val profiles: PersonProfileRepository
         get() = profileRepository ?: error("Records are locked until PIN or recovery unwraps the database key.")
+
+    /** Records, tags, and attachments of the active person. Locked until the database is open. */
+    val records: RecordRepository
+        get() = recordRepository ?: error("Records are locked until PIN or recovery unwraps the database key.")
 
     init {
         val saved = credentials.getString(ACTIVE_PERSON, null)
@@ -92,6 +137,7 @@ class AppContainer internal constructor(
     fun createPerson(name: String): PersonRecord? {
         val record = if (keyring.isOpen()) directory().prepare(name) else null
         if (record == null || !keyring.addPerson(record.id)) return null
+        attachmentStore.wipe(record.id)
         if (!directory().append(record)) {
             keyring.removePerson(record.id)
             return null
@@ -101,16 +147,46 @@ class AppContainer internal constructor(
 
     /**
      * Deletes a non-owner person. Order matters so a crash leaves a visible, finishable row: leave the
-     * person, drop the key slot, delete the database files, then the registry row. Safe to repeat.
+     * person, stop and join every file and database coroutine, drop the key slot, delete the files and
+     * the database, then the registry row. Safe to repeat. The join runs outside the monitor, because a
+     * coroutine may be waiting in [personKeyCopy].
      */
-    @Synchronized
     fun deletePerson(id: String): Boolean {
+        if (!leaveForDelete(id)) return false
+        runBlocking { retireVault().forEach { it.join() } }
+        return finishDelete(id)
+    }
+
+    @Synchronized
+    private fun leaveForDelete(id: String): Boolean {
         if (id == PersonRegistry.DEFAULT_ID || !PersonRegistry.contains(people(), id)) return false
-        if (id == personSelection.id && !switchPerson(PersonRegistry.DEFAULT_ID)) return false
+        return id != personSelection.id || switchPerson(PersonRegistry.DEFAULT_ID)
+    }
+
+    @Synchronized
+    private fun finishDelete(id: String): Boolean {
         if (!keyring.removePerson(id)) return false
+        attachmentStore.wipe(id)
         application.deleteDatabase(PersonRegistry.fileName(id))
         return directory().remove(id)
     }
+
+    /** A copy of person [id]'s key for one file operation, or null while locked. The caller zeroes it. */
+    @Synchronized
+    internal fun personKeyCopy(id: String): ByteArray? = keyring.personKey(id)
+
+    /** Once per process start, without a key: remove files of unknown people, stale camera temps, and decrypted PDFs. */
+    fun startupSweep() {
+        val registered = directory().readOrNull()?.map { it.id }?.toSet()
+        bestEffort { attachmentStore.startupSweep(registered, keyring::hasPerson, System.currentTimeMillis()) }
+    }
+
+    /** Housekeeping that is retried at the next start or unlock, so a failure here only leaves files for that run. */
+    private fun bestEffort(block: () -> Unit) {
+        scope().launch { runCatching(block) }
+    }
+
+    private fun scope(): CoroutineScope = CoroutineScope(vaultJob + vaultDispatcher)
 
     /** Makes [id] the active person and opens their database when unlocked. The lock stays as it is. */
     @Synchronized
@@ -136,6 +212,10 @@ class AppContainer internal constructor(
         profileRepository = repository
         val active = people().first { it.id == personSelection.id }
         runBlocking { repository.ensure(active.id, active.label) }
+        val vault = scope()
+        val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
+        recordRepository = records
+        vault.launch { runCatching { records.sweep() } }
     }
 
     private fun openChecked(key: ByteArray): MedsiloDatabase {
@@ -158,10 +238,23 @@ class AppContainer internal constructor(
         closeDatabaseHandle()
     }
 
+    /** Cancel the vault now and start a fresh one. The cancelled jobs are returned (and kept) so a delete can join them. */
+    private fun retireVault(): List<Job> {
+        val old = vaultJob
+        old.cancel()
+        vaultJob = SupervisorJob()
+        retired.removeAll { it.isCompleted }
+        retired += old
+        return retired.toList()
+    }
+
     private fun closeDatabaseHandle() {
+        retireVault()
+        thumbnails.clear()
         val db = database
         database = null
         profileRepository = null
+        recordRepository = null
         db?.close()
         passphrase?.fill(0)
         passphrase = null
@@ -182,5 +275,6 @@ class AppContainer internal constructor(
 
     private companion object {
         const val ACTIVE_PERSON = "active_person"
+        const val HEIF_API = Build.VERSION_CODES.P
     }
 }
