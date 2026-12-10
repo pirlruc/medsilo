@@ -10,6 +10,7 @@ import com.pirlruc.medsilo.domain.record.RecordIssue
 import com.pirlruc.medsilo.domain.record.RecordType
 import com.pirlruc.medsilo.domain.record.RecordValidator
 import java.time.LocalDate
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -135,6 +136,8 @@ data class RecordEditUiState(
     /** Loading or saving failed, for example because the records locked meanwhile. */
     val failed: Boolean = false,
     val knownTags: List<String> = emptyList(),
+    /** The vault closed (lock, eviction, person switch): the draft was dropped and the form takes no more input. Terminal. */
+    val closed: Boolean = false,
 ) {
     val issues: Set<RecordIssue> get() = if (showIssues) form.issues() else emptySet()
 
@@ -162,20 +165,33 @@ class RecordEditViewModel(
     private val _state = MutableStateFlow(RecordEditUiState(RecordForm(dateEpochDay = today()), loading = recordId != null))
     val state: StateFlow<RecordEditUiState> = _state.asStateFlow()
 
+    /** Drops the unsaved draft when the vault closes. Declared before [init] so an already-closed vault wipes at once. */
+    private val closeHandle: DisposableHandle = data.onVaultClosed(::wipe)
+
+    /** Runs on the vault dispatcher: replaces the draft with an empty, terminal state. */
+    private fun wipe() {
+        _state.value = RecordEditUiState(RecordForm(), closed = true)
+    }
+
+    /** Applies [change] unless the draft was wiped: a wiped form never comes back and late results are ignored. */
+    private fun settle(change: (RecordEditUiState) -> RecordEditUiState) {
+        _state.update { if (it.closed) it else change(it) }
+    }
+
     init {
         recordId?.let(::load)
         viewModelScope.launch {
             data.observeTags()
                 .catch { emit(emptyList()) }
-                .collect { tags -> _state.update { it.copy(knownTags = tags) } }
+                .collect { tags -> settle { it.copy(knownTags = tags) } }
         }
     }
 
     fun onEvent(event: RecordEditEvent) {
         when (event) {
             RecordEditEvent.Save -> save()
-            RecordEditEvent.DismissError -> _state.update { it.copy(failed = false) }
-            else -> _state.update { it.copy(form = RecordFormReducer.reduce(it.form, event)) }
+            RecordEditEvent.DismissError -> settle { it.copy(failed = false) }
+            else -> settle { it.copy(form = RecordFormReducer.reduce(it.form, event)) }
         }
     }
 
@@ -185,7 +201,7 @@ class RecordEditViewModel(
                 .map<MedicalRecord?, Load<MedicalRecord?>> { Load.Ready(it) }
                 .catch { emit(Load.Failed) }
                 .first()
-            _state.update {
+            settle {
                 when (loaded) {
                     is Load.Ready -> loaded.value?.let { record -> it.copy(form = RecordForm.of(record), loading = false) }
                         ?: it.copy(loading = false, missing = true)
@@ -197,16 +213,17 @@ class RecordEditViewModel(
 
     private fun save() {
         val current = _state.value
+        if (current.closed) return
         // Once saved, the screen is leaving; a second tap must not create a second record.
         if (current.saving || current.loading || current.savedId != null) return
         if (current.form.issues().isNotEmpty()) {
-            _state.update { it.copy(showIssues = true) }
+            settle { it.copy(showIssues = true) }
             return
         }
-        _state.update { it.copy(saving = true, showIssues = true) }
+        settle { it.copy(saving = true, showIssues = true) }
         viewModelScope.launch {
             val result = guarded { data.save(recordId, current.form.toDraft()) }
-            _state.update {
+            settle {
                 when (result) {
                     is SaveResult.Saved -> it.copy(saving = false, savedId = result.id)
                     is SaveResult.Invalid -> it.copy(saving = false)
@@ -215,5 +232,9 @@ class RecordEditViewModel(
                 }
             }
         }
+    }
+
+    override fun onCleared() {
+        closeHandle.dispose()
     }
 }

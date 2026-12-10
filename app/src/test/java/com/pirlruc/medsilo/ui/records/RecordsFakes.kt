@@ -80,6 +80,9 @@ internal class FakeRecordsData : RecordsData {
     var failLabSave: Throwable? = null
     private val vaultWatchers = mutableListOf<() -> Unit>()
 
+    /** Watchers not yet fired or disposed. */
+    val watchers: Int get() = vaultWatchers.size
+
     private var vault = SupervisorJob()
 
     /** What a lock does to the real repository: vault children are cancelled and every pending `onVaultClosed` action runs, once. */

@@ -223,4 +223,69 @@ class AttachmentViewerViewModelTest {
         store.clear()
         assertEquals(1, open.closed)
     }
+
+    @Test
+    fun aClosedVaultDropsTheDecodedImageAndStaysClosed() {
+        withFiles(RecordSamples.attachment("img", type = MediaType.PNG))
+        data.streams["img"] = syntheticPng()
+        val model = model("img")
+        assertTrue(model.state.value.content is ViewerContent.Image)
+        data.closeVault()
+        assertEquals(AttachmentViewerUiState(ViewerContent.Closed), model.state.value)
+        model.onEvent(AttachmentViewerEvent.Retry)
+        model.onEvent(AttachmentViewerEvent.Start)
+        model.onEvent(AttachmentViewerEvent.Stop)
+        model.onEvent(AttachmentViewerEvent.NextPage)
+        assertEquals(ViewerContent.Closed, model.state.value.content)
+    }
+
+    @Test
+    fun aClosedVaultReleasesAnOpenPdfAndIgnoresALateRender() {
+        withFiles(RecordSamples.attachment("doc"))
+        val open = checkNotNull(pages)
+        val model = model()
+        assertTrue(model.state.value.content is ViewerContent.Pdf)
+        open.gate = CompletableDeferred()
+        model.onEvent(AttachmentViewerEvent.NextPage)
+        data.closeVault()
+        assertEquals(1, open.closed)
+        open.gate?.complete(Unit)
+        assertEquals(ViewerContent.Closed, model.state.value.content)
+        assertEquals(1, open.closed)
+    }
+
+    @Test
+    fun aVaultThatClosesWhileThePdfOpensLeavesNothingOpen() {
+        withFiles(RecordSamples.attachment("doc"))
+        val late = checkNotNull(pages)
+        val gate = CompletableDeferred<Unit>()
+        openGate = gate
+        val model = model()
+        data.closeVault()
+        gate.complete(Unit)
+        assertEquals(ViewerContent.Closed, model.state.value.content)
+        assertEquals(1, late.closed)
+    }
+
+    @Test
+    fun anAlreadyClosedVaultOpensNothing() {
+        withFiles(RecordSamples.attachment("img", type = MediaType.PNG))
+        data.streams["img"] = syntheticPng()
+        data.closeVault()
+        val model = model("img")
+        data.closeVault()
+        assertEquals(ViewerContent.Closed, model.state.value.content)
+    }
+
+    @Test
+    fun clearingTheViewModelDisposesTheWatcher() {
+        withFiles(RecordSamples.attachment("img", type = MediaType.PNG))
+        data.streams["img"] = syntheticPng()
+        val store = androidx.lifecycle.ViewModelStore()
+        val model = createdIn(store) { model("img") }
+        assertEquals(1, data.watchers)
+        store.clear()
+        assertEquals(0, data.watchers)
+        assertTrue(model.state.value.content is ViewerContent.Closed || model.state.value.content is ViewerContent.Image)
+    }
 }
