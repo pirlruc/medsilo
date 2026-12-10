@@ -35,7 +35,7 @@ python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml do
 
 ## Coverage
 
-`:domain` 100% line / 97.5% branch. `:app` 96.3% line / 79.2% branch under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
+`:domain` 98.6% line / 97.6% branch (after MS-020-T1). `:app` 96.3% line / 79.2% branch under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
 
 ## Known pitfalls
 
@@ -62,6 +62,7 @@ All of finsilo's apply. The ones most likely to bite:
 - Maestro runs in the pinned `android-maestro` image. On Docker Desktop the host adb server must listen on all interfaces (`adb kill-server; adb -a start-server`); `scripts/run-maestro.sh` does this, pushes the synthetic PDF to `/sdcard/Download`, and deletes it afterwards. The emulator camera is `com.android.camera2`.
 - The docs workflow runs shfmt and markdownlint. `check-ci-local.sh` runs them through `scripts/run-doc-format.sh` (host tools, otherwise Docker).
 - The repo allows merge commits only: `gh pr merge --merge`.
+- `:domain` lab parsing (MS-020-T1, `domain/lab/`): the catalogue is a Kotlin table (`CatalogueData.kt`); ids are a pinned contract (`AnalyteCatalogueTest` lists release 0.3.0). Every conversion factor cites a molar mass in a comment; add a unit only with a derivation. Fuzz targets `LabReportFuzz` and `DecimalParserFuzz` are registered in `.clusterfuzzlite/` and both fuzz workflows. Synthetic inputs live in `fixtures/synthetic/labs/`.
 - Leaving for the picker or camera calls `LockViewModel.setExternalUiActive`, so the app does not relock while they are open.
 
 ## Suggested next work

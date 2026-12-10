@@ -1,5 +1,5 @@
 #!/bin/bash -eu
-# Builds the Jazzer JVM targets for the untrusted people-registry, credential-slot, and attachment-file parsers.
+# Builds the Jazzer JVM targets for the untrusted people-registry, credential-slot, attachment-file, and lab-report parsers.
 cd "${SRC}/medsilo"
 chmod +x ./gradlew
 ./gradlew :domain:jar :domain:testClasses :domain:jazzerClasspath --no-daemon --quiet > "${OUT}/classpath.txt"
@@ -43,6 +43,8 @@ targets=(
   com.pirlruc.medsilo.domain.person.PersonRegistryFuzz
   com.pirlruc.medsilo.domain.lock.SlotBlobFuzz
   com.pirlruc.medsilo.domain.record.file.AttachmentFuzz
+  com.pirlruc.medsilo.domain.lab.LabReportFuzz
+  com.pirlruc.medsilo.domain.lab.DecimalParserFuzz
 )
 for class_name in "${targets[@]}"; do
   class_file="$(find "${OUT}/classpath" -name "${class_name##*.}.class" | head -n 1)"
