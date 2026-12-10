@@ -21,7 +21,7 @@ jobs:
       blocking: true
       scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
       shell_scripts: "scripts/*.sh"
-      yaml_globs: ".github/workflows/*.yml docs/*.yml"
+      yaml_globs: ".github/workflows/*.yml docs/*.yml config/*.yml"
       run_markdownlint: true
       run_link_lint: true
     secrets:
