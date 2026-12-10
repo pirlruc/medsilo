@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -29,8 +30,16 @@ fun LockSetupScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        PinSecretField(state.pin, onPin, stringResource(R.string.setup_pin_label), enabled)
-        PinSecretField(state.pinConfirm, onConfirm, stringResource(R.string.setup_pin_confirm), enabled, ImeAction.Done, onContinue)
+        PinSecretField(state.pin, onPin, stringResource(R.string.setup_pin_label), enabled, tag = "setup_pin")
+        PinSecretField(
+            state.pinConfirm,
+            onConfirm,
+            stringResource(R.string.setup_pin_confirm),
+            enabled,
+            ImeAction.Done,
+            onContinue,
+            "setup_pin_confirm",
+        )
         Text(stringResource(R.string.recover_code), style = MaterialTheme.typography.titleMedium)
         RecoveryCodeRow(state.recoveryCode, enabled)
         Text(
@@ -38,13 +47,13 @@ fun LockSetupScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        CheckRow(state.recoveryConfirm, enabled, stringResource(R.string.setup_saved_check), onSaved)
+        CheckRow(state.recoveryConfirm, enabled, stringResource(R.string.setup_saved_check), "setup_saved", onSaved)
         if (state.biometricAvailable) {
-            CheckRow(state.biometric, enabled, stringResource(R.string.setup_bio_check), onBiometric)
+            CheckRow(state.biometric, enabled, stringResource(R.string.setup_bio_check), "setup_biometric", onBiometric)
         }
         LockError(state.error)
         LockWorkingIndicator(state.working)
-        Button(onClick = onContinue, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onContinue, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("setup_continue")) {
             Text(stringResource(R.string.setup_continue))
         }
     }

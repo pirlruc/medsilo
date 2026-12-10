@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -24,7 +25,8 @@ import com.pirlruc.medsilo.ui.home.HomeViewModel
 import com.pirlruc.medsilo.ui.home.PeopleSource
 import com.pirlruc.medsilo.ui.lock.LockViewModel
 import com.pirlruc.medsilo.ui.lock.MemorySlots
-import com.pirlruc.medsilo.ui.records.RecordsScreen
+import com.pirlruc.medsilo.ui.records.RecordsHost
+import com.pirlruc.medsilo.ui.records.RecordsTags
 import com.pirlruc.medsilo.ui.settings.AboutCard
 import com.pirlruc.medsilo.ui.settings.SettingsRoute
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
@@ -45,6 +47,8 @@ class MedsiloScreensTest {
     private val application: Application get() = ApplicationProvider.getApplicationContext()
 
     private fun text(id: Int): String = application.getString(id)
+
+    private val lockedRecords: RecordsSection = { name, back -> RecordsHost(null, name, {}, back) }
 
     private fun lock(): LockViewModel = LockViewModel(Keyring(MemorySlots(), { LockoutSample(0L, 0L, 0) }))
 
@@ -128,12 +132,12 @@ class MedsiloScreensTest {
     }
 
     @Test
-    fun recordsPlaceholderGoesBack() {
+    fun lockedRecordsSayTheyAreLockedAndGoBack() {
         var backs = 0
-        compose.setContent { MedsiloTheme { RecordsScreen("Anna") { backs += 1 } } }
+        compose.setContent { MedsiloTheme { RecordsHost(null, "Anna", {}) { backs += 1 } } }
         compose.onNodeWithText("Anna").assertExists()
-        compose.onNodeWithText(text(R.string.records_coming_soon)).assertExists()
-        compose.onNodeWithText(text(R.string.action_back)).performClick()
+        compose.onNodeWithTag(RecordsTags.ERROR).assertExists()
+        compose.onNodeWithTag(RecordsTags.BACK).performClick()
         assertEquals(1, backs)
     }
 
@@ -176,10 +180,10 @@ class MedsiloScreensTest {
     fun unlockedAppNavigatesHomeRecordsAndSettings() {
         val source = FakePeople()
         val home = HomeViewModel(source)
-        compose.setContent { MedsiloTheme { UnlockedApp(lock(), home) } }
+        compose.setContent { MedsiloTheme { UnlockedApp(lock(), home, lockedRecords) } }
         compose.onNodeWithText(text(R.string.person_me)).performClick()
-        compose.onNodeWithText(text(R.string.records_coming_soon)).assertExists()
-        compose.onNodeWithText(text(R.string.action_back)).performClick()
+        compose.onNodeWithTag(RecordsTags.ERROR).assertExists()
+        compose.onNodeWithTag(RecordsTags.BACK).performClick()
         compose.onNodeWithText(text(R.string.home_settings)).performClick()
         compose.onNodeWithText(text(R.string.about_title)).assertExists()
         compose.onNodeWithText(text(R.string.action_back)).performClick()
@@ -196,7 +200,7 @@ class MedsiloScreensTest {
         val source = FakePeople(switchOk = false)
         source.create("Anna")
         val home = HomeViewModel(source)
-        compose.setContent { MedsiloTheme { UnlockedApp(lock(), home) } }
+        compose.setContent { MedsiloTheme { UnlockedApp(lock(), home, lockedRecords) } }
         compose.onNodeWithText("Anna").performClick()
         compose.onNodeWithText(text(R.string.home_switch_failed)).assertExists()
     }

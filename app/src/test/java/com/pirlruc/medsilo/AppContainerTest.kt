@@ -15,12 +15,14 @@ import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.domain.record.RecordDraft
 import java.io.File
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -251,15 +253,8 @@ class AppContainerTest {
         val dir = File(storage.attachments, "default").apply { mkdirs() }
         val orphan = File(dir, "123e4567-e89b-42d3-a456-426614174000.bin").apply { writeText("x") }
         container.openDatabase()
-        assertTrue(orphan.waitUntilGone())
-    }
-
-    private fun File.waitUntilGone(): Boolean {
-        repeat(100) {
-            if (!exists()) return true
-            Thread.sleep(50)
-        }
-        return false
+        runBlocking { container.joinVault() }
+        assertFalse(orphan.exists())
     }
 
     @Test
@@ -270,8 +265,9 @@ class AppContainerTest {
         listOf("stranger", "anna", "default").forEach { FileFixtures.write(File(storage.attachments, "$it/a.bin"), "x") }
         FileFixtures.write(File(storage.view, "plain.pdf"), "x")
         container.startupSweep()
-        assertTrue(File(storage.attachments, "stranger").waitUntilGone())
-        assertTrue(File(storage.view, "plain.pdf").waitUntilGone())
+        runBlocking { container.joinVault() }
+        assertFalse(File(storage.attachments, "stranger").exists())
+        assertFalse(File(storage.view, "plain.pdf").exists())
         assertTrue(File(storage.attachments, "anna/a.bin").exists())
         assertTrue(File(storage.attachments, "default/a.bin").exists())
     }
@@ -289,7 +285,8 @@ class AppContainerTest {
             FileFixtures.write(File(storage.attachments, "stranger/a.bin"), "x")
             FileFixtures.write(File(storage.view, "plain.pdf"), "x")
             container.startupSweep()
-            assertTrue(mode, File(storage.view, "plain.pdf").waitUntilGone())
+            runBlocking { container.joinVault() }
+            assertFalse(mode, File(storage.view, "plain.pdf").exists())
             assertTrue(mode, File(storage.attachments, "stranger/a.bin").exists())
         }
         registry.deleteRecursively()
@@ -310,19 +307,28 @@ class AppContainerTest {
         container.switchPerson("anna")
         val id = (runBlocking { container.records.save(null, RecordDraft("R", 20_000)) } as com.pirlruc.medsilo.data.SaveResult.Saved).id
         val started = CountDownLatch(1)
+        val released = CountDownLatch(1)
         var first = true
         val source = ImportSource(null, null) {
             FileFixtures.Hooked(FileFixtures.pdf(200_000).inputStream()) {
                 if (first) {
                     first = false
                     started.countDown()
-                    Thread.sleep(300)
+                    released.await()
                 }
             }
         }
         val repository = container.records
         val call = CoroutineScope(Dispatchers.Default).async { runCatching { repository.attach(id, source) } }
-        assertTrue(started.await(5, TimeUnit.SECONDS))
+        // Child of the job that deletePerson cancels: its cancellation, not a timer, lets the blocked read go on.
+        CoroutineScope(container.vaultJob + Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                released.countDown()
+            }
+        }
+        started.await()
         assertTrue(container.deletePerson("anna"))
         assertTrue(runBlocking { call.await() }.exceptionOrNull() is CancellationException)
         assertFalse(File(storage.attachments, "anna").exists())

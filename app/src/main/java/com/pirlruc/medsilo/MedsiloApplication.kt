@@ -75,7 +75,8 @@ class AppContainer internal constructor(
      * switch, and joined before a person is deleted. A fresh job replaces it afterwards.
      */
     @Volatile
-    private var vaultJob: Job = SupervisorJob()
+    internal var vaultJob: Job = SupervisorJob()
+        private set
 
     private val retired = java.util.concurrent.CopyOnWriteArrayList<Job>()
 
@@ -184,6 +185,11 @@ class AppContainer internal constructor(
     /** Housekeeping that is retried at the next start or unlock, so a failure here only leaves files for that run. */
     private fun bestEffort(block: () -> Unit) {
         scope().launch { runCatching(block) }
+    }
+
+    /** Suspends until every coroutine now running in the vault (sweeps, imports) has finished. */
+    internal suspend fun joinVault() {
+        vaultJob.children.toList().forEach { it.join() }
     }
 
     private fun scope(): CoroutineScope = CoroutineScope(vaultJob + vaultDispatcher)

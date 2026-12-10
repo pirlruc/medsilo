@@ -1,0 +1,44 @@
+%PDF-1.4
+% SYNTHETIC-FIXTURE
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 183 >>
+stream
+BT /F1 14 Tf 50 780 Td (SYNTHETIC FIXTURE - NOT A MEDICAL RECORD) Tj 0 -24 Td (MedSilo test document, page 1 of 2) Tj 0 -24 Td (Made-up content for automated UI tests.) Tj 0 -24 Td ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 129 >>
+stream
+BT /F1 14 Tf 50 780 Td (SYNTHETIC FIXTURE - NOT A MEDICAL RECORD) Tj 0 -24 Td (MedSilo test document, page 2 of 2) Tj 0 -24 Td ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000029 00000 n 
+0000000078 00000 n 
+0000000141 00000 n 
+0000000211 00000 n 
+0000000337 00000 n 
+0000000571 00000 n 
+0000000697 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+877
+%%EOF

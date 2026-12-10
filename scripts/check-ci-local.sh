@@ -25,3 +25,4 @@ bash scripts/run-osv-scanner.sh
 bash scripts/run-grype.sh
 python3 scripts/check-licenses.py
 bash scripts/run-mobsfscan.sh
+bash scripts/run-maestro.sh
