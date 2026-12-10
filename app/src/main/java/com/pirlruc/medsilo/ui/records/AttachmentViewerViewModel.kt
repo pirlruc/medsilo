@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pirlruc.medsilo.data.files.PdfPages
+import com.pirlruc.medsilo.data.files.SampledDecoder
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MediaType
 import kotlinx.coroutines.CoroutineDispatcher

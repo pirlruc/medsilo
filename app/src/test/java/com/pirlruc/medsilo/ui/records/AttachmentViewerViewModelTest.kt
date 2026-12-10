@@ -3,6 +3,7 @@ package com.pirlruc.medsilo.ui.records
 import android.app.Application
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
+import com.pirlruc.medsilo.data.files.PdfPages
 import com.pirlruc.medsilo.domain.record.MediaType
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred

@@ -1,4 +1,4 @@
-package com.pirlruc.medsilo.ui.records
+package com.pirlruc.medsilo.data.files
 
 import android.graphics.Bitmap
 import android.graphics.Color

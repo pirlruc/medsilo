@@ -11,6 +11,8 @@ import com.pirlruc.medsilo.data.SaveResult
 import com.pirlruc.medsilo.data.files.AttachmentStore
 import com.pirlruc.medsilo.data.files.DecryptedPdf
 import com.pirlruc.medsilo.data.files.FileFixtures
+import com.pirlruc.medsilo.data.files.PdfRendererPages
+import com.pirlruc.medsilo.data.files.SampledDecoder
 import com.pirlruc.medsilo.data.files.ThumbnailCache
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.domain.record.MediaType

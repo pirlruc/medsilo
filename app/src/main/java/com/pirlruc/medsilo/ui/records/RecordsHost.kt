@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pirlruc.medsilo.R
+import com.pirlruc.medsilo.data.files.PdfRendererPages
 import com.pirlruc.medsilo.domain.record.MediaType
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers

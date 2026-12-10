@@ -1,13 +1,9 @@
-package com.pirlruc.medsilo.ui.records
+package com.pirlruc.medsilo.data.files
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import com.pirlruc.medsilo.data.files.ThumbnailCache
-import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import java.io.IOException
 import java.io.InputStream
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.withContext
 
 /**
  * Decodes an image from a stream that can be opened twice: once for the bounds, once with an
@@ -35,25 +31,5 @@ object SampledDecoder {
         open()?.use { stream -> sink(BitmapFactory.decodeStream(stream, null, options)) } != null
     } catch (_: IOException) {
         false
-    }
-}
-
-/** Thumbnails of image attachments: memory cache first, then a sampled decode on [io]. */
-class ThumbnailLoader(
-    private val data: RecordsData,
-    private val cache: ThumbnailCache,
-    private val io: CoroutineDispatcher,
-    private val maxSide: Int = THUMB_SIDE,
-) {
-    suspend fun load(info: AttachmentInfo): Bitmap? {
-        if (!info.mediaType.isImage) return null
-        cache[info.id]?.let { return it }
-        val bitmap = withContext(io) { SampledDecoder.decode({ data.openStream(info) }, maxSide) } ?: return null
-        cache[info.id] = bitmap
-        return bitmap
-    }
-
-    companion object {
-        const val THUMB_SIDE: Int = 256
     }
 }
