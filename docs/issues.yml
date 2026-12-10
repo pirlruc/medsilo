@@ -153,6 +153,18 @@ milestones:
             verification:
               - gh repo view pirlruc/medsilo
               - Required checks are green on the bootstrap pull request
+          - id: MS-002-T4
+            status: done
+            title: Build and run from Android Studio
+            instructions:
+              files:
+                - scripts/setup-android-studio.sh
+                - README.md
+            verification:
+              - bash scripts/setup-android-studio.sh
+              - Android Studio sync, assembleDebug and installDebug pass without gradlew
+            guardrail_refs:
+              - KT-BUILD-005
       - id: MS-003
         status: open
         title: Health-data handling rules

@@ -47,6 +47,17 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 bash scripts/check-ci-local.sh
 ```
 
+## Build in Android Studio
+
+Do this once per machine, then use Android Studio normally:
+
+1. Run `bash scripts/setup-android-studio.sh`, then `./gradlew --stop`. The script lets Android Studio's Gradle daemon load a small build agent that `./gradlew` attaches by itself. Kover 0.9.11 calls a deprecated Gradle API, and this repo fails the build on deprecations.
+2. Open the repository folder in Android Studio and keep the bundled JDK as the Gradle JDK (Settings → Build, Execution, Deployment → Build Tools → Gradle).
+3. On the phone, turn on Developer options and USB debugging, or pair for Wi-Fi debugging, then connect it.
+4. Pick the `app` configuration and your phone, then press **Run**. Android Studio installs the debug build, signed with your local debug key.
+
+Re-run the script if a `git pull` changes `gradle/kover-visibility/`. To undo it, remove the `-javaagent` entry from `~/.gradle/gradle.properties`. A signed release APK comes only from the release workflow.
+
 ## For contributors
 
 Open a [GitHub issue](https://github.com/pirlruc/medsilo/issues) for a bug or an idea. Propose a code change as a pull request. Each commit by a person needs a `Signed-off-by` trailer, as in the [Developer Certificate of Origin](https://developercertificate.org/). Code, comments, and docs are in English. Fixtures are synthetic only.
