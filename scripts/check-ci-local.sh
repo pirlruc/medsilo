@@ -25,6 +25,7 @@ bash scripts/run-gitleaks.sh
 bash scripts/run-syft-sbom.sh
 bash scripts/run-osv-scanner.sh
 bash scripts/run-grype.sh
+python3 -m unittest scripts/tests/test_check_licenses.py
 python3 scripts/check-licenses.py
 bash scripts/run-mobsfscan.sh
 bash scripts/run-maestro.sh

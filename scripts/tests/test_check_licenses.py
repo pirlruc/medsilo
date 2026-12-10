@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,83 +31,119 @@ def comp(version: str = "1.0", licence: str = ML, name: str = "text-recognition"
     }
 
 
-def deviations(review: str = "2027-06-30", body: str | None = None) -> str:
-    body = body or f"""    components:
-      - coordinate: com.google.mlkit:text-recognition:1.0
+def deviations(review: str = "2027-06-30", dev_id: str = "SC-LIC-001") -> str:
+    return f"deviations:\n  - id: {dev_id}\n    review: {review}\n"
+
+
+def exemptions(body: str | None = None, dev_id: str = "SC-LIC-001") -> str:
+    body = body or f"""      - coordinate: com.google.mlkit:text-recognition:1.0
         license: {ML}
 """
-    return f"deviations:\n  - id: SC-LIC-001\n    review: {review}\n{body}"
+    return f"exemptions:\n  - deviation: {dev_id}\n    components:\n{body}"
 
 
 class CheckLicensesTest(unittest.TestCase):
-    def load(self, text: str | None, today: datetime.date = TODAY) -> dict:
+    def load(
+        self,
+        exempt_text: str | None,
+        dev_text: str | None = None,
+        today: datetime.date = TODAY,
+    ) -> dict:
+        dev_text = deviations() if dev_text is None else dev_text
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "dev.yml"
-            if text is not None:
-                path.write_text(text, encoding="utf-8")
-            return mod.load_exemptions(path, today)
+            exempt_path = Path(tmp) / "exempt.yml"
+            dev_path = Path(tmp) / "dev.yml"
+            dev_path.write_text(dev_text, encoding="utf-8")
+            if exempt_text is not None:
+                exempt_path.write_text(exempt_text, encoding="utf-8")
+            return mod.load_exemptions(exempt_path, dev_path, today)
 
     def run_eval(self, components: list[dict], exempt: dict) -> tuple[list, list, list]:
         return mod.evaluate(components, DENY, ALLOW, set(), exempt)
 
     def test_listed_component_passes(self) -> None:
-        denied, disallowed, used = self.run_eval([comp()], self.load(deviations()))
+        denied, disallowed, used = self.run_eval([comp()], self.load(exemptions()))
         self.assertEqual((denied, disallowed), ([], []))
         self.assertEqual(len(used), 1)
 
     def test_other_version_fails(self) -> None:
-        _, disallowed, used = self.run_eval([comp("1.1")], self.load(deviations()))
+        _, disallowed, used = self.run_eval([comp("1.1")], self.load(exemptions()))
         self.assertEqual(len(disallowed), 1)
         self.assertEqual(used, [])
 
     def test_unlisted_fails(self) -> None:
-        _, disallowed, _ = self.run_eval([comp(name="other")], self.load(deviations()))
+        _, disallowed, _ = self.run_eval([comp(name="other")], self.load(exemptions()))
         self.assertEqual(len(disallowed), 1)
 
     def test_different_reported_licence_fails(self) -> None:
-        _, disallowed, _ = self.run_eval([comp(licence="Proprietary")], self.load(deviations()))
+        _, disallowed, _ = self.run_eval([comp(licence="Proprietary")], self.load(exemptions()))
         self.assertEqual(len(disallowed), 1)
 
     def test_denied_licence_fails_even_when_listed(self) -> None:
-        text = deviations(body="    components:\n      - coordinate: com.google.mlkit:text-recognition:1.0\n        license: GPL-3.0\n")
+        text = exemptions("      - coordinate: com.google.mlkit:text-recognition:1.0\n        license: GPL-3.0\n")
         denied, _, _ = self.run_eval([comp(licence="GPL-3.0")], self.load(text))
         self.assertEqual(len(denied), 1)
 
     def test_expired_review_fails(self) -> None:
         with self.assertRaises(SystemExit) as ctx:
-            self.load(deviations(review="2026-12-09"))
+            self.load(exemptions(), deviations(review="2026-12-09"))
         self.assertIn("expired", str(ctx.exception))
+
+    def test_deviation_missing_fails(self) -> None:
+        with self.assertRaises(SystemExit) as ctx:
+            self.load(exemptions(), "deviations: []\n")
+        self.assertIn("not recorded", str(ctx.exception))
+
+    def test_unknown_deviation_id_fails(self) -> None:
+        with self.assertRaises(SystemExit):
+            self.load(exemptions(dev_id="SC-LIC-999"))
 
     def test_malformed_entries_fail_closed(self) -> None:
         bad_bodies = [
-            "    components: []\n",
-            "    components: notalist\n",
-            "    components:\n      - coordinate: a:b\n        license: X\n",
-            "    components:\n      - coordinate: a:b:c\n",
-            "    components:\n      - coordinate: a:b:c\n        license: X\n        extra: 1\n",
-            "    components:\n      - coordinate: a:b:c\n        license: ''\n",
-            "    components:\n      - coordinate: a:b:c\n        license: X\n      - coordinate: a:b:c\n        license: X\n",
+            "",
+            "      - coordinate: a:b\n        license: X\n",
+            "      - coordinate: a:b:c\n",
+            "      - coordinate: a:b:c\n        license: X\n        extra: 1\n",
+            "      - coordinate: a:b:c\n        license: ''\n",
+            "      - coordinate: a:b:c\n        license: X\n      - coordinate: a:b:c\n        license: X\n",
         ]
-        for body in bad_bodies:
+        for body in bad_bodies[1:]:
             with self.subTest(body=body), self.assertRaises(SystemExit):
-                self.load(deviations(body=body))
+                self.load(exemptions(body))
+        for text in (
+            "exemptions:\n  - deviation: SC-LIC-001\n    components: []\n",
+            "exemptions:\n  - deviation: SC-LIC-001\n",
+            "exemptions: notalist\n",
+            "exemptions: [\n",
+            "other: 1\n",
+        ):
+            with self.subTest(text=text), self.assertRaises(SystemExit):
+                self.load(text)
         with self.assertRaises(SystemExit):
-            self.load(deviations(review="soon"))
-        with self.assertRaises(SystemExit):
-            self.load("deviations: [")
-        with self.assertRaises(SystemExit):
-            self.load("something: else\n")
+            self.load(exemptions(), deviations(review="soon"))
 
-    def test_no_deviations_file_behaves_as_before(self) -> None:
+    def test_no_exemption_file_behaves_as_before(self) -> None:
         exempt = self.load(None)
         self.assertEqual(exempt, {})
         _, disallowed, used = self.run_eval([comp()], exempt)
         self.assertEqual(len(disallowed), 1)
         self.assertEqual(used, [])
 
-    def test_other_deviations_ignored(self) -> None:
-        text = "deviations:\n  - id: KT-TEST-002\n    review: 2020-01-01\n"
-        self.assertEqual(self.load(text), {})
+    def test_repo_files_are_consistent(self) -> None:
+        root = SCRIPT.parents[1]
+        exempt = mod.load_exemptions(root / "config" / "license-exemptions.yml", root / "docs" / "guardrail-deviations.yml", TODAY)
+        self.assertEqual(len(exempt), 11)
+
+    def test_deviations_file_matches_schema(self) -> None:
+        try:
+            import jsonschema
+            import yaml
+        except ImportError:
+            return
+        root = SCRIPT.parents[1]
+        schema = json.loads((root / "docs" / "guardrails" / "schema" / "guardrail-deviations.schema.json").read_text(encoding="utf-8"))
+        data = json.loads(json.dumps(yaml.safe_load((root / "docs" / "guardrail-deviations.yml").read_text(encoding="utf-8")), default=str))
+        jsonschema.validate(data, schema)
 
 
 if __name__ == "__main__":
