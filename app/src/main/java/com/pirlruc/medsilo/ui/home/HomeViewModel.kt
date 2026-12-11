@@ -19,7 +19,11 @@ interface PeopleSource {
 
     fun create(name: String): PersonRecord?
 
+    /** Opens [id]'s records. False when they could not be opened; selecting the same person again retries. */
     fun switchTo(id: String): Boolean
+
+    /** False when the active person's records are closed, which is what a failed open leaves behind. */
+    fun isOpen(): Boolean = true
 
     /** False when the person's key slot is missing, so only "finish delete" is offered. */
     fun available(id: String): Boolean
@@ -68,7 +72,7 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
 
     fun select(id: String): Selection {
         val outcome = when {
-            id == source.activeId() -> Selection.OPEN
+            id == source.activeId() && source.isOpen() -> Selection.OPEN
             source.switchTo(id) -> Selection.SWITCHED
             else -> Selection.FAILED
         }
@@ -110,6 +114,8 @@ class ContainerPeople(private val container: AppContainer) : PeopleSource {
     override fun create(name: String): PersonRecord? = container.createPerson(name)
 
     override fun switchTo(id: String): Boolean = container.switchPerson(id)
+
+    override fun isOpen(): Boolean = container.isDatabaseOpen()
 
     override fun available(id: String): Boolean = container.isAvailable(id)
 

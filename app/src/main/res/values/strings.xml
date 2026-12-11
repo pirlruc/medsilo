@@ -54,7 +54,6 @@
     <string name="home_person_name">Name</string>
     <string name="home_settings">Settings</string>
     <string name="home_subtitle">Choose whose records to open.</string>
-    <string name="home_switch_failed">Could not switch person.</string>
     <string name="home_title">Family</string>
     <string name="home_unavailable">Unavailable: key missing</string>
     <string name="import_added">File added.</string>

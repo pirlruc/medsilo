@@ -44,6 +44,7 @@ class AppContainerTest {
     private val opened = mutableListOf<Pair<String, ByteArray>>()
     private val databases = mutableListOf<MedsiloDatabase>()
     private var failOpen = false
+    private val failFiles = mutableSetOf<String>()
     private var onDisk = false
     private val recovery = "ABCD-1234-EFGH-5678"
 
@@ -67,7 +68,7 @@ class AppContainerTest {
 
     private fun container(dispatcher: CoroutineDispatcher = Dispatchers.IO): AppContainer = AppContainer(application, prefs, { fileName, passphrase ->
         opened += fileName to passphrase
-        if (failOpen) error("not a database")
+        if (failOpen || fileName in failFiles) error("not a database")
         val builder = if (onDisk) {
             Room.databaseBuilder(application, MedsiloDatabase::class.java, fileName)
         } else {
@@ -161,6 +162,37 @@ class AppContainerTest {
         assertTrue(container.isDatabaseOpen())
         assertEquals(listOf("medsilo.db", "medsilo-anna.db"), opened.map { it.first })
         assertEquals("anna", runBlocking { container.profiles.ensure("anna", "x") }.id)
+    }
+
+    @Test
+    fun aPersonWhoseFileWillNotOpenEndsClosedAndTheNextSwitchOpens() {
+        val container = unlocked()
+        container.openDatabase()
+        container.createPerson("Anna")
+        failFiles += "medsilo-anna.db"
+        assertFalse(container.switchPerson("anna"))
+        assertFalse(container.isDatabaseOpen())
+        assertTrue(container.keyring.isOpen())
+        assertTrue(runCatching { container.records }.exceptionOrNull() is IllegalStateException)
+        assertTrue(opened.last().second.all { it == 0.toByte() })
+        assertTrue(container.switchPerson("default"))
+        assertTrue(container.isDatabaseOpen())
+        assertEquals("medsilo.db", opened.last().first)
+    }
+
+    @Test
+    fun selectingTheSamePersonAgainRetriesAFailedOpen() {
+        val container = unlocked()
+        container.openDatabase()
+        container.createPerson("Anna")
+        failFiles += "medsilo-anna.db"
+        assertFalse(container.switchPerson("anna"))
+        assertFalse(container.switchPerson("anna"))
+        failFiles.clear()
+        assertTrue(container.switchPerson("anna"))
+        assertTrue(container.isDatabaseOpen())
+        assertTrue(container.switchPerson("anna"))
+        assertEquals(listOf("medsilo.db", "medsilo-anna.db", "medsilo-anna.db", "medsilo-anna.db"), opened.map { it.first })
     }
 
     @Test

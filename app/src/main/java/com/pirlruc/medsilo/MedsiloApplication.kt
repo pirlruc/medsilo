@@ -202,17 +202,29 @@ class AppContainer internal constructor(
 
     private fun scope(): CoroutineScope = CoroutineScope(vaultJob + vaultDispatcher)
 
-    /** Makes [id] the active person and opens their database when unlocked. The lock stays as it is. */
+    /**
+     * Makes [id] the active person and opens their database when unlocked. The lock stays as it is. False when the
+     * person is unknown, or when the database could not be opened: then it is closed and selecting the same person again retries.
+     */
     @Synchronized
     fun switchPerson(id: String): Boolean {
         if (!PersonRegistry.contains(people(), id) || !keyring.hasPerson(id)) return false
-        if (id == personSelection.id) return true
+        if (id == personSelection.id) return database != null || !keyring.isOpen() || openOrClose()
         val wasOpen = database != null
         closeDatabaseHandle()
         personSelection.id = id
         if (!credentials.edit().putString(ACTIVE_PERSON, id).commitObserved()) return false
-        if (wasOpen || keyring.isOpen()) openDatabase()
-        return true
+        return !(wasOpen || keyring.isOpen()) || openOrClose()
+    }
+
+    /** True when the database opened. Any failure (a migration, a damaged file) ends closed instead of crashing the caller. */
+    private fun openOrClose(): Boolean = try {
+        openDatabase()
+        true
+    } catch (_: Exception) {
+        // The keyring stays open so the other people remain reachable; nothing about the failure is kept or shown.
+        closeDatabaseHandle()
+        false
     }
 
     @Synchronized
