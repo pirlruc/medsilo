@@ -415,10 +415,13 @@ milestones:
             Dose schedules with reminders, a taken or skipped log, stock
             tracking, and a refill date with a reminder before it.
         decision: >-
-          In the context of dose reminders, facing Doze and alarm restrictions,
-          we decided exact alarms with a WorkManager fallback and stock maths in
-          :domain, to achieve on-time reminders and a predictable refill date,
-          accepting the SCHEDULE_EXACT_ALARM permission prompt.
+          In the context of dose reminders on a locked, encrypted vault, facing
+          Doze, exact-alarm restrictions and a closed database when alarms fire,
+          we decided exact alarms with an inexact AlarmManager fallback, a
+          Keystore-encrypted reminder index of opaque ids and times, and stock
+          maths in :domain, to achieve on-time reminders that survive reboot
+          without opening the database, accepting the SCHEDULE_EXACT_ALARM
+          prompt and a readable schedule pattern inside the app's sandbox.
         acceptance_criteria:
           - Reminders survive reboot and time-zone changes
           - Lock-screen notifications show no medication names
@@ -426,13 +429,27 @@ milestones:
         guardrail_refs:
           - ANDROID-SEC-004
           - KT-TEST-002
+        out_of_scope:
+          - WorkManager (owner decision; adds exported components and is no more precise than an inexact alarm)
+          - USE_EXACT_ALARM and setAlarmClock (Play policy; visible next-alarm icon)
+          - Dosing advice, interaction checks, and "missed" or "overdue" judgements (MDR scope)
+          - Reminders for as-needed (PRN) medications and stock deduction for them (owner decision)
+          - Watch bridging of reminders (owner decision)
+          - Random person ids and an encrypted person registry (MS-071)
+          - Notification actions that log a dose on Android 8-11 (Snooze only there; owner decision)
         tasks:
+          - id: MS-040-T0
+            status: open
+            title: Spike reminder delivery, exact-alarm states and lock-screen actions on API 36/37
           - id: MS-040-T1
             status: open
             title: Medication, schedule, dose log and stock model
           - id: MS-040-T2
             status: open
             title: Exact-alarm reminders and refill notifications
+          - id: MS-040-T3
+            status: open
+            title: Medication, today, history, stock and reminder settings screens
 
   - name: Phase 5 — Calendar
     epics:
@@ -537,6 +554,39 @@ milestones:
           - id: MS-070-T3
             status: open
             title: MASVS security review and 1.0.0 private release
+
+      - id: MS-071
+        status: open
+        title: Random person ids and an encrypted person registry
+        overview:
+          problem: >-
+            Person ids are derived from the person's name, are reused when a
+            person is recreated, and appear in database file names, credential
+            key names and the plaintext person registry.
+          goal: >-
+            Random person ids that are never reused, and person labels kept
+            only in encrypted storage, with a migration for existing installs.
+        decision: >-
+          In the context of a multi-person vault, facing name-derived ids in
+          file names, key names and a plaintext registry, we decided random
+          never-reused ids and a Keystore-encrypted registry migrated in place,
+          to achieve no person name outside encrypted storage, accepting a
+          one-time migration that renames database files and credential keys.
+        acceptance_criteria:
+          - No person label or name-derived value appears in any file name, preference key or plaintext file
+          - Deleting and recreating a person with the same name yields a different id
+          - The migration is resumable after a crash at any step and keeps every person's data
+        guardrail_refs:
+          - ANDROID-SEC-001
+          - ANDROID-SEC-004
+          - KT-TEST-002
+        tasks:
+          - id: MS-071-T1
+            status: open
+            title: Design and review the person-id migration
+          - id: MS-071-T2
+            status: open
+            title: Migrate person ids and encrypt the registry
 
   - name: Deferred
     epics:
