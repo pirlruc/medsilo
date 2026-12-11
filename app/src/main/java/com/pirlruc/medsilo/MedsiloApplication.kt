@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.room.Room
+import com.pirlruc.medsilo.data.MedicationRepository
 import com.pirlruc.medsilo.data.PersonDirectory
 import com.pirlruc.medsilo.data.PersonProfileRepository
 import com.pirlruc.medsilo.data.ReadingRepository
@@ -60,7 +61,12 @@ class MedsiloApplication : Application() {
 internal typealias DatabaseOpener = (fileName: String, passphrase: ByteArray) -> MedsiloDatabase
 
 /** One opened database's vault and the repositories built on it. They share the vault, so one lock cancels them all. */
-internal class OpenVault(val vault: Vault, val records: RecordRepository, val readings: ReadingRepository)
+internal class OpenVault(
+    val vault: Vault,
+    val records: RecordRepository,
+    val readings: ReadingRepository,
+    val medications: MedicationRepository,
+)
 
 /** Hand-written composition root. No DI framework. */
 class AppContainer internal constructor(
@@ -262,7 +268,7 @@ class AppContainer internal constructor(
         val vaultScope = scope()
         val vault = Vault(vaultScope)
         val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
-        openVault = OpenVault(vault, records, ReadingRepository(db, vault))
+        openVault = OpenVault(vault, records, ReadingRepository(db, vault), MedicationRepository(db, vault))
         vaultScope.launch { runCatching { records.sweep() } }
     }
 
