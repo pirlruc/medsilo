@@ -84,6 +84,14 @@ class MedicationMigrationTest {
         assertEquals(listOf("l1|r1|a2|13.5"), db.strings("SELECT id || '|' || record_id || '|' || attachment_id || '|' || value_text FROM lab_result"))
         assertEquals(listOf("g1|5.5"), db.strings("SELECT id || '|' || value_text FROM reading"))
         listOf("medication", "dose_schedule", "dose_log", "stock_event").forEach { assertEquals(0, db.count("SELECT COUNT(*) FROM $it")) }
+        // The reminder switch is a column of the new table, created with it: on (1) unless a row says otherwise.
+        assertEquals(
+            listOf("reminders_enabled|INTEGER|1|1"),
+            db.strings("SELECT name || '|' || type || '|' || \"notnull\" || '|' || dflt_value FROM pragma_table_info('medication') WHERE name = 'reminders_enabled'"),
+        )
+        db.execSQL("INSERT INTO medication (id, label, kind, stock_unit, refill_lead_days, archived, created_at) VALUES ('m1', 'Test', 'SCHEDULED', 'u', 7, 0, 1)")
+        assertEquals(1, db.count("SELECT reminders_enabled FROM medication WHERE id = 'm1'"))
+        db.execSQL("DELETE FROM medication")
         assertEquals(
             listOf("index_dose_log_medication_id_schedule_id_sched_epoch_day_sched_minute|1", "index_dose_log_schedule_id|0"),
             db.strings("SELECT name || '|' || \"unique\" FROM pragma_index_list('dose_log') WHERE origin = 'c' ORDER BY name"),
@@ -189,7 +197,8 @@ class MedicationMigrationTest {
     @Test
     fun aV5MigrationThatFailsValidationRollsBackAndKeepsVersionFour() {
         val nullableKey = "CREATE TABLE medication (id TEXT, label TEXT NOT NULL, kind TEXT NOT NULL, stock_unit TEXT NOT NULL, " +
-            "refill_lead_days INTEGER NOT NULL, archived INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(id))"
+            "refill_lead_days INTEGER NOT NULL, archived INTEGER NOT NULL, created_at INTEGER NOT NULL, " +
+            "reminders_enabled INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(id))"
         failedMigrationRollsBack("v4-invalid", nullableKey, IllegalStateException::class.java)
     }
 }

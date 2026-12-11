@@ -340,8 +340,8 @@ class MedicationRepositoryTest {
     @Test
     fun rowsThatDoNotReadBackAreLeftOut() = runBlocking {
         seed()
-        raw().execSQL("INSERT INTO medication VALUES ('bad-kind', 'x', 'WEIRD', 'u', 7, 0, 1)")
-        raw().execSQL("INSERT INTO medication VALUES ('$other', ' padded', 'SCHEDULED', 'u', 7, 0, 1)")
+        raw().execSQL("INSERT INTO medication VALUES ('bad-kind', 'x', 'WEIRD', 'u', 7, 0, 1, 1)")
+        raw().execSQL("INSERT INTO medication VALUES ('$other', ' padded', 'SCHEDULED', 'u', 7, 0, 1, 1)")
         listOf(
             "'${uuid(0xb1)}', '$med', '1', 'a,b', 'DAILY', 0, NULL, 0, NULL, 0",
             "'${uuid(0xb2)}', '$med', '1', '480', 'MONTHLY', 0, NULL, 0, NULL, 0",
@@ -391,6 +391,23 @@ class MedicationRepositoryTest {
         val rules = repo.rulesFor("abcd", "lisa", zone)!!
         assertTrue(rules.schedules.isEmpty())
         assertTrue(rules.refills.isEmpty())
+    }
+
+    @Test
+    fun aMedicineWithRemindersOffKeepsItsSlotsButLeavesTheRules() = runBlocking {
+        seed()
+        repo.saveStockEvent(StockEvent(uuid(0xc1), med, StockEventKind.BASELINE, BigDecimal("20"), clock.toEpochMilli()))
+        val on = repo.observeMedications().first().single()
+        assertTrue(on.remindersEnabled)
+        assertEquals(1, repo.rulesFor("abcd", "lisa", zone)!!.refills.size)
+        repo.saveMedication(on.copy(remindersEnabled = false))
+        assertEquals(false, repo.observeMedications().first().single().remindersEnabled)
+        val rules = repo.rulesFor("abcd", "lisa", zone)!!
+        assertTrue(rules.schedules.isEmpty())
+        assertTrue(rules.refills.isEmpty())
+        assertEquals(2, repo.observeSlots(today, today, zone).first().size)
+        repo.saveMedication(on)
+        assertEquals(1, repo.rulesFor("abcd", "lisa", zone)!!.schedules.size)
     }
 
     // The reminder hook

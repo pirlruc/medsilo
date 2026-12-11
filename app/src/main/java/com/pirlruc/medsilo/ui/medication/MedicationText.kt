@@ -52,6 +52,7 @@ object MedicationTags {
     const val AS_NEEDED = "med_edit_as_needed"
     const val LEAD = "med_edit_lead"
     const val ARCHIVED = "med_edit_archived"
+    const val REMINDERS = "med_edit_reminders"
     const val SAVE = "med_edit_save"
     const val SCHEDULE_ADD = "med_schedule_add"
     const val STOCK_OPEN = "med_stock_open"

@@ -64,8 +64,10 @@ class MedicationLogicTest {
             MedicationEditEvent.SetAsNeeded(true),
             MedicationEditEvent.SetLeadDays("40"),
             MedicationEditEvent.SetArchived(true),
+            MedicationEditEvent.SetReminders(false),
         ) as MedicationEditUiState.Editing
-        assertEquals(MedicationForm(MedSamples.MED_A, false, "Renamed", "caps", true, "40", true), edited.form)
+        assertEquals(MedicationForm(MedSamples.MED_A, false, "Renamed", "caps", true, "40", true, remindersEnabled = false), edited.form)
+        assertFalse(MedicationForms.medication(edited.form).remindersEnabled)
         assertEquals(setOf(MedicationIssue.LEAD_DAYS_OUT_OF_RANGE), edited.issues)
         val refused = reduce(edited, MedicationEditEvent.Save) as MedicationEditUiState.Editing
         assertTrue(refused.form.showIssues)

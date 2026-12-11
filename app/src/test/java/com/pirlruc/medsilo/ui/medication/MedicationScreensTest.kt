@@ -131,6 +131,7 @@ class MedicationScreensTest {
         compose.onNodeWithTag(MedicationTags.LABEL).performTextInput("X")
         compose.onNodeWithTag(MedicationTags.UNIT).performTextInput("Y")
         compose.onNodeWithTag(MedicationTags.LEAD).performTextInput("1")
+        click(MedicationTags.REMINDERS)
         click(MedicationTags.AS_NEEDED)
         click(MedicationTags.ARCHIVED)
         click(MedicationTags.SAVE)
@@ -141,6 +142,7 @@ class MedicationScreensTest {
         click(MedicationTags.DELETE)
         assertTrue(MedicationEditEvent.SetAsNeeded(true) in calls)
         assertTrue(MedicationEditEvent.SetArchived(true) in calls)
+        assertTrue(MedicationEditEvent.SetReminders(false) in calls)
         assertTrue(calls.any { it is MedicationEditEvent.SetLabel } && calls.any { it is MedicationEditEvent.SetUnit })
         assertTrue(calls.any { it is MedicationEditEvent.SetLeadDays })
         val tail = calls.filter { it !is MedicationEditEvent || it == MedicationEditEvent.Save || it == MedicationEditEvent.AskDelete }
@@ -165,7 +167,7 @@ class MedicationScreensTest {
     fun anAsNeededMedicineHasNoScheduleOrLeadAndBusyHidesSave() {
         val form = MedicationForms.of(MedSamples.prn)
         edit(MedicationEditUiState.Editing(form, emptySet(), busy = true))
-        assertTrue(!exists(MedicationTags.LEAD) && !exists(MedicationTags.SCHEDULE_ADD))
+        assertTrue(!exists(MedicationTags.LEAD) && !exists(MedicationTags.SCHEDULE_ADD) && !exists(MedicationTags.REMINDERS))
         assertTrue(exists(MedicationTags.SAVING) && !exists(MedicationTags.SAVE))
         compose.onNodeWithTag(MedicationTags.DELETE).assertIsNotEnabled()
     }

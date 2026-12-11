@@ -103,6 +103,15 @@ class MedicationViewModelsTest {
     }
 
     @Test
+    fun theReminderSwitchIsSavedWithTheMedicine() {
+        val model = edit(MedSamples.MED_A)
+        assertTrue(model.editing().form.remindersEnabled)
+        model.onEvent(MedicationEditEvent.SetReminders(false))
+        model.onEvent(MedicationEditEvent.Save)
+        assertEquals(false, data.medications.value.first { it.id == MedSamples.MED_A }.remindersEnabled)
+    }
+
+    @Test
     fun schedulesThatArriveBeforeTheMedicineAreStillShown() {
         // A reopened vault answers the two reads in any order; the schedules must not be lost when they come first.
         val gate = CompletableDeferred<Unit>()

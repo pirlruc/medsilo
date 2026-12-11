@@ -110,6 +110,12 @@ private fun Fields(form: MedicationForm, issues: Set<MedicationIssue>, onEvent: 
             KeyboardType.Number,
         )
         Hint(stringResource(R.string.med_lead_hint))
+        SwitchRow(
+            stringResource(R.string.med_field_reminders),
+            stringResource(R.string.med_reminders_hint),
+            form.remindersEnabled,
+            MedicationTags.REMINDERS,
+        ) { onEvent(MedicationEditEvent.SetReminders(it)) }
     }
     if (!form.isNew) {
         SwitchRow(

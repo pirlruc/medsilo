@@ -9,7 +9,8 @@ import com.pirlruc.medsilo.domain.medication.MedicationValidator
 
 /**
  * The medicine form. [leadDays] is the typed text; [showIssues] turns on after the first Save so an empty form is not
- * shown as wrong. [isNew] is true until the medicine is first saved.
+ * shown as wrong. [isNew] is true until the medicine is first saved. [remindersEnabled] is the per-medicine reminder
+ * switch; it only matters for a scheduled medicine.
  */
 data class MedicationForm(
     val id: String,
@@ -20,6 +21,7 @@ data class MedicationForm(
     val leadDays: String,
     val archived: Boolean,
     val showIssues: Boolean = false,
+    val remindersEnabled: Boolean = true,
 )
 
 /** The medicine form screen (CUI-ARCH-001). [Closed] is terminal. */
@@ -64,6 +66,8 @@ sealed interface MedicationEditEvent : MedicationEditAction {
 
     data class SetArchived(val archived: Boolean) : MedicationEditEvent
 
+    data class SetReminders(val enabled: Boolean) : MedicationEditEvent
+
     data object Save : MedicationEditEvent
 
     data object AskDelete : MedicationEditEvent
@@ -103,6 +107,7 @@ object MedicationForms {
         medication.asNeeded,
         medication.refillLeadDays.toString(),
         medication.archived,
+        remindersEnabled = medication.remindersEnabled,
     )
 
     /** The medicine [form] stands for; text is trimmed and a lead that is not a number is out of range. */
@@ -113,6 +118,7 @@ object MedicationForms {
         archived = form.archived,
         asNeeded = form.asNeeded,
         refillLeadDays = form.leadDays.trim().toIntOrNull() ?: 0,
+        remindersEnabled = form.remindersEnabled,
     )
 
     fun issues(form: MedicationForm): Set<MedicationIssue> = MedicationValidator.check(medication(form))
@@ -145,6 +151,7 @@ object MedicationEditReducer {
             is MedicationEditEvent.SetAsNeeded -> form.copy(asNeeded = event.asNeeded)
             is MedicationEditEvent.SetLeadDays -> form.copy(leadDays = event.text)
             is MedicationEditEvent.SetArchived -> form.copy(archived = event.archived)
+            is MedicationEditEvent.SetReminders -> form.copy(remindersEnabled = event.enabled)
             else -> return command(state, event)
         }
         return state.copy(form = next, issues = MedicationForms.issues(next))

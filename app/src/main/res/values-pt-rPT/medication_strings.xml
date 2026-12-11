@@ -21,6 +21,8 @@
     <string name="med_as_needed_hint">Os medicamentos tomados quando necessário não têm horário, lembretes nem estimativa de reposição.</string>
     <string name="med_field_lead">Data de reposição, dias antes de o stock acabar</string>
     <string name="med_lead_hint">De 1 a 30 dias.</string>
+    <string name="med_field_reminders">Lembretes deste medicamento</string>
+    <string name="med_reminders_hint">Quando desligado, não aparece nenhum lembrete de toma nem de reposição deste medicamento. Os horários e Hoje mantêm-se.</string>
     <string name="med_field_archived">Arquivado</string>
     <string name="med_archived_hint">Os medicamentos arquivados saem de Hoje e mantêm o histórico.</string>
     <string name="med_schedules">Horários</string>

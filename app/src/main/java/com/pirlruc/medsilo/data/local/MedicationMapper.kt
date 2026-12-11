@@ -37,6 +37,7 @@ internal object MedicationMapper {
         refillLeadDays = m.refillLeadDays,
         archived = m.archived,
         createdAt = createdAt,
+        remindersEnabled = m.remindersEnabled,
     )
 
     fun toDomain(row: MedicationEntity): Medication? {
@@ -45,7 +46,7 @@ internal object MedicationMapper {
             SCHEDULED -> false
             else -> return null
         }
-        val medication = Medication(row.id, row.label, row.stockUnit, row.archived, asNeeded, row.refillLeadDays)
+        val medication = Medication(row.id, row.label, row.stockUnit, row.archived, asNeeded, row.refillLeadDays, row.remindersEnabled)
         return medication.takeIf { MedicationValidator.check(it).isEmpty() }
     }
 

@@ -7,6 +7,8 @@ import java.time.DayOfWeek
  * One medicine the person keeps track of. [doseUnitsText] names the stock unit ("tablets", "ml") and is display
  * text only; no arithmetic ever reads it. [asNeeded] medicines (PRN) have no reminders, no stock deduction and no
  * refill estimate. [refillLeadDays] is how many days before the estimated run-out the refill reminder fires.
+ * [remindersEnabled] false keeps the medicine's schedules, Today slots and estimate, but announces neither its doses
+ * nor its refill.
  */
 data class Medication(
     val id: String,
@@ -15,6 +17,7 @@ data class Medication(
     val archived: Boolean,
     val asNeeded: Boolean,
     val refillLeadDays: Int = DEFAULT_REFILL_LEAD_DAYS,
+    val remindersEnabled: Boolean = true,
 ) {
     /** Defaults shared with the validator. */
     companion object {

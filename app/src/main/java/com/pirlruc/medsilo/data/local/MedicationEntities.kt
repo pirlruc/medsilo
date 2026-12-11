@@ -20,6 +20,8 @@ data class MedicationEntity(
     @ColumnInfo(name = "refill_lead_days") val refillLeadDays: Int,
     val archived: Boolean,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** False: no dose or refill reminder for this medicine. New in v5 with the table, so it needs no migration step. */
+    @ColumnInfo(name = "reminders_enabled", defaultValue = "1") val remindersEnabled: Boolean = true,
 )
 
 /**

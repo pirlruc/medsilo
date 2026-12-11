@@ -25,6 +25,8 @@
     <string name="med_as_needed_hint">As-needed medicines have no schedule, no reminders and no refill estimate.</string>
     <string name="med_field_lead">Refill date, days before the stock runs out</string>
     <string name="med_lead_hint">From 1 to 30 days.</string>
+    <string name="med_field_reminders">Reminders for this medicine</string>
+    <string name="med_reminders_hint">When off, no dose or refill reminder is shown for this medicine. Its schedules and Today stay as they are.</string>
     <string name="med_field_archived">Archived</string>
     <string name="med_archived_hint">Archived medicines leave Today and keep their history.</string>
     <string name="med_schedules">Schedules</string>

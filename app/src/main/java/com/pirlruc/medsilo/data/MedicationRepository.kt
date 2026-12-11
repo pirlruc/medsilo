@@ -240,11 +240,12 @@ class MedicationRepository internal constructor(
     /**
      * The person's entry for `rem.rules.v1`: dose-free schedule rules, refill instants and the slots logged in the app
      * whose instant is after now minus the reminder grace. [alias] is the person's random reminder alias and [personId]
-     * the registry id, both supplied by the caller. Archived and as-needed medicines contribute nothing. Null when the vault closed.
+     * the registry id, both supplied by the caller. Archived and as-needed medicines, and medicines whose reminders are
+     * switched off, contribute nothing. Null when the vault closed.
      */
     suspend fun rulesFor(alias: String, personId: String, zone: ZoneId): PersonRules? = committed<PersonRules?>(null) {
         val nowMs = now().toEpochMilli()
-        val meds = medications.all().mapNotNull(MedicationMapper::toDomain).filter { !it.archived && !it.asNeeded }
+        val meds = medications.all().mapNotNull(MedicationMapper::toDomain).filter { !it.archived && !it.asNeeded && it.remindersEnabled }
         val ids = meds.map { it.id }.toSet()
         val plans = schedules.all().mapNotNull(MedicationMapper::toDomain).filter { it.medicationId in ids }
         val events = stock.all().mapNotNull(MedicationMapper::toDomain)
