@@ -53,7 +53,7 @@ object ImportPrep {
                 row.sourceKeyBase,
             )
         }
-        val fileSkips = parsed.skipped.groupingBy { skip(it.reason) }.eachCount()
+        val fileSkips = parsed.skipped.groupingBy { reasonFor(it.reason) }.eachCount()
         val base = Base(source, ReadingKind.GLUCOSE, fileSkips, parsed.skippedTotal, truncated = false, zone = zone.id)
         return checked(base, drafts, now).let { prepared ->
             val summary = prepared.summary.copy(needs = parsed.needs, unit = parsed.unit, dateOrder = parsed.dateOrder)
@@ -93,7 +93,7 @@ object ImportPrep {
         for (draft in drafts) {
             val clean = ReadingValidator.clean(draft)
             val issues = ReadingValidator.checkImported(clean, now, catalogue)
-            if (issues.isEmpty()) valid += clean else skips.merge(skip(issues), 1, Int::plus)
+            if (issues.isEmpty()) valid += clean else skips.merge(reasonFor(issues), 1, Int::plus)
         }
         val skipped = base.skipped + (drafts.size - valid.size)
         val ordered = valid.sortedBy { it.measuredAt }
@@ -118,14 +118,14 @@ object ImportPrep {
     }
 
     /** The reason a draft with [issues] is shown under. */
-    fun skip(issues: Set<ReadingIssue>): ImportSkip = when {
+    fun reasonFor(issues: Set<ReadingIssue>): ImportSkip = when {
         ReadingIssue.TIME_IN_FUTURE in issues -> ImportSkip.FUTURE_TIME
         ReadingIssue.VALUE_IMPLAUSIBLE in issues -> ImportSkip.IMPLAUSIBLE
         else -> ImportSkip.CHECK_FAILED
     }
 
     /** The reason a CSV line is shown under. */
-    fun skip(reason: SkipReason): ImportSkip = when (reason) {
+    fun reasonFor(reason: SkipReason): ImportSkip = when (reason) {
         SkipReason.NO_VALUE -> ImportSkip.NO_VALUE
         SkipReason.OUT_OF_METER_RANGE -> ImportSkip.OUT_OF_METER_RANGE
         SkipReason.BAD_NUMBER -> ImportSkip.BAD_NUMBER

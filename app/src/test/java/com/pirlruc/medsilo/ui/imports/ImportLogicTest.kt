@@ -103,10 +103,10 @@ class ImportLogicTest {
 
     @Test
     fun everySkipReasonAndFailureHasText() {
-        assertEquals(SkipReason.entries.size, SkipReason.entries.map(ImportPrep::skip).toSet().size)
-        assertEquals(ImportSkip.FUTURE_TIME, ImportPrep.skip(setOf(ReadingIssue.TIME_IN_FUTURE, ReadingIssue.VALUE_IMPLAUSIBLE)))
-        assertEquals(ImportSkip.CHECK_FAILED, ImportPrep.skip(setOf(ReadingIssue.UNIT_UNKNOWN)))
-        assertEquals(ImportSkip.entries.size, ImportSkip.entries.map(ImportText::skip).toSet().size)
+        assertEquals(SkipReason.entries.size, SkipReason.entries.map(ImportPrep::reasonFor).toSet().size)
+        assertEquals(ImportSkip.FUTURE_TIME, ImportPrep.reasonFor(setOf(ReadingIssue.TIME_IN_FUTURE, ReadingIssue.VALUE_IMPLAUSIBLE)))
+        assertEquals(ImportSkip.CHECK_FAILED, ImportPrep.reasonFor(setOf(ReadingIssue.UNIT_UNKNOWN)))
+        assertEquals(ImportSkip.entries.size, ImportSkip.entries.map(ImportText::skipLabel).toSet().size)
         assertEquals(ImportFailure.entries.size, ImportFailure.entries.map(ImportText::failure).toSet().size)
         assertEquals(HealthWindow.entries.size, HealthWindow.entries.map(ImportText::window).toSet().size)
         val pressure = SampleRow(ImportSamples.NOW, 0, "120", "80", "mmHg", null)

@@ -56,7 +56,7 @@ object ImportTags {
 object ImportText {
     fun failure(reason: ImportFailure): Int = FAILURES.getValue(reason)
 
-    fun skip(reason: ImportSkip): Int = SKIPS.getValue(reason)
+    fun skipLabel(reason: ImportSkip): Int = SKIPS.getValue(reason)
 
     /** A sample row's value as checked, "120/80 mmHg" or "5.6 mmol/L", with the decimal separator of [locale]. */
     fun sample(row: SampleRow, locale: Locale): String =

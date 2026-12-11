@@ -201,7 +201,10 @@ private fun Counts(summary: ImportSummary) {
     if (summary.skipped > 0) {
         Column(Modifier.testTag(ImportTags.SKIPPED).semantics(mergeDescendants = true) {}) {
             Text(pluralStringResource(R.plurals.import_skipped, summary.skipped, summary.skipped))
-            summary.reasons.forEach { Text(stringResource(R.string.import_reason, stringResource(ImportText.skip(it.reason)), it.count)) }
+            summary.reasons.forEach { reason ->
+                val label = stringResource(ImportText.skipLabel(reason.reason))
+                Text(stringResource(R.string.import_reason, label, reason.count))
+            }
         }
     }
     Details(summary)
