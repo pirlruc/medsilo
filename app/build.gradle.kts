@@ -132,6 +132,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.mlkit.text.recognition)
     implementation(libs.androidx.health.connect)
+    constraints {
+        // CVE-2026-102554 (GHSA-xxph-c9ww-hj94): connect-client pulls guava 32.0.0-jre through
+        // kotlinx-coroutines-guava; the fix landed in 33.7.2-android.
+        implementation(libs.guava) { because("CVE-2026-102554 fixed in 33.7.2-android") }
+    }
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.kotest.property)
