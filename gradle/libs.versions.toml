@@ -27,8 +27,10 @@ ksp = "2.3.14"
 serialization = "1.13.0"
 kotest = "6.2.7"
 roborazzi = "1.81.0"
+healthConnect = "1.1.0"
 
 [libraries]
+androidx-health-connect = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }

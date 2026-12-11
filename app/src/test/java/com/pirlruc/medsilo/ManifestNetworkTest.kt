@@ -1,6 +1,7 @@
 package com.pirlruc.medsilo
 
 import android.app.Application
+import android.content.Intent
 import android.content.pm.ComponentInfo
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
@@ -39,6 +40,9 @@ class ManifestNetworkTest {
             setOf(
                 "android.permission.USE_BIOMETRIC",
                 "android.permission.USE_FINGERPRINT",
+                "android.permission.health.READ_BLOOD_GLUCOSE",
+                "android.permission.health.READ_BLOOD_PRESSURE",
+                "android.permission.health.READ_WEIGHT",
                 "com.pirlruc.medsilo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
             )
         assertEquals(expected, requested)
@@ -60,14 +64,46 @@ class ManifestNetworkTest {
                 info.providers.orEmpty().toList()
         val exported = components.filter { it.exported }.map { it.name }
         // ProfileInstallReceiver is androidx.profileinstaller (guarded by the system DUMP permission).
-        // The other two come from debug-only test and preview tooling and are absent from release.
+        // The next two come from debug-only test and preview tooling and are absent from release.
+        // ViewPermissionUsageActivity is the guarded alias to the Health Connect rationale (see the alias test).
         val expected =
             setOf(
                 "com.pirlruc.medsilo.MainActivity",
+                "com.pirlruc.medsilo.ViewPermissionUsageActivity",
                 "androidx.profileinstaller.ProfileInstallReceiver",
                 "androidx.activity.ComponentActivity",
                 "androidx.compose.ui.tooling.PreviewActivity",
             )
         assertEquals(expected, exported.toSet())
+    }
+
+    @Test
+    fun healthPermissionsAreReadOnly() {
+        val health = packageInfo(PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().filter { it.startsWith("android.permission.health.") }
+        assertEquals(
+            setOf("READ_BLOOD_GLUCOSE", "READ_BLOOD_PRESSURE", "READ_WEIGHT"),
+            health.map { it.removePrefix("android.permission.health.") }.toSet(),
+        )
+        assertFalse(health.any { it.contains("WRITE_") })
+    }
+
+    @Test
+    fun rationaleIsReachableOnlyThroughTheGuardedAlias() {
+        val rationale = "com.pirlruc.medsilo.ui.health.HealthPermissionsRationaleActivity"
+        val activities = packageInfo(PackageManager.GET_ACTIVITIES).activities.orEmpty()
+        assertFalse(activities.single { it.name == rationale }.exported)
+        val probe =
+            Intent("android.intent.action.VIEW_PERMISSION_USAGE")
+                .addCategory("android.intent.category.HEALTH_PERMISSIONS")
+                .setPackage(context.packageName)
+        val alias = context.packageManager.queryIntentActivities(probe, 0).single().activityInfo
+        assertEquals("com.pirlruc.medsilo.ViewPermissionUsageActivity", alias.name)
+        assertEquals("android.permission.START_VIEW_PERMISSION_USAGE", alias.permission)
+    }
+
+    @Test
+    fun healthSdkServiceIsRemoved() {
+        val services = packageInfo(PackageManager.GET_SERVICES).services.orEmpty().map { it.name }
+        assertFalse(services.any { it.endsWith("HealthDataSdkService") })
     }
 }

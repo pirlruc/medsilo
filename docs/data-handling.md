@@ -44,6 +44,22 @@ Measured in the MS-020-T2a spike on an API 36 emulator in airplane mode, with `c
 - OCR and parsing run on the device. Cloud OCR and LLM extraction are rejected.
 - Health Connect access is requested one data type at a time and is read only.
 
+## Health Connect and CSV import
+
+Health Connect import works on Android 14 and later only (the framework client; MS-030). Below that the screen says so and CSV import still works. Review: ANDROID-SEC-002 MASVS-PRIVACY and MASVS-PLATFORM.
+
+- **New inbound path.** Health Connect data that belongs to the device user is copied into the open person's database, and only when the person confirms the preview. The grant is for the whole app, not per person.
+- **Read only.** The manifest requests `READ_BLOOD_GLUCOSE`, `READ_BLOOD_PRESSURE` and `READ_WEIGHT`, never a write, history or background permission, and has no `INTERNET`. Each permission request names exactly one of them. `ManifestNetworkTest` and `scripts/check-merged-manifest.py` enforce it.
+- **Nothing flows back.** Edits and deletions made in Health Connect are not mirrored; copied rows stay until the person deletes them.
+- **Origins are dropped.** The data-origin package name and every other metadata field are discarded. Only the record id (inside the source key), the time, the zone offset, the numbers and the glucose meal relation are kept.
+- **Grant state is visible.** Apps that can see this app's package can learn whether glucose read access is granted. The screen suggests revoking access after an import.
+- **Rationale screen.** `HealthPermissionsRationaleActivity` is static text with no person data. It is not exported. Its only entry from other apps is the alias `ViewPermissionUsageActivity`, guarded by `START_VIEW_PERMISSION_USAGE` (signature, installer and module only), so only system Settings or the permission controller can open it, at the person's request. It reads no intent extras, never touches the app container, never starts the main activity, and shows no `FLAG_SECURE` window because it shows no secret. Residual: while it is visible the session-eviction timer is paused; `noHistory` keeps it from lingering. Accepted.
+- **Privacy-policy link.** The screen opens a fixed address with `ACTION_VIEW`. That is the browser's network access, not this app's.
+- **No service, no query.** The client library's exported bind service (it writes a plaintext token to preferences) is removed with `tools:node="remove"`, and the manifest has no `<queries>` entry for Health Connect. `dumpsys activity services` shows no binding during a read.
+- **CSV files.** A picked file is read once, up to 8 MiB, through the system picker. It is not copied, stored, or remembered; the buffer is zeroed after decoding.
+- **Residual: free pages.** Readings that were deleted or undone leave free-page remnants in the database file, readable only with the database key.
+- **Residual: heap copies.** The CSV text and the import preview are Java heap objects; strings cannot be zeroed. A lock, eviction or person switch drops them, but the garbage collector decides when the memory is reused.
+
 ## Regulatory line
 
 medsilo displays records and does arithmetic: averages, time in range, days of stock left. It does not diagnose, suggest doses, or check interactions, so it stays outside EU MDR medical-device scope. An out-of-range flag repeats only the lab's own reference range.

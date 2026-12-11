@@ -4,6 +4,11 @@
 
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Health Connect, read only (KT-SEC-001): one permission per reading kind, requested one at a time. -->
+    <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE" />
+    <uses-permission android:name="android.permission.health.READ_BLOOD_PRESSURE" />
+    <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+
     <!--
       ML Kit's telemetry transport (transport-backend-cct) declares these. The app never
       talks to the network, so the merge removes them; without INTERNET the kernel denies
@@ -42,6 +47,30 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Static text only; reachable from other apps only through the alias below. -->
+        <activity
+            android:name=".ui.health.HealthPermissionsRationaleActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true" />
+
+        <!-- Android 14+: the permission-usage entry. START_VIEW_PERMISSION_USAGE is signature|installer|module. -->
+        <activity-alias
+            android:name=".ViewPermissionUsageActivity"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".ui.health.HealthPermissionsRationaleActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- The connect-client AAR adds an exported bind service that stores a plaintext token; Android 14+ needs none. -->
+        <service
+            android:name="androidx.health.platform.client.impl.sdkservice.HealthDataSdkService"
+            tools:node="remove" />
 
         <!-- Not exported: the camera app gets a one-off grant for a single file under cache/capture. -->
         <provider

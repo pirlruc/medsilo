@@ -40,6 +40,10 @@ class ContentResolverCsvFileReader(private val resolver: ContentResolver, privat
         -1
     } catch (_: IllegalStateException) {
         -1
+    } catch (_: IllegalArgumentException) {
+        -1 // a provider that does not know the URI
+    } catch (_: UnsupportedOperationException) {
+        -1
     }
 
     private suspend fun drain(input: InputStream, buffer: ByteArray): Int {

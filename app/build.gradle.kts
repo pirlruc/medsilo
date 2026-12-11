@@ -131,6 +131,7 @@ dependencies {
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.androidx.health.connect)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.kotest.property)
@@ -230,3 +231,6 @@ detekt {
 tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
     jvmTarget.set("17")
 }
+
+// SC-LIC-001: checker-qual (MIT, annotations only, via guava) is not needed at runtime; the R8 release read works without it.
+configurations.configureEach { exclude(group = "org.checkerframework", module = "checker-qual") }

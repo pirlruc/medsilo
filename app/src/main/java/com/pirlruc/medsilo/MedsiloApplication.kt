@@ -19,8 +19,8 @@ import com.pirlruc.medsilo.data.files.ContentImporter
 import com.pirlruc.medsilo.data.files.DecryptedPdf
 import com.pirlruc.medsilo.data.files.StorageDirs
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.data.health.HealthConnectReader
 import com.pirlruc.medsilo.data.health.HealthReaderPort
-import com.pirlruc.medsilo.data.health.NotSupportedHealthReader
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.data.security.CredentialKeys
 import com.pirlruc.medsilo.data.security.KeystoreBiometricCipherSource
@@ -107,7 +107,7 @@ class AppContainer internal constructor(
     val contentImporter = ContentImporter(application.contentResolver)
 
     /** Health Connect, read-only; app-scoped, no person state. */
-    internal val healthReader: HealthReaderPort by lazy { NotSupportedHealthReader }
+    internal val healthReader: HealthReaderPort by lazy { HealthConnectReader(application) }
 
     /** Reads one picked CSV file; app-scoped like [contentImporter]. */
     val csvFiles: CsvFileReader = ContentResolverCsvFileReader(application.contentResolver)
