@@ -33,6 +33,7 @@ import com.pirlruc.medsilo.ui.records.recordsSession
 import com.pirlruc.medsilo.ui.settings.SettingsRoute
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
 fun MedsiloApp(container: AppContainer, reminderTaps: Flow<String> = emptyFlow()) {
@@ -59,15 +60,17 @@ internal fun UnlockedApp(lock: LockViewModel, home: HomeViewModel, routing: Remi
     var screen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
     var openToday by rememberSaveable { mutableStateOf(false) }
     var routed by rememberSaveable { mutableIntStateOf(0) }
-    val tapped by lock.reminderAlias.collectAsStateWithLifecycle()
-    // Content is only composed after unlock, and takeReminderAlias hands the alias out only while unlocked.
-    LaunchedEffect(tapped) {
-        val alias = lock.takeReminderAlias() ?: return@LaunchedEffect
-        val id = routing(alias) ?: return@LaunchedEffect
-        if (home.select(id) != Selection.FAILED) {
-            openToday = true
-            routed += 1
-            screen = AppScreen.RECORDS
+    // Content is only composed after unlock, and takeReminderAlias hands the alias out only while unlocked. The collector is
+    // not keyed on the alias: taking it clears the flow, and a key change would cancel the lookup that is still running.
+    LaunchedEffect(lock) {
+        lock.reminderAlias.filterNotNull().collect {
+            val alias = lock.takeReminderAlias() ?: return@collect
+            val id = routing(alias) ?: return@collect
+            if (home.select(id) != Selection.FAILED) {
+                openToday = true
+                routed += 1
+                screen = AppScreen.RECORDS
+            }
         }
     }
     val state by home.state.collectAsStateWithLifecycle()

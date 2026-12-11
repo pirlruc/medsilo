@@ -278,6 +278,23 @@ class MedsiloScreensTest {
     }
 
     @Test
+    fun aTapStillRoutesWhenTheLookupSuspends() {
+        // The real lookup runs on the vault dispatcher. Taking the alias clears the flow, which must not cancel the lookup.
+        val lock = unlockedLock()
+        val routed = Routed()
+        lock.offerReminderAlias("abcd")
+        val home = HomeViewModel(FakePeople())
+        val lookup: ReminderRouting = {
+            kotlinx.coroutines.yield()
+            kotlinx.coroutines.delay(50)
+            PersonRegistry.DEFAULT_ID
+        }
+        compose.setContent { MedsiloTheme { UnlockedApp(lock, home, lookup, routedRecords(routed)) } }
+        compose.waitUntil(5_000) { routed.openToday == true }
+        compose.onNodeWithText("records open today=true").assertExists()
+    }
+
+    @Test
     fun anUnknownAliasRoutesNowhere() {
         val unlocked = unlockedLock()
         val routed = Routed()

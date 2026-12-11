@@ -102,6 +102,7 @@ All of finsilo's apply. The ones most likely to bite:
 - CI Maven/plugin downloads fail transiently (Kotlin plugin, Robolectric android-all); `gh run rerun <id> --failed`.
 - Concurrent Gradle runs in one checkout (two agents) corrupt each other's `build/` jars (`ZipException`, `NoClassDefFoundError` in unrelated tests). Rerun when only unrelated tests fail.
 - Reminder engine (MS-040-T2): `reminder/` keeps rules, ledger and queue in the Keystore prefs `medsilo_reminders` under one monitor. The rules P line carries the person id with the alias, so prune and delete depend on it. The R2 read-failure count lives in a plain non-secret counter file, not in the ledger. Never log a person id, alias or slot (a test greps). The manifest allow-list is five actions, no `android:process`, no `directBootAware`, no WorkManager. Inexact alarms fire at the end of their window (up to about an hour late); that is accepted and documented in `docs/data-handling.md`.
+- A `LaunchedEffect` that takes a value from a state flow must not be keyed on that value: taking it clears the flow and cancels the effect while a suspending lookup (`personFor`) is still running. `UnlockedApp` collects `reminderAlias` instead; `aTapStillRoutesWhenTheLookupSuspends` covers it. Found by the T2 device proof, which Robolectric with a non-suspending fake missed.
 - One emulator at a time: `scripts/check-ci-local.sh` installs the app on, and `pm clear`s it on, every attached device for Maestro. Keep exactly one device attached while it runs.
 
 ## Suggested next work
