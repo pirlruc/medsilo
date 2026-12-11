@@ -6,7 +6,7 @@ Offline Android app for a family's medical records (`com.pirlruc.medsilo`). Two 
 
 ## Current slice
 
-Phase 1 — Records core (0.2.0), merged to `main` on the public repo [pirlruc/medsilo](https://github.com/pirlruc/medsilo) (PR #49). Phase 0 (0.1.0) was PR #1. Issues #3–#44 are synced from `docs/issues.yml`.
+Phase 3 — Trends and glucose (0.4.0), merged to `main` on the public repo [pirlruc/medsilo](https://github.com/pirlruc/medsilo) (PR #53). Earlier phases: 0.1.0 (PR #1), 0.2.0 (PR #49), 0.3.0 (PR #51). Issues are synced from `docs/issues.yml`; next is MS-040 (Phase 4, medication).
 
 | Epic | State |
 | --- | --- |
@@ -15,6 +15,8 @@ Phase 1 — Records core (0.2.0), merged to `main` on the public repo [pirlruc/m
 | MS-003 Health-data handling | Done. Upstream proposal GR-PII-001 is [pirlruc/guardrails#745](https://github.com/pirlruc/guardrails/issues/745) |
 | MS-004 One app lock, master key over per-person keys | Done: `:domain` `Keyring`, `SecretWrap`, `VaultKeyWrap`, `SlotStore`; `:app` `PrefsSlotStore`, `BiometricMasterWrap`, `KeystoreBiometricCipherSource`; person delete destroys the key first |
 | MS-010 Medical records and encrypted attachments | Done (#16–#19): six record types, tags, FTS4 search, MSAF v1 attachment store, list/detail/edit/viewer screens |
+| MS-020 On-device OCR and lab parsing | Done (#20–#23, #52), 0.3.0 |
+| MS-030 Lab trends, glucose log and device imports | Done (#24–#27), 0.4.0. Health Connect on Android 14+ only; no GMI/SD/CV/targets (owner decisions) |
 
 ## How to run checks
 
@@ -83,13 +85,17 @@ All of finsilo's apply. The ones most likely to bite:
 - `ktlintFormat` turns a long one-line `Button(onClick = { … }, modifier = …)` into an `onClick` lambda split over three lines with the other arguments after its closing brace. Write such calls with one named argument per line before formatting. Chip and button rows wrap with `FlowRow` (stable, no opt-in); a `SegmentedButton` label that wraps breaks the row at large font.
 - `meter-no-unit.csv` is the Maestro CSV fixture: its dates are 2026-12-01/02, so a device clock before then makes every row "in the future".
 - An `AlertDialog` is its own window and does not inherit `testTagsAsResourceId` from `MedsiloApp`; Maestro cannot see its tags unless the dialog modifier sets it again (as `ConfirmDialog`, the range-info and time dialogs do). Rows below a LazyColumn fold, such as Recent imports, need `scrollUntilVisible`, not `extendedWaitUntil`.
+- `check-merged-manifest.py` reads whatever APKs are in `app/build/outputs/apk/`; a stale release APK fails it. Run `./gradlew :app:assembleDebug :app:assembleRelease` before `check-ci-local.sh`.
+- mobsfscan cannot see Gradle's `targetSdk` and assumes 26, so every exported `activity` or `activity-alias` needs `launchMode="singleInstance"` and `taskAffinity=""` (StrandHogg 2.0, CI-005). Lint forbids those on an alias, so exported entries are real activities (`ViewPermissionUsageActivity`).
+- Transitive guava is pinned by a constraint in `app/build.gradle.kts` (33.8.0-android, CVE-2026-102554); `checker-qual` is excluded. Revisit when connect-client moves on.
+- CI Maven/plugin downloads fail transiently (Kotlin plugin, Robolectric android-all); `gh run rerun <id> --failed`.
 - Concurrent Gradle runs in one checkout (two agents) corrupt each other's `build/` jars (`ZipException`, `NoClassDefFoundError` in unrelated tests). Rerun when only unrelated tests fail.
 
 ## Suggested next work
 
-1. Phase 2 verification (verifier): `check-ci-local.sh`, Android Studio path, release-build OCR smoke, PR, issues sync, 0.3.0. MS-020-T3 (lab review screen, record lab section, `.maestro/lab_review.yaml`) is done.
-2. Every record screen that holds decrypted state now wipes on `onVaultClosed` (viewer, edit form, detail, list). The lab review view model follows the same rule; keep it for any new screen.
-3. Tag `v0.2.0` once the release signing secrets are configured.
+1. Phase 4, MS-040 medication: route the design to `architect`; exact alarms, notifications and any new permission go to `architect-critical` and need owner approval (the manifest allow-lists in `ManifestNetworkTest` and `scripts/check-merged-manifest.py` must change with it).
+2. Open from Phase 3: confirm the CSV header aliases against real LibreView/meter header lines (no data rows); the Q8 cross-source overlap note is not implemented; the Health Connect Settings → privacy-policy entry was checked by intent resolution only.
+3. Every screen holding decrypted state wipes on `onVaultClosed`; keep that for new screens.
 
 ## Recent history
 
@@ -101,5 +107,6 @@ All of finsilo's apply. The ones most likely to bite:
 - `feat(app): add lab results, report-text search and Room v3 (MS-020-T2)`, `feat(ocr): add the lab scanner, page rasterizer and ML Kit adapter (MS-020-T2)`, `fix(lock): end fully locked with a fixed message when the database will not open`, `fix(records): wipe the viewer and the edit draft when the vault closes (MS-020-T4)`, `feat(records): review and confirm lab values read from a file (MS-020-T3)`, `test(maestro): read, confirm and search lab values on a device (MS-020-T3)` (branch `feature-ocr-lab-parsing`)
 - `refactor(data): extract Vault from RecordRepository`, `fix(app): end closed when a person's database fails to open`, `feat(data): add Room v4 readings and the reading repository` (MS-030-T1b, branch `feature-trends-glucose`)
 - MS-030-T2/T3b ports and Health Connect reader (app-engineer); MS-030-T1c trend, readings and import screens with `.maestro/readings_manual.yaml` and `.maestro/csv_import.yaml` (ui-designer), same branch
+- `feat: lab trends, glucose log and device imports (MS-030, 0.4.0)` (PR #53, `71ddd18`), including `fix(deps): raise transitive guava to 33.8.0-android for CVE-2026-102554` and `fix(health): use a hardened exported activity for the permission-usage entry`
 
 *Last updated: 2026-12-11*
