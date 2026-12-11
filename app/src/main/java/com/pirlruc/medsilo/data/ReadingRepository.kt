@@ -13,7 +13,6 @@ import com.pirlruc.medsilo.domain.reading.ReadingSource
 import com.pirlruc.medsilo.domain.reading.ReadingValidator
 import java.time.Instant
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -169,21 +168,8 @@ class ReadingRepository(
             null
     }
 
-    /**
-     * Runs [block] as a vault child, in a transaction unless [transaction] is false. The caller's own cancellation
-     * propagates; a vault closed by lock or person switch, or a database closed underneath, gives [locked].
-     */
-    private suspend fun <T> committed(locked: T, transaction: Boolean = true, block: suspend () -> T): T = try {
-        vault.inVault { if (transaction) database.withTransaction { block() } else block() }
-    } catch (_: CancellationException) {
-        // The vault was cancelled while the caller was not; the caller's own cancellation is rethrown here.
-        currentCoroutineContext().ensureActive()
-        locked
-    } catch (error: IllegalStateException) {
-        // Room reports a closed database this way. Anything else is a bug and must not read as a lock.
-        if (database.isOpen && !closedUnderneath(error)) throw error
-        locked
-    }
+    private suspend fun <T> committed(locked: T, transaction: Boolean = true, block: suspend () -> T): T =
+        database.committed(vault, locked, transaction, block)
 
     private companion object {
         const val CHUNK = 1_000
