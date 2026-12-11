@@ -54,6 +54,7 @@ What the notification shows: a generic public version ("Reminder due"), PRIVATE 
 Other facts measured in T0 on API 36:
 
 - **Inexact delay.** An inexact alarm fires at the end of its window (0.75 of the time ahead, capped at one hour), not at the start. Without the exact-alarm grant a reminder can arrive up to about an hour late. The settings screen says so. The app does not chain wake-ups to shorten it.
+- **Reminder settings.** The permission rows (notifications, exact timing, channel link) show no person data and appear on the app settings screen before any person opens, on the medicine list and as one row on Today. The per-medicine switch lives in the medicine form, inside the person's records, and is stored in the encrypted database (`medication.reminders_enabled`). The only state the rows keep is one boolean, "the notification dialog was shown", in the plain preferences file `medsilo_reminder_ui`.
 - **Exact grant and revoke.** Exact alarms need `canScheduleExactAlarms()`. Each slot also has an inexact backup, so a revoke leaves one armed.
 - **Armed versus unarmed slots.** An armed slot posts up to 6 h after its time; the 60-minute grace applies to unarmed slots only.
 - **Time zone and clock.** A time-zone or clock change recomputes every instant.
