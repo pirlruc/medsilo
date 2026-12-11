@@ -33,16 +33,11 @@ import com.pirlruc.medsilo.domain.record.file.AttachmentFormat
 import java.io.InputStream
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DisposableHandle
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 /** Outcome of [RecordRepository.save]. */
 sealed interface SaveResult {
@@ -65,8 +60,8 @@ sealed interface AttachResult {
 /**
  * Records, tags, and attachments of the person whose database is open. This is what screens call.
  *
- * File work and anything that must not outlive a lock or person switch runs in [scope], the
- * container's vault scope: it is cancelled on lock and switch, and a cancelled call throws
+ * File work and anything that must not outlive a lock or person switch runs in [vault], the
+ * container's [Vault]: it is cancelled on lock and switch, and a cancelled call throws
  * `CancellationException` to its caller. Flows are cold and re-query on every database change.
  */
 class RecordRepository(
@@ -74,7 +69,7 @@ class RecordRepository(
     private val store: AttachmentStore,
     private val pdf: DecryptedPdf,
     private val personId: String,
-    private val scope: CoroutineScope,
+    private val vault: Vault,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -302,34 +297,11 @@ class RecordRepository(
         tags.deleteUnused()
     }
 
-    /**
-     * Runs [block] as a vault child. A lock or person switch cancels it (the caller gets `CancellationException`),
-     * and so does the caller's own cancellation, unlike [inVault], whose commits must finish.
-     */
-    suspend fun <T> inVaultCancellable(block: suspend () -> T): T {
-        val work = scope.async { block() }
-        try {
-            return work.await()
-        } finally {
-            work.cancel()
-        }
-    }
+    /** See [Vault.inVaultCancellable]. */
+    suspend fun <T> inVaultCancellable(block: suspend () -> T): T = vault.inVaultCancellable(block)
 
-    /**
-     * Runs [action] once, on the vault dispatcher, when the vault is cancelled (lock, eviction, person switch) or the
-     * returned handle is disposed. It runs at once when the vault is already cancelled. [action] must not block and
-     * must be thread-safe.
-     */
-    fun onVaultClosed(action: () -> Unit): DisposableHandle {
-        val watcher = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                awaitCancellation()
-            } finally {
-                action()
-            }
-        }
-        return DisposableHandle { watcher.cancel() }
-    }
+    /** See [Vault.onVaultClosed]. */
+    fun onVaultClosed(action: () -> Unit): DisposableHandle = vault.onVaultClosed(action)
 
-    private suspend fun <T> inVault(block: suspend () -> T): T = scope.async { block() }.await()
+    private suspend fun <T> inVault(block: suspend () -> T): T = vault.inVault(block)
 }

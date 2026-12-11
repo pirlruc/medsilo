@@ -38,6 +38,7 @@ class VaultPrimitivesTest {
     private lateinit var database: MedsiloDatabase
     private lateinit var repo: RecordRepository
     private val job = SupervisorJob()
+    private val vault = Vault(CoroutineScope(job + Dispatchers.IO))
 
     @Before
     fun open() {
@@ -48,7 +49,7 @@ class VaultPrimitivesTest {
             AttachmentStore(FileFixtures.dirs(folder.root), { FileFixtures.key }, heifAllowed = true),
             DecryptedPdf(FileFixtures.dirs(folder.root).view),
             "default",
-            CoroutineScope(job + Dispatchers.IO),
+            vault,
         )
     }
 
@@ -67,7 +68,7 @@ class VaultPrimitivesTest {
     fun theWatcherFiresWhenTheVaultIsCancelled() {
         val runs = AtomicInteger()
         val fired = CountDownLatch(1)
-        repo.onVaultClosed(counting(runs, fired))
+        vault.onVaultClosed(counting(runs, fired))
         assertEquals(0, runs.get())
         job.cancel()
         assertTrue(fired.await(5, TimeUnit.SECONDS))
@@ -78,7 +79,7 @@ class VaultPrimitivesTest {
     fun theWatcherFiresAtOnceOnAnAlreadyCancelledVault() {
         job.cancel()
         val runs = AtomicInteger()
-        repo.onVaultClosed(counting(runs))
+        vault.onVaultClosed(counting(runs))
         assertEquals(1, runs.get())
     }
 
@@ -86,7 +87,7 @@ class VaultPrimitivesTest {
     fun disposingFiresTheWatcherOnceAndLaterClosesDoNot() {
         val runs = AtomicInteger()
         val fired = CountDownLatch(1)
-        val handle = repo.onVaultClosed(counting(runs, fired))
+        val handle = vault.onVaultClosed(counting(runs, fired))
         handle.dispose()
         assertTrue(fired.await(5, TimeUnit.SECONDS))
         handle.dispose()
@@ -96,8 +97,35 @@ class VaultPrimitivesTest {
     }
 
     @Test
+    fun theRecordRepositoryDelegatesToItsVault() {
+        val fired = CountDownLatch(1)
+        repo.onVaultClosed { fired.countDown() }
+        assertEquals(9, runBlocking { repo.inVaultCancellable { 9 } })
+        job.cancel()
+        assertTrue(fired.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun aCommitFinishesEvenWhenItsCallerIsCancelled() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val caller = CoroutineScope(Dispatchers.Default).async {
+            vault.inVault {
+                started.countDown()
+                release.await()
+                finished.countDown()
+            }
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        caller.cancel()
+        release.countDown()
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
     fun aVaultChildFinishesNormally() {
-        assertEquals(7, runBlocking { repo.inVaultCancellable { 7 } })
+        assertEquals(7, runBlocking { vault.inVaultCancellable { 7 } })
     }
 
     @Test
@@ -105,7 +133,7 @@ class VaultPrimitivesTest {
         val started = CountDownLatch(1)
         val cancelled = CountDownLatch(1)
         val caller = CoroutineScope(Dispatchers.Default).async {
-            repo.inVaultCancellable {
+            vault.inVaultCancellable {
                 try {
                     started.countDown()
                     awaitCancellation()
@@ -124,7 +152,7 @@ class VaultPrimitivesTest {
     fun aLockCancelsTheVaultChildAndTheCallerSeesIt() {
         val started = CountDownLatch(1)
         val caller = CoroutineScope(Dispatchers.Default).async {
-            repo.inVaultCancellable {
+            vault.inVaultCancellable {
                 started.countDown()
                 awaitCancellation()
             }

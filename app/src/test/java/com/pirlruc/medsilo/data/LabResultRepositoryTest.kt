@@ -76,7 +76,7 @@ class LabResultRepositoryTest {
         AttachmentStore(dirs, { FileFixtures.key }, heifAllowed = true),
         DecryptedPdf(dirs.view),
         "default",
-        CoroutineScope(job + Dispatchers.IO),
+        Vault(CoroutineScope(job + Dispatchers.IO)),
         nowMs = { clock++ },
         newId = {
             onNewId()
@@ -282,7 +282,7 @@ class LabResultRepositoryTest {
             AttachmentStore(dirs, { FileFixtures.key }, heifAllowed = true),
             DecryptedPdf(dirs.view),
             "default",
-            CoroutineScope(lockedJob + Dispatchers.IO),
+            Vault(CoroutineScope(lockedJob + Dispatchers.IO)),
             newId = {
                 onNewId()
                 "lock-${next++}"

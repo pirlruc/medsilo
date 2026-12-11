@@ -9,6 +9,7 @@ import androidx.room.Room
 import com.pirlruc.medsilo.data.PersonDirectory
 import com.pirlruc.medsilo.data.PersonProfileRepository
 import com.pirlruc.medsilo.data.RecordRepository
+import com.pirlruc.medsilo.data.Vault
 import com.pirlruc.medsilo.data.files.AttachmentStore
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ContentImporter
@@ -226,7 +227,7 @@ class AppContainer internal constructor(
         val active = people().first { it.id == personSelection.id }
         runBlocking { repository.ensure(active.id, active.label) }
         val vault = scope()
-        val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
+        val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, Vault(vault))
         recordRepository = records
         vault.launch { runCatching { records.sweep() } }
     }
