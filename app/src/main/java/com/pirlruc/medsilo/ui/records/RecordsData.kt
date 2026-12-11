@@ -9,10 +9,12 @@ import com.pirlruc.medsilo.data.LabSaveResult
 import com.pirlruc.medsilo.data.RecordRepository
 import com.pirlruc.medsilo.data.SaveResult
 import com.pirlruc.medsilo.data.TrendableAnalyte
+import com.pirlruc.medsilo.data.csv.CsvFileReader
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.PdfRendererPages
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.data.health.HealthReaderPort
 import com.pirlruc.medsilo.data.ocr.LabScanner
 import com.pirlruc.medsilo.data.ocr.MlKitTextRecognizer
 import com.pirlruc.medsilo.data.ocr.PageRasterizer
@@ -116,6 +118,10 @@ class RecordsSession(
     val scanner: LabScanner,
     /** The readings of the same session. Built from the same [AppContainer.openVault] read as [data]. */
     val readings: ReadingsData,
+    /** Health Connect, read-only. App-scoped: it holds no person state. */
+    val health: HealthReaderPort,
+    /** Reads one picked CSV file. App-scoped. */
+    val csvFiles: CsvFileReader,
 )
 
 /** The open session, or null while the records are locked. */
@@ -125,5 +131,11 @@ fun AppContainer.recordsSession(): RecordsSession? {
     val data = RepositoryRecords(repository)
     val rasterizer = PageRasterizer(data, Dispatchers.IO) { PdfRendererPages.open(it, Dispatchers.IO.limitedParallelism(1)) }
     val scanner = LabScanner(data, rasterizer, MlKitTextRecognizer(), ocrPermit)
-    return RecordsSession(repository, data, contentImporter::fromUri, captureFiles, thumbnails, scanner, RepositoryReadings(open.readings))
+    return RecordsSession(
+        repository, data, contentImporter::fromUri, captureFiles, thumbnails, scanner,
+        RepositoryReadings(
+            open.readings,
+        ),
+        healthReader, csvFiles,
+    )
 }

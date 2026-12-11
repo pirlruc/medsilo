@@ -27,9 +27,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.pirlruc.medsilo.data.AttachResult
 import com.pirlruc.medsilo.data.LabReviewSave
+import com.pirlruc.medsilo.data.csv.FakeCsvFiles
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.data.health.FakeHealthReader
 import com.pirlruc.medsilo.data.ocr.FakeRecognizer
 import com.pirlruc.medsilo.data.ocr.LabScanner
 import com.pirlruc.medsilo.data.ocr.PageRasterizer
@@ -102,6 +104,8 @@ class RecordsHostTest {
         thumbnails = ThumbnailCache(),
         scanner = LabScanner(data, PageRasterizer(data, Dispatchers.IO) { null }, FakeRecognizer(), Semaphore(1)),
         readings = FakeReadingsData(),
+        health = FakeHealthReader(),
+        csvFiles = FakeCsvFiles(),
     )
 
     private fun show(session: () -> RecordsSession?) {
