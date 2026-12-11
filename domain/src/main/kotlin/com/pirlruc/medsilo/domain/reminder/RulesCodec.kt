@@ -30,7 +30,9 @@ object RulesCodec {
     /** The text for [rules]. Values that [decode] would reject are left out. */
     fun encode(rules: ReminderRules): String {
         val out = StringBuilder(HEADER).append('\n')
-        for (person in rules.persons.filter { Alias.isValid(it.alias) && Alias.personIdValid(it.personId) }.distinctBy { it.alias }.take(ReminderLimits.MAX_PERSONS)) {
+        for (person in rules.persons.filter {
+            Alias.isValid(it.alias) && Alias.personIdValid(it.personId)
+        }.distinctBy { it.alias }.take(ReminderLimits.MAX_PERSONS)) {
             out.append(Wire.join("P", person.alias, person.personId)).append('\n')
             person.schedules.filter(::ruleOk).distinctBy { it.id }.take(ReminderLimits.MAX_SCHEDULES).forEach {
                 out.append(scheduleLine(it)).append('\n')
