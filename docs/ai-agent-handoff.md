@@ -101,10 +101,12 @@ All of finsilo's apply. The ones most likely to bite:
 - Transitive guava is pinned by a constraint in `app/build.gradle.kts` (33.8.0-android, CVE-2026-102554); `checker-qual` is excluded. Revisit when connect-client moves on.
 - CI Maven/plugin downloads fail transiently (Kotlin plugin, Robolectric android-all); `gh run rerun <id> --failed`.
 - Concurrent Gradle runs in one checkout (two agents) corrupt each other's `build/` jars (`ZipException`, `NoClassDefFoundError` in unrelated tests). Rerun when only unrelated tests fail.
+- Reminder engine (MS-040-T2): `reminder/` keeps rules, ledger and queue in the Keystore prefs `medsilo_reminders` under one monitor. The rules P line carries the person id with the alias, so prune and delete depend on it. The R2 read-failure count lives in a plain non-secret counter file, not in the ledger. Never log a person id, alias or slot (a test greps). The manifest allow-list is five actions, no `android:process`, no `directBootAware`, no WorkManager. Inexact alarms fire at the end of their window (up to about an hour late); that is accepted and documented in `docs/data-handling.md`.
+- One emulator at a time: `scripts/check-ci-local.sh` installs the app on, and `pm clear`s it on, every attached device for Maestro. Keep exactly one device attached while it runs.
 
 ## Suggested next work
 
-1. Phase 4, MS-040 medication (branch `feature-medication-reminders`): T1a, T1b and the T3 screens are on the branch. Next are T2 (reminders, receivers, notifications, manifest), then the T3 reminder settings screen with the per-medication switch, and running `.maestro/medication_today.yaml` on a free emulator.
+1. Phase 4, MS-040 medication (branch `feature-medication-reminders`): T1a, T1b and the T3 screens are on the branch. T2 (reminder engine, receivers, notifications, manifest) is done on the branch. Next is the T3 reminder settings screen with the per-medication switch, and running `.maestro/medication_today.yaml` on a free emulator.
 2. Open from Phase 3: confirm the CSV header aliases against real LibreView/meter header lines (no data rows); the Q8 cross-source overlap note is not implemented; the Health Connect Settings → privacy-policy entry was checked by intent resolution only.
 3. Every screen holding decrypted state wipes on `onVaultClosed`; keep that for new screens.
 
@@ -120,6 +122,7 @@ All of finsilo's apply. The ones most likely to bite:
 - MS-030-T2/T3b ports and Health Connect reader (app-engineer); MS-030-T1c trend, readings and import screens with `.maestro/readings_manual.yaml` and `.maestro/csv_import.yaml` (ui-designer), same branch
 - `feat: lab trends, glucose log and device imports (MS-030, 0.4.0)` (PR #53, `71ddd18`), including `fix(deps): raise transitive guava to 33.8.0-android for CVE-2026-102554` and `fix(health): use a hardened exported activity for the permission-usage entry`
 
+- MS-040-T2 (app-engineer): `feat(reminder)` engine, receivers and notifier; wiring and alias handling; manifest checks; tests; docs.
 - MS-040-T3 part 1 (ui-designer): `feat(data): read one medicine's dose history`, `feat(medication): add the medicine, schedule, today, history and stock screens`, `test(medication): cover the medication screens, copy rules and goldens`, `test(maestro): add the medication today flow` (branch `feature-medication-reminders`)
 
 *Last updated: 2026-12-11*

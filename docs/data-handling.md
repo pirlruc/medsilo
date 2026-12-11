@@ -33,8 +33,32 @@ Measured in the MS-020-T2a spike on an API 36 emulator in airplane mode, with `c
 ## Logs and notifications
 
 - Logs carry ids, counts and error classes only, never names, values, analytes, medication or file names (APP-LOG-001).
-- Lock-screen notifications use generic text such as "Reminder due". Medication names appear only after unlock.
+- Lock-screen notifications use generic text such as "Reminder due". Medication names appear only after unlock. See "Reminders while locked" below.
 - Crash reporters and analytics SDKs are not allowed.
+
+## Reminders while locked
+
+Medication reminders must fire while the app is locked and the vault is closed, so a small index lives outside the encrypted databases ([MS-040](issues.yml)). It is the `medsilo_reminders` preferences file, encrypted with a Keystore AES-GCM key (`setAuthenticationRequired` is the unlock gate). It has three fixed keys: the rules, the ledger and the action queue. The database always wins: every unlock and every open republishes the rules from it.
+
+What the notification shows: a generic public version ("Reminder due"), PRIVATE visibility, `setLocalOnly(true)`, and a random per-incarnation alias as the tag. No name, medication, dose or note appears on the lock screen. Taken, Skip and Snooze buttons need the device unlocked on Android 12 (API 31) and later; on API 26-30 only Snooze is offered. Alarms are armed even when notifications are switched off, so turning them back on needs no reopen.
+
+- **R1: what the file holds.** Code running as the app's uid or as root, after the device's first unlock since boot, can decrypt `medsilo_reminders`. It holds, per person, a random alias with the person id, opaque medication and schedule ids, times of day, days of the week, refill dates, recent fired, snoozed and early-logged slots, and queued Taken/Skip outcomes until the next unlock. No medication name, dose, strength, unit or note. The file is ciphertext off the device. The person registry is plaintext, so this is not "the same class" as the registry.
+- **R2: a read failure never deletes.** If the file cannot be read (Keystore key invalidated by a lock-screen change or a device restore, or a transient Keystore error), the file and the armed alarm are kept. One inexact retry is armed in 15 minutes. After 3 consecutive failures across separate wake-ups the app posts the generic "Open medsilo to restore reminders" and declares the state lost; the next unlock's publish overwrites the file. The failure count sits in a plain, non-secret counter file so that it survives process death. The reminder key is shared with the credentials key, so in practice the app lock is unreadable too in this case.
+- **R3: before the first unlock after boot.** Credential-encrypted storage and the Keystore key are not available, and the receivers are not `directBootAware`. `BOOT_COMPLETED` is sent only after that unlock, so reminders resume then. The same state applies after Android's 72-hour inactivity reboot. A dose due in between is posted after the unlock if its slot is within the window.
+- **R4: the notification exists.** A lock-screen "Reminder due" at 08:00 says that a person takes some medication. A user who does not want that turns reminders off per medication or sets the channel to secret.
+- **R5: index and database can diverge** if the process dies between a database commit and a publish. The publish is rerun on every unlock and open; the database wins.
+- **R6: exact alarm revoked.** Android kills the app and cancels its exact alarms without a callback. Nothing exact is armed until the next process start, boot or permission-state broadcast; an inexact backup under a separate request code remains armed.
+- **R7: force stop.** After Force stop the system cancels the app's alarms. `BOOT_COMPLETED` still arrives after the next reboot on the API 36 emulator (T0 measurement), so reminders return then or when the app is opened.
+- **R8: listener apps.** A notification-listener app (watch companion, automation) can read the generic text and fire Taken, Skip or Snooze on a reminder that was actually posted. Immutable, explicit PendingIntents with per-slot data URIs keep it to posted slots.
+
+Other facts measured in T0 on API 36:
+
+- **Inexact delay.** An inexact alarm fires at the end of its window (0.75 of the time ahead, capped at one hour), not at the start. Without the exact-alarm grant a reminder can arrive up to about an hour late. The settings screen says so. The app does not chain wake-ups to shorten it.
+- **Exact grant and revoke.** Exact alarms need `canScheduleExactAlarms()`. Each slot also has an inexact backup, so a revoke leaves one armed.
+- **Armed versus unarmed slots.** An armed slot posts up to 6 h after its time; the 60-minute grace applies to unarmed slots only.
+- **Time zone and clock.** A time-zone or clock change recomputes every instant.
+- **Delete a person.** Removing a person deletes their notifications, queued actions and rules, then the database rows (child tables first; foreign keys are enforced).
+- **Logs.** `reminder/` never logs a person id, alias or slot; a unit test greps for it.
 
 ## Leaving the device
 
