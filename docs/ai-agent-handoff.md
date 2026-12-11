@@ -73,6 +73,10 @@ All of finsilo's apply. The ones most likely to bite:
 - Lab review (MS-020-T3, `ui/records/lab/`): one reducer (`LabReviewReducer`) over UI events and work results; `LabReviewUiState.Closed` is terminal. The recognised text lives only in the view model's private `AtomicReference`, never in state, `SavedStateHandle` or the route (`RecordsRoute.LabReview` carries ids only). Flags only repeat the lab's printed range; every lab surface shows the Q12 disclaimer.
 - Under Robolectric an `OutlinedTextField` inside an `AlertDialog` never lets Compose go idle (`AppNotIdleException` on first composition). Searchable pickers render in-window instead (`AnalytePanel`); dialogs keep to lists and buttons.
 - DocumentsUI may reopen in Download in grid view; a shared emulator's Download can hold other projects' files. Maestro flows `scrollUntilVisible` to the fixture before tapping it.
+- Room v4 (MS-030-T1b): `AutoMigration(3, 4)` adds only `reading` and `glucose_setting`. An index change on an existing table makes Room AutoMigration rebuild that table (`SchemaDiffer.tableContainsComplexChanges`: copy, drop, rename, new rowids), so never add or alter an index on `lab_result`, `record` or `attachment` in an AutoMigration; do it as a reviewed expand-then-contract migration (APP-SQL-001). `RecordMigrationTest` pins this with a rowid-stability check. Room cannot parse `rows` as a column alias in a `@Query` (use `rowCount`).
+- Vault (MS-030-T1b): `Vault` is one instance per `openDatabase()`, shared by `RecordRepository` and `ReadingRepository` and published with both in the single `AppContainer.openVault` volatile. Read `openVault()` once per use. A view model keeps the repository of its own session; it never resolves `container.records` or `openVault()` at save time, or a late save could write into the next person's database.
+- `switchPerson` ends closed and returns false when `openDatabase()` throws (a failed migration); selecting the same person again retries the open. Home shows `lock_open_failed`. Each person's file migrates on its first open, so this path is now reachable.
+- Concurrent Gradle runs in one checkout (two agents) corrupt each other's `build/` jars (`ZipException`, `NoClassDefFoundError` in unrelated tests). Rerun when only unrelated tests fail.
 
 ## Suggested next work
 
@@ -88,5 +92,6 @@ All of finsilo's apply. The ones most likely to bite:
 - `docs(deviations): cite the guardrails epic for the compose branch gap` (`1a4ac74`)
 - `feat(records): add records core with encrypted attachments (MS-010)` (PR #49, `ce3886e`)
 - `feat(app): add lab results, report-text search and Room v3 (MS-020-T2)`, `feat(ocr): add the lab scanner, page rasterizer and ML Kit adapter (MS-020-T2)`, `fix(lock): end fully locked with a fixed message when the database will not open`, `fix(records): wipe the viewer and the edit draft when the vault closes (MS-020-T4)`, `feat(records): review and confirm lab values read from a file (MS-020-T3)`, `test(maestro): read, confirm and search lab values on a device (MS-020-T3)` (branch `feature-ocr-lab-parsing`)
+- `refactor(data): extract Vault from RecordRepository`, `fix(app): end closed when a person's database fails to open`, `feat(data): add Room v4 readings and the reading repository` (MS-030-T1b, branch `feature-trends-glucose`)
 
 *Last updated: 2026-12-11*

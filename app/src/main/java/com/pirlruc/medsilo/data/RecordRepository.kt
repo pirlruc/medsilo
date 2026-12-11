@@ -16,11 +16,15 @@ import com.pirlruc.medsilo.data.local.RecordFull
 import com.pirlruc.medsilo.data.local.RecordMapper
 import com.pirlruc.medsilo.data.local.RecordTagCrossRef
 import com.pirlruc.medsilo.data.local.TagEntity
+import com.pirlruc.medsilo.domain.lab.Analyte
+import com.pirlruc.medsilo.domain.lab.AnalyteCatalogue
 import com.pirlruc.medsilo.domain.lab.LabIssue
 import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.lab.LabResultDraft
 import com.pirlruc.medsilo.domain.lab.LabResultValidator
 import com.pirlruc.medsilo.domain.lab.OcrText
+import com.pirlruc.medsilo.domain.lab.trend.Trend
+import com.pirlruc.medsilo.domain.lab.trend.TrendBuilder
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.FtsQuery
 import com.pirlruc.medsilo.domain.record.MediaType
@@ -37,6 +41,7 @@ import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /** Outcome of [RecordRepository.save]. */
@@ -57,6 +62,9 @@ sealed interface AttachResult {
     data class Failed(val reason: ImportFailure) : AttachResult
 }
 
+/** An analyte with at least one confirmed result: how many, and the date (epoch day) of the latest record that holds one. */
+data class TrendableAnalyte(val analyte: Analyte, val results: Int, val lastEpochDay: Long)
+
 /**
  * Records, tags, and attachments of the person whose database is open. This is what screens call.
  *
@@ -72,6 +80,7 @@ class RecordRepository(
     private val vault: Vault,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val catalogue: AnalyteCatalogue = AnalyteCatalogue.default,
 ) {
     private val records = database.recordDao()
     private val attachments = database.attachmentDao()
@@ -189,6 +198,20 @@ class RecordRepository(
     fun observeLabResults(recordId: String): Flow<List<LabResult>> =
         labResults.observe(recordId).map { rows -> rows.mapNotNull(LabResultMapper::toDomain) }
 
+    /** Analytes that have confirmed results, by catalogue order. An id the catalogue no longer knows is left out. */
+    fun observeTrendable(): Flow<List<TrendableAnalyte>> = labResults.observeTrendable().map { rows ->
+        val byId = rows.associateBy { it.analyteId }
+        catalogue.analytes.mapNotNull { analyte -> byId[analyte.id]?.let { TrendableAnalyte(analyte, it.results, it.lastEpochDay) } }
+    }
+
+    /** The trend of [analyteId] over every confirmed result, or null for an id the catalogue does not know. Nothing is stored: values are derived on read. */
+    fun observeTrend(analyteId: String): Flow<Trend?> {
+        val analyte = catalogue.byId(analyteId) ?: return flowOf(null)
+        return labResults.observeTrend(analyteId).map { rows ->
+            TrendBuilder.build(catalogue, analyte, rows.mapNotNull(LabResultMapper::toTrendRow))
+        }
+    }
+
     /**
      * Saves a lab review in one transaction; every check runs before the first write, so any result other than
      * [LabSaveResult.Saved] wrote nothing. The caller's own cancellation propagates; a vault closed by lock or
@@ -215,12 +238,6 @@ class RecordRepository(
             LabSaveResult.Locked
         }
     }
-
-    /**
-     * `RoomDatabase.isOpen` lags while a close is pending behind an open transaction, so a close that has begun
-     * is also recognised by Room's own message for it.
-     */
-    private fun closedUnderneath(error: IllegalStateException): Boolean = error.message.orEmpty().contains("is closed")
 
     private suspend fun reviewInTransaction(request: LabReviewSave, drafts: List<LabResultDraft>): LabSaveResult {
         val full = records.find(request.recordId) ?: return LabSaveResult.NoRecord

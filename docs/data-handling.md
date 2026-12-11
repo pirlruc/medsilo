@@ -6,7 +6,7 @@ medsilo holds personal health data, which GDPR Art. 9 treats as special-category
 
 | Rule | How it is enforced |
 | --- | --- |
-| Records are encrypted at rest | One SQLCipher database per person. Attachments (from 0.2.0) are AES-GCM files with a key derived from that person's vault key |
+| Records are encrypted at rest | One SQLCipher database per person, which also holds the glucose, blood pressure and weight readings (`reading`) and the glucose display setting (`glucose_setting`). A LibreView reading's source key (`lv:<serial>:…`) carries the sensor serial; it sits inside that encrypted database only. Attachments (from 0.2.0) are AES-GCM files with a key derived from that person's vault key |
 | Keys never sit in plain preferences | Keystore AES-GCM preferences; no `security-crypto` (ANDROID-SEC-001, KT-SEC-005) |
 | No cloud copy | `allowBackup=false` and data-extraction rules exclude everything |
 | No network by default | The manifest has no `INTERNET` permission. Opt-in WebDAV backup (0.7.0) sends only the encrypted backup over HTTPS (APP-TLS-001) |

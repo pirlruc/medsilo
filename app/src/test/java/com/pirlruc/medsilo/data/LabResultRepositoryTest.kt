@@ -130,6 +130,26 @@ class LabResultRepositoryTest {
     }
 
     @Test
+    fun trendsReadConfirmedResultsByRecordDateAndOmitUnknownOrDamagedRows() {
+        val older = record("Older")
+        val newer = (runBlocking { repo.save(null, RecordDraft("Newer", day + 30, null, null, RecordDetails.LabPanel)) } as SaveResult.Saved).id
+        editAll(newer, listOf(EditedRow(lab(value = "110"), null), EditedRow(lab("Creatinina", "0,9", "mg/dL", "0,6", "1,2", analyte = "creatinine"), null)))
+        editAll(older, listOf(EditedRow(lab(value = "90"), null), EditedRow(lab("Free text", "1", "x", null, null, analyte = null), null)))
+        val trendable = runBlocking { repo.observeTrendable().first() }
+        assertEquals(listOf("creatinine" to 1, "glucose" to 2), trendable.map { it.analyte.id to it.results }.sortedBy { it.first })
+        assertEquals(day + 30, trendable.first { it.analyte.id == "glucose" }.lastEpochDay)
+        val trend = checkNotNull(runBlocking { repo.observeTrend("glucose").first() })
+        assertEquals(listOf(BigDecimal("90"), BigDecimal("110")), trend.points.map { it.value })
+        assertEquals(listOf(day, day + 30), trend.points.map { it.epochDay })
+        assertNull(runBlocking { repo.observeTrend("nope").first() })
+        database.openHelper.writableDatabase.execSQL(
+            "INSERT INTO lab_result VALUES ('bad', '$older', NULL, 9, 'glucose', 'x', '~', '1', 'mg/dL', NULL, NULL, 0, 0)",
+        )
+        assertEquals(2, checkNotNull(runBlocking { repo.observeTrend("glucose").first() }).points.size)
+        assertEquals(emptyList<String>(), runBlocking { repo.observeTrend("hemoglobin").first() }?.points?.map { it.resultId })
+    }
+
+    @Test
     fun oneInvalidRowWritesNothing() {
         val id = record()
         val a = file(id)

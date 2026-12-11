@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.room.Room
 import com.pirlruc.medsilo.data.PersonDirectory
 import com.pirlruc.medsilo.data.PersonProfileRepository
+import com.pirlruc.medsilo.data.ReadingRepository
 import com.pirlruc.medsilo.data.RecordRepository
 import com.pirlruc.medsilo.data.Vault
 import com.pirlruc.medsilo.data.files.AttachmentStore
@@ -54,6 +55,9 @@ class MedsiloApplication : Application() {
 /** Opens one person's encrypted database file with the unwrapped SQLCipher key. */
 internal typealias DatabaseOpener = (fileName: String, passphrase: ByteArray) -> MedsiloDatabase
 
+/** One opened database's vault and the repositories built on it. They share the vault, so one lock cancels them all. */
+internal class OpenVault(val vault: Vault, val records: RecordRepository, val readings: ReadingRepository)
+
 /** Hand-written composition root. No DI framework. */
 class AppContainer internal constructor(
     val application: Application,
@@ -88,8 +92,9 @@ class AppContainer internal constructor(
 
     private val retired = java.util.concurrent.CopyOnWriteArrayList<Job>()
 
+    /** Published by one write per session and cleared on close, so a reader never sees repositories of two sessions. */
     @Volatile
-    private var recordRepository: RecordRepository? = null
+    private var openVault: OpenVault? = null
 
     /** Owner of the encrypted attachment files. Works while the database is closed; it needs only a key copy. */
     val attachmentStore = AttachmentStore(storage, ::personKeyCopy, Build.VERSION.SDK_INT >= HEIF_API)
@@ -111,7 +116,13 @@ class AppContainer internal constructor(
 
     /** Records, tags, and attachments of the active person. Locked until the database is open. */
     val records: RecordRepository
-        get() = recordRepository ?: error("Records are locked until PIN or recovery unwraps the database key.")
+        get() = openVault?.records ?: error("Records are locked until PIN or recovery unwraps the database key.")
+
+    /**
+     * The open person's vault and both repositories, or null while locked. Read it once per use: it is replaced as a
+     * whole on unlock and person switch, so its repositories always belong to the same session.
+     */
+    internal fun openVault(): OpenVault? = openVault
 
     init {
         val saved = credentials.getString(ACTIVE_PERSON, null)
@@ -238,10 +249,11 @@ class AppContainer internal constructor(
         profileRepository = repository
         val active = people().first { it.id == personSelection.id }
         runBlocking { repository.ensure(active.id, active.label) }
-        val vault = scope()
-        val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, Vault(vault))
-        recordRepository = records
-        vault.launch { runCatching { records.sweep() } }
+        val vaultScope = scope()
+        val vault = Vault(vaultScope)
+        val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
+        openVault = OpenVault(vault, records, ReadingRepository(db, vault))
+        vaultScope.launch { runCatching { records.sweep() } }
     }
 
     private fun openChecked(key: ByteArray): MedsiloDatabase {
@@ -280,7 +292,7 @@ class AppContainer internal constructor(
         val db = database
         database = null
         profileRepository = null
-        recordRepository = null
+        openVault = null
         db?.close()
         passphrase?.fill(0)
         passphrase = null

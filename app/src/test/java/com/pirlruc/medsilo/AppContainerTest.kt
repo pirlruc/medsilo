@@ -7,13 +7,21 @@ import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.test.core.app.ApplicationProvider
+import com.pirlruc.medsilo.data.ImportResult
+import com.pirlruc.medsilo.data.ReadingImport
+import com.pirlruc.medsilo.data.ReadingSaveResult
 import com.pirlruc.medsilo.data.files.FileFixtures
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.StorageDirs
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.domain.person.PersonRegistry
+import com.pirlruc.medsilo.domain.reading.ReadingDraft
+import com.pirlruc.medsilo.domain.reading.ReadingKind
+import com.pirlruc.medsilo.domain.reading.ReadingSource
 import com.pirlruc.medsilo.domain.record.RecordDraft
+import com.pirlruc.medsilo.ui.records.recordsSession
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,13 +30,16 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -174,6 +185,8 @@ class AppContainerTest {
         assertFalse(container.isDatabaseOpen())
         assertTrue(container.keyring.isOpen())
         assertTrue(runCatching { container.records }.exceptionOrNull() is IllegalStateException)
+        assertNull(container.openVault())
+        assertNull(container.recordsSession())
         assertTrue(opened.last().second.all { it == 0.toByte() })
         assertTrue(container.switchPerson("default"))
         assertTrue(container.isDatabaseOpen())
@@ -267,6 +280,30 @@ class AppContainerTest {
         container.closeDatabase()
         assertNull(container.thumbnails["a"])
         assertTrue(runCatching { container.records }.exceptionOrNull() is IllegalStateException)
+    }
+
+    @Test
+    fun theOpenVaultPublishesBothRepositoriesOnOneVaultAndRetiresThemTogether() = runBlocking {
+        val container = unlocked()
+        assertNull(container.openVault())
+        container.openDatabase()
+        val open = checkNotNull(container.openVault())
+        assertSame(open.records, container.records)
+        val session = checkNotNull(container.recordsSession())
+        assertSame(open.records, session.key)
+        val draft = ReadingDraft(ReadingKind.WEIGHT, Instant.now().minusSeconds(60), 0, "70", null, "kg", null, null)
+        assertTrue(session.readings.saveManual(null, draft) is ReadingSaveResult.Saved)
+        assertEquals(1, session.readings.observeWindow(ReadingKind.WEIGHT, 0, Long.MAX_VALUE).first().readings.size)
+        var closed = 0
+        session.readings.onVaultClosed { closed++ }
+        container.closeDatabase()
+        assertNull(container.openVault())
+        assertNull(container.recordsSession())
+        assertEquals(ReadingSaveResult.Locked, open.readings.saveManual(null, draft))
+        assertEquals(ImportResult.Locked, open.readings.saveImport(ReadingImport(ReadingSource.CSV_METER, emptyList())))
+        container.openDatabase()
+        assertNotSame(open, container.openVault())
+        assertNotSame(open.vault, checkNotNull(container.openVault()).vault)
     }
 
     @Test
