@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -36,6 +38,7 @@ import com.pirlruc.medsilo.ui.records.LoadingState
 import com.pirlruc.medsilo.ui.records.MessageState
 import com.pirlruc.medsilo.ui.records.RecordsTopBar
 import com.pirlruc.medsilo.ui.records.TouchTarget
+import com.pirlruc.medsilo.ui.reminders.ReminderTags
 
 /** Active and archived medicines, the way to Today, and Add. */
 @Composable
@@ -65,9 +68,15 @@ fun MedicationListScreen(state: MedicationListUiState, onRetry: () -> Unit, navi
 
 private fun LazyListScope.open(medications: Load<List<Medication>>, onRetry: () -> Unit, navigation: MedicationListNavigation) {
     item {
-        OutlinedButton(onClick = navigation.today, modifier = Modifier.heightIn(min = TouchTarget).testTag(MedicationTags.TODAY_OPEN)) {
-            Icon(Icons.Filled.Today, contentDescription = null)
-            Text(stringResource(R.string.med_today), modifier = Modifier.padding(start = 8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(onClick = navigation.today, modifier = Modifier.heightIn(min = TouchTarget).testTag(MedicationTags.TODAY_OPEN)) {
+                Icon(Icons.Filled.Today, contentDescription = null)
+                Text(stringResource(R.string.med_today), modifier = Modifier.padding(start = 8.dp))
+            }
+            OutlinedButton(onClick = navigation.reminders, modifier = Modifier.heightIn(min = TouchTarget).testTag(ReminderTags.OPEN)) {
+                Icon(Icons.Filled.NotificationsNone, contentDescription = null)
+                Text(stringResource(R.string.rem_settings_open), modifier = Modifier.padding(start = 8.dp))
+            }
         }
     }
     when (medications) {

@@ -30,6 +30,7 @@ import com.pirlruc.medsilo.ui.lock.AppLockGate
 import com.pirlruc.medsilo.ui.lock.LockViewModel
 import com.pirlruc.medsilo.ui.records.RecordsHostAt
 import com.pirlruc.medsilo.ui.records.recordsSession
+import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
 import com.pirlruc.medsilo.ui.settings.SettingsRoute
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -42,9 +43,15 @@ fun MedsiloApp(container: AppContainer, reminderTaps: Flow<String> = emptyFlow()
     // Test tags double as resource ids, so Maestro flows select controls by id (CUI-A11Y-001).
     Box(Modifier.semantics { testTagsAsResourceId = true }) {
         AppLockGate(lock) {
-            UnlockedApp(lock, viewModel(factory = HomeViewModel.factory(container)), container.reminders::personFor) { name, back, today ->
-                RecordsHostAt(container.recordsSession(), name, { active -> lock.setExternalUiActive(active) }, back, today)
-            }
+            UnlockedApp(
+                lock,
+                viewModel(factory = HomeViewModel.factory(container)),
+                container.reminders::personFor,
+                records = { name, back, today ->
+                    RecordsHostAt(container.recordsSession(), name, { active -> lock.setExternalUiActive(active) }, back, today)
+                },
+                reminders = container.reminderAccess,
+            )
         }
     }
 }
@@ -56,7 +63,13 @@ internal typealias RecordsSection = @Composable (personName: String, onBack: () 
 internal typealias ReminderRouting = suspend (alias: String) -> String?
 
 @Composable
-internal fun UnlockedApp(lock: LockViewModel, home: HomeViewModel, routing: ReminderRouting, records: RecordsSection) {
+internal fun UnlockedApp(
+    lock: LockViewModel,
+    home: HomeViewModel,
+    routing: ReminderRouting,
+    records: RecordsSection,
+    reminders: ReminderAccessPort? = null,
+) {
     var screen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
     var openToday by rememberSaveable { mutableStateOf(false) }
     var routed by rememberSaveable { mutableIntStateOf(0) }
@@ -102,7 +115,7 @@ internal fun UnlockedApp(lock: LockViewModel, home: HomeViewModel, routing: Remi
                     // A new key rebuilds the records section, so a tap while it is open still lands on Today.
                     key(routed) { records(name, { screen = AppScreen.HOME }, openToday) }
                 }
-                AppScreen.SETTINGS -> SettingsRoute(lock = lock, onClose = { screen = AppScreen.HOME })
+                AppScreen.SETTINGS -> SettingsRoute(lock = lock, reminders = reminders, onClose = { screen = AppScreen.HOME })
             }
         }
     }

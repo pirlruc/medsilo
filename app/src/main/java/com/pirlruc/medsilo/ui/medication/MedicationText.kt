@@ -7,6 +7,7 @@ import com.pirlruc.medsilo.domain.medication.DoseSlot
 import com.pirlruc.medsilo.domain.medication.MedicationIssue
 import com.pirlruc.medsilo.domain.medication.StockEventKind
 import com.pirlruc.medsilo.ui.records.RecordsRoute
+import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
 import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -18,8 +19,17 @@ import java.util.Locale
 /** What a medication screen can do to the host's back stack. [replace] swaps the top entry (a new medicine, once saved). */
 internal class MedicationNav(val push: (RecordsRoute) -> Unit, val replace: (RecordsRoute) -> Unit, val back: () -> Unit)
 
+/** The app-wide reminder access the medication screens show, and the external-UI hook for the system screens. */
+internal class MedicationReminders(val access: ReminderAccessPort, val externalUi: (Boolean) -> Unit)
+
 /** Where the medicine list leads; navigation stays with the host. */
-class MedicationListNavigation(val add: () -> Unit, val open: (String) -> Unit, val today: () -> Unit, val back: () -> Unit)
+class MedicationListNavigation(
+    val add: () -> Unit,
+    val open: (String) -> Unit,
+    val today: () -> Unit,
+    val back: () -> Unit,
+    val reminders: () -> Unit,
+)
 
 /** Where the medicine form leads. Ids only, never a label. */
 class MedicationEditNavigation(

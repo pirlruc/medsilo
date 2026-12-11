@@ -110,7 +110,8 @@ internal class ReminderNotifier(private val context: Context, private val sdk: I
     private fun allowed(channel: String): Boolean =
         manager.areNotificationsEnabled() && manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
 
-    private fun ensureChannels() {
+    /** Creates both channels (idempotent). The reminder settings call it so the channel settings page exists early. */
+    fun ensureChannels() {
         manager.createNotificationChannel(
             channel(ReminderIds.CHANNEL_DOSE, R.string.reminder_channel_doses, NotificationManager.IMPORTANCE_HIGH),
         )

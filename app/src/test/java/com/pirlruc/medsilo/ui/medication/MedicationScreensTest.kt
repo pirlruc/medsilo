@@ -26,6 +26,7 @@ import com.pirlruc.medsilo.domain.medication.RefillEstimate
 import com.pirlruc.medsilo.domain.medication.StockEventKind
 import com.pirlruc.medsilo.ui.records.Load
 import com.pirlruc.medsilo.ui.records.RecordsTags
+import com.pirlruc.medsilo.ui.reminders.ReminderTags
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
 import java.math.BigDecimal
 import java.time.DayOfWeek
@@ -78,6 +79,7 @@ class MedicationScreensTest {
         open = { calls += "open:$it" },
         today = { calls += "today" },
         back = { calls += "back" },
+        reminders = { calls += "reminders" },
     )
 
     @Test
@@ -89,9 +91,10 @@ class MedicationScreensTest {
         compose.onNodeWithText("Archived").assertExists()
         clickIn(MedicationTags.LIST, MedicationTags.row(MedSamples.MED_OLD))
         clickIn(MedicationTags.LIST, MedicationTags.TODAY_OPEN)
+        clickIn(MedicationTags.LIST, ReminderTags.OPEN)
         compose.onNodeWithTag(MedicationTags.ADD).performClick()
         compose.onNodeWithTag(RecordsTags.BACK).performClick()
-        assertEquals(listOf("open:${MedSamples.MED_OLD}", "today", "add", "back"), calls)
+        assertEquals(listOf("open:${MedSamples.MED_OLD}", "today", "reminders", "add", "back"), calls)
         assertTrue(exists(MedicationTags.DISCLAIMER))
     }
 

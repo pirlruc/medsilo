@@ -30,6 +30,7 @@ import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.files.PdfRendererPages
 import com.pirlruc.medsilo.domain.record.MediaType
 import com.pirlruc.medsilo.ui.medication.MedicationNav
+import com.pirlruc.medsilo.ui.medication.MedicationReminders
 import com.pirlruc.medsilo.ui.medication.MedicationRouteContent
 import com.pirlruc.medsilo.ui.records.lab.LabReviewScreen
 import com.pirlruc.medsilo.ui.records.lab.LabReviewViewModel
@@ -109,6 +110,7 @@ fun RecordsHostAt(session: RecordsSession?, personName: String, externalUi: (Boo
                     replace = { stack = RecordsNav.replaceTop(stack, it, newKey()) },
                     back = back,
                 ),
+                MedicationReminders(session.reminderAccess, externalUi),
             )
         }
     }

@@ -27,6 +27,8 @@ import com.pirlruc.medsilo.ui.records.FakeRecordsData
 import com.pirlruc.medsilo.ui.records.RecordsHostAt
 import com.pirlruc.medsilo.ui.records.RecordsSession
 import com.pirlruc.medsilo.ui.records.RecordsTags
+import com.pirlruc.medsilo.ui.reminders.FakeReminderAccess
+import com.pirlruc.medsilo.ui.reminders.ReminderTags
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
 import java.io.File
 import java.time.Instant
@@ -55,6 +57,7 @@ class MedicationHostTest {
     private val records = FakeRecordsData()
     private val data = FakeMedicationData(now = Instant::now)
     private var exits = 0
+    private val access = FakeReminderAccess()
 
     private fun show(openToday: Boolean = false) {
         val session = RecordsSession(
@@ -68,6 +71,7 @@ class MedicationHostTest {
             health = FakeHealthReader(),
             csvFiles = FakeCsvFiles(),
             medications = data,
+            reminderAccess = access,
         )
         compose.setContent { MedsiloTheme { RecordsHostAt(session, "Synthetic", {}, { exits += 1 }, openToday) } }
     }
@@ -155,6 +159,27 @@ class MedicationHostTest {
         clickInList(RecordsTags.BACK)
         waitFor(RecordsTags.MEDICATIONS)
         assertEquals(0, exits)
+    }
+
+    @Test
+    fun theReminderSettingsOpenFromTheListAndFromTodaysRow() {
+        access.exact = false
+        show()
+        clickInList(RecordsTags.MEDICATIONS)
+        clickInList(ReminderTags.OPEN)
+        waitFor(ReminderTags.EXACT_ALLOW)
+        assertTrue(compose.onAllNodes(hasTestTag(ReminderTags.SCREEN) and hasAnyDescendant(hasText("Test tablet A"))).fetchSemanticsNodes().isEmpty())
+        clickInList(RecordsTags.BACK)
+        clickInList(MedicationTags.TODAY_OPEN)
+        clickInList(ReminderTags.ATTENTION_OPEN)
+        waitFor(ReminderTags.SCREEN)
+        clickInList(RecordsTags.BACK)
+        waitFor(MedicationTags.TODAY)
+        access.exact = true
+        clickInList(RecordsTags.BACK)
+        clickInList(MedicationTags.TODAY_OPEN)
+        waitFor(MedicationTags.TODAY_EMPTY)
+        assertTrue(compose.onAllNodesWithTag(ReminderTags.ATTENTION).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

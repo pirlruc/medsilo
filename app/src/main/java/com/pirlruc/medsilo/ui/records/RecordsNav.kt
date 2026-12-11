@@ -55,6 +55,9 @@ sealed interface RecordsRoute {
 
     /** Stock entries and the refill estimate of one medicine. */
     data class Stock(val medicationId: String) : MedicationRoute
+
+    /** The reminder permission rows; app-wide, reached from the medicine list and from Today. */
+    data object ReminderSettings : MedicationRoute
 }
 
 /** A back-stack entry. [key] is unique per push and names the entry's state-holder store. */
@@ -165,6 +168,7 @@ private object MedicationRoutes {
         RecordsRoute.Today -> listOf("today")
         is RecordsRoute.DoseHistory -> listOf("history", route.medicationId)
         is RecordsRoute.Stock -> listOf("stock", route.medicationId)
+        RecordsRoute.ReminderSettings -> listOf("reminders")
     }
 
     /** The route in [parts] (entry key first), or null for anything unknown. */
@@ -175,6 +179,7 @@ private object MedicationRoutes {
         "today" to 2 -> RecordsRoute.Today
         "history" to 3 -> RecordsRoute.DoseHistory(parts[2])
         "stock" to 3 -> RecordsRoute.Stock(parts[2])
+        "reminders" to 2 -> RecordsRoute.ReminderSettings
         else -> null
     }
 }

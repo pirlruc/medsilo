@@ -8,18 +8,27 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pirlruc.medsilo.ui.records.RecordsRoute
+import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
+import com.pirlruc.medsilo.ui.reminders.ReminderSettingsRoute
+import com.pirlruc.medsilo.ui.reminders.rememberReminderAccess
 
 /**
  * The medication screens. Their view models live in the session-keyed store the host provides, so none of them
  * outlives a lock or a person switch; each also wipes itself on `onVaultClosed`. Routes carry ids only.
  */
 @Composable
-internal fun MedicationRouteContent(route: RecordsRoute.MedicationRoute, data: MedicationData, nav: MedicationNav) {
+internal fun MedicationRouteContent(
+    route: RecordsRoute.MedicationRoute,
+    data: MedicationData,
+    nav: MedicationNav,
+    reminders: MedicationReminders,
+) {
     when (route) {
         RecordsRoute.Medications -> ListRoute(data, nav)
         is RecordsRoute.MedicationEdit -> EditRoute(data, route.medicationId, nav)
         is RecordsRoute.ScheduleEdit -> ScheduleRoute(data, route, nav.back)
-        RecordsRoute.Today -> TodayRoute(data, nav.back)
+        RecordsRoute.Today -> TodayRoute(data, reminders.access, nav)
+        RecordsRoute.ReminderSettings -> ReminderSettingsRoute(reminders.access, reminders.externalUi, nav.back)
         is RecordsRoute.DoseHistory -> HistoryRoute(data, route.medicationId, nav.back)
         is RecordsRoute.Stock -> StockRoute(data, route.medicationId, nav.back)
     }
@@ -34,6 +43,7 @@ private fun ListRoute(data: MedicationData, nav: MedicationNav) {
         open = { nav.push(RecordsRoute.MedicationEdit(it)) },
         today = { nav.push(RecordsRoute.Today) },
         back = nav.back,
+        reminders = { nav.push(RecordsRoute.ReminderSettings) },
     )
     MedicationListScreen(state, model::retry, navigation)
 }
@@ -72,10 +82,11 @@ private fun ScheduleRoute(data: MedicationData, route: RecordsRoute.ScheduleEdit
 }
 
 @Composable
-private fun TodayRoute(data: MedicationData, onBack: () -> Unit) {
+private fun TodayRoute(data: MedicationData, access: ReminderAccessPort, nav: MedicationNav) {
     val model: TodayViewModel = viewModel(factory = viewModelFactory { initializer { TodayViewModel(data) } })
     val state by model.state.collectAsStateWithLifecycle()
-    TodayScreen(state, model::onEvent, onBack)
+    val attention = rememberReminderAccess(access).needsAttention
+    TodayScreen(state, model::onEvent, nav.back, reminderNote = attention, onReminders = { nav.push(RecordsRoute.ReminderSettings) })
 }
 
 @Composable

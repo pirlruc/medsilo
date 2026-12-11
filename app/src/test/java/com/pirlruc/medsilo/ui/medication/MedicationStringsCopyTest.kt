@@ -78,6 +78,14 @@ class MedicationStringsCopyTest {
     }
 
     @Test
+    fun theReminderSettingsNotesAreExact() {
+        val texts = strings("values")
+        assertEquals("Reminders can arrive up to about an hour after the set time.", texts["rem_exact_off_note"])
+        assertEquals("Reminders are off: alarms stay set but nothing is shown.", texts["rem_notifications_off_note"])
+        assertEquals("After a restart, reminders resume once the phone is unlocked.", texts["rem_restart_note"])
+    }
+
+    @Test
     fun theBannedListCatchesWhatItShould() {
         val probe = mapOf("a" to "You missed a dose", "b" to "Overdue", "c" to "Doses run late", "d" to "You should take it", "e" to "No dosing advice")
         assertEquals(5, hits(probe, english).map { it.substringBefore(':') }.toSet().size)

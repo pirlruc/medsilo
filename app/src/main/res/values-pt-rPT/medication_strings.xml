@@ -139,4 +139,23 @@
     <string name="reminder_action_taken">Tomada</string>
     <string name="reminder_action_skip">Saltar</string>
     <string name="reminder_action_snooze">Adiar 10 min</string>
+
+    <!-- Definições de lembretes (MS-040-T3). Só permissões da app: podem ser mostradas antes de abrir uma pessoa (F20). -->
+    <string name="rem_title">Lembretes</string>
+    <string name="rem_settings_open">Definições de lembretes</string>
+    <string name="rem_notifications">Notificações</string>
+    <string name="rem_exact">Hora exata</string>
+    <string name="rem_state_on">Ligado</string>
+    <string name="rem_state_off">Desligado</string>
+    <string name="rem_notifications_allow">Permitir notificações</string>
+    <string name="rem_notifications_settings">Abrir definições de notificações</string>
+    <string name="rem_notifications_off_note">Os lembretes estão desligados: os alarmes continuam definidos, mas nada é mostrado.</string>
+    <string name="rem_exact_allow">Permitir hora exata</string>
+    <string name="rem_exact_off_note">Os lembretes podem chegar até cerca de uma hora depois da hora definida.</string>
+    <string name="rem_exact_on_note">Os lembretes estão definidos para o minuto exato.</string>
+    <string name="rem_channel">Som e estilo dos lembretes</string>
+    <string name="rem_restart_note">Depois de reiniciar, os lembretes voltam assim que o telemóvel for desbloqueado.</string>
+    <string name="rem_generic_note">Os lembretes nunca mostram um nome, um medicamento ou uma dose.</string>
+    <string name="rem_scope_note">Estas definições aplicam-se a todas as pessoas nesta app. Para desligar os lembretes de um medicamento, use o respetivo formulário.</string>
+    <string name="rem_attention">Algumas definições de lembretes estão desligadas.</string>
 </resources>

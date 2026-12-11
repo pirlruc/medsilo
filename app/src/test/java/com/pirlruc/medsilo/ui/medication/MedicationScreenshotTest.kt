@@ -47,7 +47,7 @@ class MedicationScreenshotTest {
         compose.onRoot().captureRoboImage("$name.png")
     }
 
-    private val listNavigation = MedicationListNavigation({}, {}, {}, {})
+    private val listNavigation = MedicationListNavigation({}, {}, {}, {}, {})
     private val editNavigation = MedicationEditNavigation({}, {}, {}, {})
 
     private fun entry(minute: Int, label: String, outcome: DoseOutcome?, schedule: String = MedSamples.SCHED_A) = SlotEntry(DoseSlot(schedule, today, minute), MedSamples.MED_A, label, "tablets", BigDecimal.ONE, 0, outcome)

@@ -34,10 +34,20 @@ import com.pirlruc.medsilo.ui.records.RecordsText
 import com.pirlruc.medsilo.ui.records.RecordsTopBar
 import com.pirlruc.medsilo.ui.records.TouchTarget
 import com.pirlruc.medsilo.ui.records.currentLocale
+import com.pirlruc.medsilo.ui.reminders.ReminderAttentionRow
 
-/** Today's planned doses with Taken and Skip. The status words are Taken, Skipped and Not logged, nothing else. */
+/**
+ * Today's planned doses with Taken and Skip. The status words are Taken, Skipped and Not logged, nothing else.
+ * [reminderNote] adds one neutral row leading to the reminder settings when notifications or exact timing are off.
+ */
 @Composable
-fun TodayScreen(state: TodayUiState, onEvent: (TodayEvent) -> Unit, onBack: () -> Unit) {
+fun TodayScreen(
+    state: TodayUiState,
+    onEvent: (TodayEvent) -> Unit,
+    onBack: () -> Unit,
+    reminderNote: Boolean = false,
+    onReminders: () -> Unit = {},
+) {
     LazyColumn(
         Modifier.fillMaxSize().testTag(MedicationTags.TODAY),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -46,13 +56,14 @@ fun TodayScreen(state: TodayUiState, onEvent: (TodayEvent) -> Unit, onBack: () -
         item { RecordsTopBar(stringResource(R.string.med_today), onBack) }
         when (state) {
             TodayUiState.Closed -> item { MessageState(stringResource(R.string.med_closed), MedicationTags.CLOSED) }
-            is TodayUiState.Open -> open(state, onEvent)
+            is TodayUiState.Open -> open(state, onEvent, if (reminderNote) onReminders else null)
         }
     }
 }
 
-private fun LazyListScope.open(state: TodayUiState.Open, onEvent: (TodayEvent) -> Unit) {
+private fun LazyListScope.open(state: TodayUiState.Open, onEvent: (TodayEvent) -> Unit, onReminders: (() -> Unit)?) {
     item { Text(RecordsText.day(state.day, currentLocale()), style = MaterialTheme.typography.titleMedium) }
+    onReminders?.let { item { ReminderAttentionRow(it) } }
     state.message?.let { message -> item { MessageCard(message) { onEvent(TodayEvent.DismissMessage) } } }
     when (val slots = state.slots) {
         Load.Loading -> item { LoadingState() }

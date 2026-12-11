@@ -141,4 +141,23 @@
     <string name="reminder_action_taken">Taken</string>
     <string name="reminder_action_skip">Skip</string>
     <string name="reminder_action_snooze">Snooze 10 min</string>
+
+    <!-- Reminder settings (MS-040-T3). App-wide permission rows only: safe before a person opens (review F20). -->
+    <string name="rem_title">Reminders</string>
+    <string name="rem_settings_open">Reminder settings</string>
+    <string name="rem_notifications">Notifications</string>
+    <string name="rem_exact">Exact timing</string>
+    <string name="rem_state_on">On</string>
+    <string name="rem_state_off">Off</string>
+    <string name="rem_notifications_allow">Allow notifications</string>
+    <string name="rem_notifications_settings">Open notification settings</string>
+    <string name="rem_notifications_off_note">Reminders are off: alarms stay set but nothing is shown.</string>
+    <string name="rem_exact_allow">Allow exact timing</string>
+    <string name="rem_exact_off_note">Reminders can arrive up to about an hour after the set time.</string>
+    <string name="rem_exact_on_note">Reminders are set for the exact minute.</string>
+    <string name="rem_channel">Sound and style of reminders</string>
+    <string name="rem_restart_note">After a restart, reminders resume once the phone is unlocked.</string>
+    <string name="rem_generic_note">Reminders never show a name, a medicine or a dose.</string>
+    <string name="rem_scope_note">These settings apply to everyone in this app. To turn reminders off for one medicine, use its form.</string>
+    <string name="rem_attention">Some reminder settings are off.</string>
 </resources>

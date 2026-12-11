@@ -35,6 +35,8 @@ import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.domain.person.PersonSelection
 import com.pirlruc.medsilo.reminder.ReminderServices
 import com.pirlruc.medsilo.ui.lock.BiometricMasterWrap
+import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
+import com.pirlruc.medsilo.ui.reminders.SystemReminderAccess
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -124,6 +126,9 @@ class AppContainer internal constructor(
 
     /** Health Connect, read-only; app-scoped, no person state. */
     internal val healthReader: HealthReaderPort by lazy { HealthConnectReader(application) }
+
+    /** Reminder permission state for the settings rows and the Today note; app-wide, it holds no person state. */
+    internal val reminderAccess: ReminderAccessPort by lazy { SystemReminderAccess(application, reminders::rearmAsync) }
 
     /** Reads one picked CSV file; app-scoped like [contentImporter]. */
     val csvFiles: CsvFileReader = ContentResolverCsvFileReader(application.contentResolver)

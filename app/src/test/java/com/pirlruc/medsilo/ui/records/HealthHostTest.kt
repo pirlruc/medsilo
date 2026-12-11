@@ -40,6 +40,7 @@ import com.pirlruc.medsilo.ui.medication.FakeMedicationData
 import com.pirlruc.medsilo.ui.readings.FakeReadingsData
 import com.pirlruc.medsilo.ui.readings.ReadingsTags
 import com.pirlruc.medsilo.ui.records.lab.LabSamples
+import com.pirlruc.medsilo.ui.reminders.FakeReminderAccess
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
 import com.pirlruc.medsilo.ui.trends.TrendSamples
 import com.pirlruc.medsilo.ui.trends.TrendsTags
@@ -98,6 +99,7 @@ class HealthHostTest {
         health = health,
         csvFiles = csv,
         medications = medications,
+        reminderAccess = FakeReminderAccess(),
     )
 
     private fun show() {

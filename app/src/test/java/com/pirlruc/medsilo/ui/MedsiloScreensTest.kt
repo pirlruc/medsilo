@@ -27,6 +27,8 @@ import com.pirlruc.medsilo.ui.lock.LockViewModel
 import com.pirlruc.medsilo.ui.lock.MemorySlots
 import com.pirlruc.medsilo.ui.records.RecordsHost
 import com.pirlruc.medsilo.ui.records.RecordsTags
+import com.pirlruc.medsilo.ui.reminders.FakeReminderAccess
+import com.pirlruc.medsilo.ui.reminders.ReminderTags
 import com.pirlruc.medsilo.ui.settings.AboutCard
 import com.pirlruc.medsilo.ui.settings.SettingsRoute
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
@@ -169,6 +171,16 @@ class MedsiloScreensTest {
         compose.setContent { MedsiloTheme { MedsiloApp(container) } }
         compose.onNodeWithText(text(R.string.setup_title)).assertExists()
         assertTrue(container.keyring.provision("2468", "ABCD-1234-EFGH-5678"))
+    }
+
+    @Test
+    fun settingsShowTheReminderRowsBeforeAnyPersonOpens() {
+        val port = FakeReminderAccess(on = false, granted = false, exact = false)
+        compose.setContent { MedsiloTheme { SettingsRoute(lock(), port) {} } }
+        compose.onNodeWithTag(ReminderTags.CARD).assertExists()
+        compose.onNodeWithTag(ReminderTags.NOTIFICATIONS_ALLOW).assertExists()
+        compose.onNodeWithTag(ReminderTags.EXACT_ALLOW).assertExists()
+        compose.onNodeWithText(text(R.string.rem_exact_off_note)).assertExists()
     }
 
     @Test

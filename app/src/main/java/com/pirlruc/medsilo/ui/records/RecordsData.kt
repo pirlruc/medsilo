@@ -28,6 +28,7 @@ import com.pirlruc.medsilo.ui.medication.MedicationData
 import com.pirlruc.medsilo.ui.medication.RepositoryMedication
 import com.pirlruc.medsilo.ui.readings.ReadingsData
 import com.pirlruc.medsilo.ui.readings.RepositoryReadings
+import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
@@ -126,6 +127,8 @@ class RecordsSession(
     val csvFiles: CsvFileReader,
     /** Medicines, schedules, doses and stock of the same session, from the same [AppContainer.openVault] read as [data]. */
     val medications: MedicationData,
+    /** Reminder permission state and the engine's re-arm. App-scoped: it holds no person state. */
+    val reminderAccess: ReminderAccessPort,
 )
 
 /** The open session, or null while the records are locked. */
@@ -140,6 +143,6 @@ fun AppContainer.recordsSession(): RecordsSession? {
         RepositoryReadings(
             open.readings,
         ),
-        healthReader, csvFiles, RepositoryMedication(open.medications),
+        healthReader, csvFiles, RepositoryMedication(open.medications), reminderAccess,
     )
 }

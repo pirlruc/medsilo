@@ -41,6 +41,7 @@ import com.pirlruc.medsilo.ui.medication.FakeMedicationData
 import com.pirlruc.medsilo.ui.readings.FakeReadingsData
 import com.pirlruc.medsilo.ui.records.lab.LabSamples
 import com.pirlruc.medsilo.ui.records.lab.LabTags
+import com.pirlruc.medsilo.ui.reminders.FakeReminderAccess
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +109,7 @@ class RecordsHostTest {
         health = FakeHealthReader(),
         csvFiles = FakeCsvFiles(),
         medications = FakeMedicationData(),
+        reminderAccess = FakeReminderAccess(),
     )
 
     private fun show(session: () -> RecordsSession?) {

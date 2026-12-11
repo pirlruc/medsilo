@@ -20,14 +20,25 @@ import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.ui.lock.LockViewModel
 import com.pirlruc.medsilo.ui.lock.SecuritySettingsCard
 import com.pirlruc.medsilo.ui.lock.securityActions
+import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
+import com.pirlruc.medsilo.ui.reminders.ReminderSettingsCard
+import com.pirlruc.medsilo.ui.reminders.rememberReminderSettings
 
+/**
+ * The app settings, reached from Home before any person opens. [reminders] adds the reminder permission rows; they
+ * hold no person data, so they are safe here (review F20). Null leaves them out.
+ */
 @Composable
-fun SettingsRoute(lock: LockViewModel, onClose: () -> Unit) {
+fun SettingsRoute(lock: LockViewModel, reminders: ReminderAccessPort? = null, onClose: () -> Unit) {
     val state by lock.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onClose) { Text(stringResource(R.string.action_back)) }
         Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
         SecuritySettingsCard(state, lock.securityActions())
+        reminders?.let { port ->
+            val settings = rememberReminderSettings(port, lock::setExternalUiActive)
+            ReminderSettingsCard(settings.access, settings::onEvent)
+        }
         AboutCard()
     }
 }
