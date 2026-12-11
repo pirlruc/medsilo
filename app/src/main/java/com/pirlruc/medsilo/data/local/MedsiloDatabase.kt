@@ -11,7 +11,7 @@ import androidx.sqlite.execSQL
  * Encrypted Room database (SQLCipher), one file per person. Schema JSON is exported under
  * `app/schemas`. v1 held only [PersonProfileEntity]; v2 adds records, attachments, tags, and the
  * full-text index; v3 adds lab results and a full-text index over attachment report text;
- * v4 adds readings and the glucose display setting. Migrations are [AutoMigration] only, never destructive. Every step
+ * v4 adds readings and the glucose display setting; v5 adds medications, dose schedules, the dose log and stock events. Migrations are [AutoMigration] only, never destructive. Every step
  * is additive (new tables only; no index of an existing table changes, which would make Room rebuild it), so
  * expand-then-contract does not apply.
  */
@@ -27,13 +27,18 @@ import androidx.sqlite.execSQL
         AttachmentFtsEntity::class,
         ReadingEntity::class,
         GlucoseSettingEntity::class,
+        MedicationEntity::class,
+        DoseScheduleEntity::class,
+        DoseLogEntity::class,
+        StockEventEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = MedsiloDatabase.RebuildAttachmentFts::class),
         AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5),
     ],
 )
 abstract class MedsiloDatabase : RoomDatabase() {
@@ -50,6 +55,14 @@ abstract class MedsiloDatabase : RoomDatabase() {
     abstract fun readingDao(): ReadingDao
 
     abstract fun glucoseSettingDao(): GlucoseSettingDao
+
+    abstract fun medicationDao(): MedicationDao
+
+    abstract fun doseScheduleDao(): DoseScheduleDao
+
+    abstract fun doseLogDao(): DoseLogDao
+
+    abstract fun stockEventDao(): StockEventDao
 
     /**
      * Indexes any `extracted_text` that exists before the v3 index does, so the index matches its content table before
