@@ -313,7 +313,7 @@ milestones:
   - name: Phase 2 — OCR & lab parsing
     epics:
       - id: MS-020
-        status: open
+        status: done
         title: On-device OCR and lab-report parsing
         overview:
           problem: >-
@@ -343,20 +343,20 @@ milestones:
           - APP-DATA-001
         tasks:
           - id: MS-020-T1
-            status: open
+            status: done
             title: Analyte catalogue and lab-report text parser in :domain
             verification:
               - ./gradlew :domain:test
           - id: MS-020-T2
-            status: open
+            status: done
             title: On-device text recognition over stored attachments, lab results data and search
             verification:
               - Emulator smoke scans a synthetic report
           - id: MS-020-T3
-            status: open
+            status: done
             title: Review-and-confirm screen for proposed lab rows
           - id: MS-020-T4
-            status: open
+            status: done
             title: Wipe decrypted state from record screens when the vault closes
             verification:
               - Lock eviction or a person switch clears the viewer bitmap and the unsaved edit draft (view model tests)
