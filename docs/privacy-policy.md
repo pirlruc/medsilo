@@ -34,7 +34,7 @@ Only what you add or import, for each person you set up:
 
 ## Files you pick
 
-- When you add an attachment, MedSilo stores an encrypted copy. It does not keep the original file's location.
+- When you add an attachment, MedSilo stores an encrypted copy and the file's name, inside the encrypted database. It does not keep where the file came from.
 - When you pick a CSV file to import, MedSilo reads it once and keeps neither the file nor its name.
 
 ## Text recognition
