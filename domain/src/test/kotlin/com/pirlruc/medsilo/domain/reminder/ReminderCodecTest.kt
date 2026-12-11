@@ -4,6 +4,8 @@ import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSlot
 import com.pirlruc.medsilo.domain.medication.MedFixtures
 import com.pirlruc.medsilo.domain.reminder.ReminderFixtures.ALIAS
+import com.pirlruc.medsilo.domain.reminder.ReminderFixtures.ALIAS2
+import com.pirlruc.medsilo.domain.reminder.ReminderFixtures.PID
 import com.pirlruc.medsilo.domain.reminder.ReminderFixtures.dose
 import com.pirlruc.medsilo.domain.reminder.ReminderFixtures.rule
 import com.pirlruc.medsilo.domain.reminder.ReminderFixtures.slot
@@ -33,7 +35,7 @@ class ReminderCodecTest {
     fun missingAndUnreadableText() {
         assertEquals(ReminderRules(emptyList()), ok(RulesCodec.decode(null)).value)
         assertEquals(ReminderRules(emptyList()), ok(RulesCodec.decode("  \n")).value)
-        assertEquals(CodecResult.Unreadable, RulesCodec.decode("rem.rules.v2\nP|$ALIAS"))
+        assertEquals(CodecResult.Unreadable, RulesCodec.decode("rem.rules.v2\nP|$ALIAS|$PID"))
         assertEquals(CodecResult.Unreadable, RulesCodec.decode("garbage"))
         assertEquals(CodecResult.Unreadable, RulesCodec.decode("rem.rules.v1\n" + "x".repeat(ReminderLimits.MAX_CHARS)))
         assertEquals(CodecResult.Unreadable, LedgerCodec.decode("rem.rules.v1\n"))
@@ -61,7 +63,7 @@ class ReminderCodecTest {
             "E|${uuid(0xa1)}|5", "E|nope|5|5", "E|${uuid(0xa1)}|5|1440",
             "Z|1", "", "S",
         ).filter { it.isNotEmpty() }
-        val text = "rem.rules.v1\nP|$ALIAS\n$s1\n" + bad.joinToString("\n")
+        val text = "rem.rules.v1\nP|$ALIAS|$PID\n$s1\n" + bad.joinToString("\n")
         val result = ok(RulesCodec.decode(text))
         assertEquals(1, result.value.persons.size)
         assertEquals(listOf(uuid(0xa1)), result.value.persons[0].schedules.map { it.id })
@@ -71,29 +73,30 @@ class ReminderCodecTest {
 
     @Test
     fun lineBeforeAPersonAndDuplicateOrInvalidAliasesAreSkipped() {
-        val text = "rem.rules.v1\n$s1\nP|$ALIAS\nP|$ALIAS\n$s1\nP|UPPER\nP|\nP|a|b\nP|${"a".repeat(33)}\n$s1"
+        val text = "rem.rules.v1\n$s1\nP|$ALIAS|$PID\nP|$ALIAS|$PID\n$s1\nP|UPPER|$PID\nP|\nP|a|b|c\nP|${"a".repeat(33)}|$PID\nP|$ALIAS2|bad id\nP|$ALIAS2|${"x".repeat(17)}\nP|$ALIAS2\n$s1"
         val result = ok(RulesCodec.decode(text))
         assertEquals(listOf(ALIAS), result.value.persons.map { it.alias })
         assertEquals(0, result.value.persons[0].schedules.size)
-        assertEquals(8, result.skipped)
+        assertEquals(11, result.skipped)
     }
 
     @Test
     fun rulesCapsAreEnforcedOnDecodeAndEncode() {
         val many = (1..ReminderLimits.MAX_SCHEDULES + 5).joinToString("\n") { "S|${uuid(0x1000 + it)}|${MedFixtures.MED}|D|19000|-|480" }
-        val decoded = ok(RulesCodec.decode("rem.rules.v1\nP|$ALIAS\n$many"))
+        val decoded = ok(RulesCodec.decode("rem.rules.v1\nP|$ALIAS|$PID\n$many"))
         assertEquals(ReminderLimits.MAX_SCHEDULES, decoded.value.persons[0].schedules.size)
         assertEquals(5, decoded.skipped)
         val refills = (1..ReminderLimits.MAX_REFILLS + 2).joinToString("\n") { "R|${MedFixtures.MED}|$it" }
-        assertEquals(ReminderLimits.MAX_REFILLS, ok(RulesCodec.decode("rem.rules.v1\nP|$ALIAS\n$refills")).value.persons[0].refills.size)
+        assertEquals(ReminderLimits.MAX_REFILLS, ok(RulesCodec.decode("rem.rules.v1\nP|$ALIAS|$PID\n$refills")).value.persons[0].refills.size)
         val early = (1..ReminderLimits.MAX_EARLY + 2).joinToString("\n") { "E|${uuid(0xa1)}|$it|480" }
-        assertEquals(ReminderLimits.MAX_EARLY, ok(RulesCodec.decode("rem.rules.v1\nP|$ALIAS\n$early")).value.persons[0].early.size)
-        val persons = (1..ReminderLimits.MAX_PERSONS + 2).joinToString("\n") { "P|%032x".format(it) }
+        assertEquals(ReminderLimits.MAX_EARLY, ok(RulesCodec.decode("rem.rules.v1\nP|$ALIAS|$PID\n$early")).value.persons[0].early.size)
+        val persons = (1..ReminderLimits.MAX_PERSONS + 2).joinToString("\n") { "P|%032x|$PID".format(it) }
         assertEquals(ReminderLimits.MAX_PERSONS, ok(RulesCodec.decode("rem.rules.v1\n$persons")).value.persons.size)
         val big = ReminderRules(
             (1..ReminderLimits.MAX_PERSONS + 2).map { p ->
                 PersonRules(
                     "%032x".format(p),
+                    PID,
                     (1..ReminderLimits.MAX_SCHEDULES + 2).map { rule(it) },
                     (1..ReminderLimits.MAX_REFILLS + 2).map { RefillInstant(MedFixtures.MED, it.toLong()) },
                     (1..ReminderLimits.MAX_EARLY + 2).map { slot(1, it.toLong(), 0) }.toSet(),
@@ -110,9 +113,9 @@ class ReminderCodecTest {
     fun encodeDropsWhatDecodeWouldReject() {
         val rules = ReminderRules(
             listOf(
-                PersonRules("NOT-HEX", emptyList(), emptyList(), emptySet()),
-                PersonRules(ALIAS, listOf(rule(1), rule(1), rule(2, times = emptyList())), listOf(RefillInstant("x", 1), RefillInstant(MedFixtures.MED, -1)), setOf(DoseSlot("x", 1, 1))),
-                PersonRules(ALIAS, emptyList(), emptyList(), emptySet()),
+                PersonRules("NOT-HEX", PID, emptyList(), emptyList(), emptySet()),
+                PersonRules(ALIAS, PID, listOf(rule(1), rule(1), rule(2, times = emptyList())), listOf(RefillInstant("x", 1), RefillInstant(MedFixtures.MED, -1)), setOf(DoseSlot("x", 1, 1))),
+                PersonRules(ALIAS, PID, emptyList(), emptyList(), emptySet()),
             ),
         )
         val back = ok(RulesCodec.decode(RulesCodec.encode(rules)))

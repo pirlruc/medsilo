@@ -23,8 +23,8 @@ data class MedicationEntity(
 )
 
 /**
- * When and how much of a medicine to take. Foreign keys are declared for documentation: the app never enables
- * `PRAGMA foreign_keys`, so no cascade runs and every delete is written out by hand. A schedule is never deleted on
+ * When and how much of a medicine to take. Foreign keys are enforced on writes (the Room-generated open delegate
+ * runs `PRAGMA foreign_keys = ON`), so an orphan insert throws; every delete is still written out child first. A schedule is never deleted on
  * its own; "remove" sets [endEpochDay].
  *
  * [timesMinutes] is comma-separated minutes after local midnight. [pattern] is `DAILY`, `WEEKDAYS` ([patternArg] is the

@@ -50,8 +50,19 @@ object ReminderLimits {
 /** A refill reminder instant for one medicine of one person. */
 data class RefillInstant(val medicationId: String, val instantMs: Long)
 
-/** The reminder rules of one person. [early] are slots the person already recorded early, so no reminder is due. */
-data class PersonRules(val alias: String, val schedules: List<ScheduleRule>, val refills: List<RefillInstant>, val early: Set<DoseSlot>)
+/**
+ * The reminder rules of one person. [alias] is the random reference used in notifications and links; [personId] is the
+ * registry id (name-derived, see R1 in data-handling.md), kept only so a receiver can ask the keyring whether that
+ * person still exists and so a delete can find the entry. [early] are slots the person already recorded early, so no
+ * reminder is due.
+ */
+data class PersonRules(
+    val alias: String,
+    val personId: String,
+    val schedules: List<ScheduleRule>,
+    val refills: List<RefillInstant>,
+    val early: Set<DoseSlot>,
+)
 
 /** Everything `rem.rules.v1` holds. */
 data class ReminderRules(val persons: List<PersonRules>)
@@ -110,6 +121,12 @@ object Alias {
 
     private const val BYTES = 16
     private val SHAPE = Regex("[0-9a-f]{1,$MAX_LENGTH}")
+
+    /** Longest registry person id the rules hold. */
+    const val MAX_PERSON_ID: Int = 16
+
+    /** True when [text] is a registry person id: 1 to 16 letters or digits. */
+    fun personIdValid(text: String): Boolean = text.length in 1..MAX_PERSON_ID && text.all { it.isLetterOrDigit() }
 
     /** True when [text] is 1 to 32 lower-case hex characters. */
     fun isValid(text: String): Boolean = SHAPE.matches(text)

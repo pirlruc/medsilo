@@ -4,6 +4,7 @@ import com.pirlruc.medsilo.domain.medication.DoseSlot
 import com.pirlruc.medsilo.domain.medication.MedFixtures
 import com.pirlruc.medsilo.domain.medication.ScheduleExpander
 import com.pirlruc.medsilo.domain.reminder.ReminderFixtures.ALIAS
+import com.pirlruc.medsilo.domain.reminder.ReminderFixtures.PID
 import com.pirlruc.medsilo.domain.reminder.ReminderReconciler.ARMED_WINDOW_MS
 import com.pirlruc.medsilo.domain.reminder.ReminderReconciler.GRACE_MS
 import com.pirlruc.medsilo.domain.reminder.ReminderReconciler.SNOOZE_MS
@@ -27,7 +28,7 @@ class ReminderReconcilerTest {
     private fun rules(
         early: Set<DoseSlot> = emptySet(),
         refills: List<RefillInstant> = emptyList(),
-    ): ReminderRules = ReminderRules(listOf(PersonRules(ALIAS, listOf(rule), refills, early)))
+    ): ReminderRules = ReminderRules(listOf(PersonRules(ALIAS, PID, listOf(rule), refills, early)))
 
     private fun plan(
         now: Long,
@@ -146,7 +147,7 @@ class ReminderReconcilerTest {
         assertEquals(emptyList<DoseSlot>(), p.nextSlots)
         val sentRefill = ledger.copy(refillSent = setOf(RefillKey(ALIAS, MedFixtures.MED, refill.instantMs)))
         assertEquals(at + 30 * minute, plan(at + 5 * minute, sentRefill, rules(refills = listOf(refill))).nextMs)
-        val done = ReminderRules(listOf(PersonRules(ALIAS, emptyList(), emptyList(), emptySet())))
+        val done = ReminderRules(listOf(PersonRules(ALIAS, PID, emptyList(), emptyList(), emptySet())))
         assertNull(plan(at, rules = done).nextMs)
         assertNull(ReminderReconciler.plan(ReminderRules(emptyList()), ReminderLedger(), PendingQueue(), at, zone).nextMs)
     }

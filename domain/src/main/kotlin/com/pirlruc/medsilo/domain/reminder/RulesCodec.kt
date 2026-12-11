@@ -7,11 +7,11 @@ import com.pirlruc.medsilo.domain.medication.ScheduleRule
 import java.time.DayOfWeek
 
 /**
- * Text codec for `rem.rules.v1`: per person a random alias, schedule rules, refill instants and early slots.
+ * Text codec for `rem.rules.v1`: per person a random alias and the registry person id, schedule rules, refill instants and early slots.
  *
  * ```
  * rem.rules.v1
- * P|<alias>
+ * P|<alias>|<personId>
  * S|<scheduleId>|<medicationId>|<pattern>|<startDay>|<endDay or ->|<minutes,comma>
  * R|<medicationId>|<instantMs>
  * E|<scheduleId>|<epochDay>|<minute>
@@ -30,8 +30,8 @@ object RulesCodec {
     /** The text for [rules]. Values that [decode] would reject are left out. */
     fun encode(rules: ReminderRules): String {
         val out = StringBuilder(HEADER).append('\n')
-        for (person in rules.persons.filter { Alias.isValid(it.alias) }.distinctBy { it.alias }.take(ReminderLimits.MAX_PERSONS)) {
-            out.append(Wire.join("P", person.alias)).append('\n')
+        for (person in rules.persons.filter { Alias.isValid(it.alias) && Alias.personIdValid(it.personId) }.distinctBy { it.alias }.take(ReminderLimits.MAX_PERSONS)) {
+            out.append(Wire.join("P", person.alias, person.personId)).append('\n')
             person.schedules.filter(::ruleOk).distinctBy { it.id }.take(ReminderLimits.MAX_SCHEDULES).forEach {
                 out.append(scheduleLine(it)).append('\n')
             }
@@ -64,14 +64,21 @@ object RulesCodec {
                 skipped++
             }
         }
-        val persons = people.map { (alias, p) -> PersonRules(alias, p.schedules.values.toList(), p.refills.toList(), p.early) }
+        val persons = people.map { (alias, p) -> PersonRules(alias, p.personId, p.schedules.values.toList(), p.refills.toList(), p.early) }
         return CodecResult.Ok(ReminderRules(persons), skipped)
     }
 
     private fun person(row: List<String>, people: MutableMap<String, Person>): Person? {
         val alias = row.getOrNull(1)
-        val fresh = row.size == 2 && alias != null && Alias.isValid(alias) && alias !in people && people.size < ReminderLimits.MAX_PERSONS
-        return if (fresh) Person().also { people[alias] = it } else null
+        val personId = row.getOrNull(2)
+        val fresh = row.size == 3 &&
+            alias != null &&
+            personId != null &&
+            Alias.isValid(alias) &&
+            Alias.personIdValid(personId) &&
+            alias !in people &&
+            people.size < ReminderLimits.MAX_PERSONS
+        return if (fresh) Person(personId).also { people[alias] = it } else null
     }
 
     private fun add(person: Person, row: List<String>): Boolean = when (row[0]) {
@@ -148,7 +155,7 @@ object RulesCodec {
 
     private fun refillOk(r: RefillInstant): Boolean = MedicationValidator.isUuid(r.medicationId) && r.instantMs in 0L..ReminderLimits.MAX_MS
 
-    private class Person {
+    private class Person(val personId: String) {
         val schedules = LinkedHashMap<String, ScheduleRule>()
         val refills = LinkedHashSet<RefillInstant>()
         val early = LinkedHashSet<DoseSlot>()

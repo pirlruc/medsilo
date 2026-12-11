@@ -10,6 +10,8 @@ import java.time.DayOfWeek
 /** Synthetic reminder state for tests and fuzz seeds. */
 object ReminderFixtures {
     const val ALIAS: String = "0123456789abcdef0123456789abcdef"
+    const val PID: String = "lisa"
+    const val PID2: String = "joão"
     const val ALIAS2: String = "fedcba9876543210"
 
     fun uuid(n: Int): String = "00000000-0000-4000-8000-%012x".format(n)
@@ -22,6 +24,7 @@ object ReminderFixtures {
         listOf(
             PersonRules(
                 ALIAS,
+                PID,
                 listOf(
                     rule(1),
                     rule(2, SchedulePattern.Weekdays(setOf(DayOfWeek.MONDAY, DayOfWeek.SUNDAY)), end = 21_000),
@@ -30,7 +33,7 @@ object ReminderFixtures {
                 listOf(RefillInstant(MedFixtures.MED, 1_800_000_000_000)),
                 setOf(slot(1, 20_001, 480)),
             ),
-            PersonRules(ALIAS2, emptyList(), emptyList(), emptySet()),
+            PersonRules(ALIAS2, PID2, emptyList(), emptyList(), emptySet()),
         ),
     )
 

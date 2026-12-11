@@ -2,6 +2,7 @@ package com.pirlruc.medsilo.data
 
 import android.app.Application
 import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.room.Room
@@ -11,9 +12,11 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
-import net.zetetic.database.sqlcipher.SQLiteDatabaseConfiguration
+import com.pirlruc.medsilo.data.local.MedsiloDatabase_Impl
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,13 +121,32 @@ class MedicationMigrationTest {
     }
 
     @Test
-    fun theSqlCipherOpenPathLeavesForeignKeysOff() {
-        // E5: nothing in the app or in Room sets PRAGMA foreign_keys, and sqlcipher-android 4.20.0 defaults its
-        // configuration to off, so the declared keys document the schema and nothing cascades. sqlcipher's native
-        // library cannot load on the JVM (and Robolectric's own SQLite turns the pragma on, so it proves nothing), so
-        // this reads the configuration SupportOpenHelperFactory opens with. The PRAGMA itself is for an instrumented run.
-        val configuration = SQLiteDatabaseConfiguration("medsilo-test.db", 0)
-        assertEquals(false, configuration.foreignKeyConstraintsEnabled)
+    fun aRoomOpenedDatabaseEnforcesForeignKeysAndRejectsAnOrphanDoseLog() {
+        // T0 measured PRAGMA foreign_keys = 1 and a rejected orphan on a device through SupportOpenHelperFactory: the
+        // KSP-generated open delegate runs the pragma in onOpen. Robolectric's SQLite also defaults to on, so this
+        // alone is not proof of the production value; the next test pins the generated pragma itself.
+        val database = Room.databaseBuilder(context, MedsiloDatabase::class.java, "fk-on").allowMainThreadQueries().build()
+        try {
+            val raw = database.openHelper.writableDatabase
+            assertEquals(1, raw.count("PRAGMA foreign_keys"))
+            assertThrows(SQLiteConstraintException::class.java) {
+                raw.execSQL("INSERT INTO dose_log VALUES ('d1', 'no-such-medicine', NULL, 1, 1, 1, 'UTC', 'TAKEN', 1, 'APP', NULL)")
+            }
+            assertEquals(0, raw.count("SELECT COUNT(*) FROM dose_log"))
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun theGeneratedOpenDelegateEnablesForeignKeys() {
+        // Room's KSP output is the only place the pragma is set (sqlcipher-android defaults it off), so the compiled
+        // MedsiloDatabase_Impl classes must carry the statement. A Room upgrade that drops it fails here.
+        val location = File(MedsiloDatabase_Impl::class.java.protectionDomain.codeSource.location.toURI())
+        val classes = location.walkTopDown().filter { it.isFile && it.name.startsWith("MedsiloDatabase_Impl") && it.extension == "class" }.toList()
+        assertTrue(classes.isNotEmpty())
+        val marker = "PRAGMA foreign_keys = ON".toByteArray(Charsets.UTF_8)
+        assertTrue(classes.any { file -> file.readBytes().let { bytes -> (0..bytes.size - marker.size).any { i -> marker.indices.all { bytes[i + it] == marker[it] } } } })
     }
 
     private fun failedMigrationRollsBack(name: String, squatter: String, failure: Class<out Exception>) {

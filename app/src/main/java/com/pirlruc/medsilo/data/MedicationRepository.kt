@@ -32,7 +32,8 @@ import kotlinx.coroutines.flow.map
  * session's [Vault] like [ReadingRepository]'s: a lock, eviction or person switch ends them as `Locked` with nothing
  * written. A caller holds the repository of its own session and never looks one up at save time.
  *
- * Foreign keys are not enforced (see the handoff), so every parent check and every cascade is written out here.
+ * Foreign keys are enforced on writes (see the handoff), so an orphan insert throws; every parent check and every
+ * child delete is still written out here, child first, so a bad entry is dropped and counted instead of thrown.
  * Dose log rows are written only by [DoseLogWriter]. No store, key or notification call runs inside a transaction.
  */
 class MedicationRepository internal constructor(
@@ -184,7 +185,7 @@ class MedicationRepository internal constructor(
 
     /**
      * Deletes a medicine and everything that hangs off it in one transaction: its dose log, stock events and
-     * schedules first, then the medicine (nothing cascades, see the class note).
+     * schedules first, then the medicine (children first, so the enforced keys never see an orphan).
      */
     suspend fun deleteMedication(id: String): DeleteResult = committed(DeleteResult.Locked) {
         logs.deleteForMedication(id)
