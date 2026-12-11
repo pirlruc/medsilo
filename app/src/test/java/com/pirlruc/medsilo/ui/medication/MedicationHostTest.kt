@@ -24,7 +24,7 @@ import com.pirlruc.medsilo.domain.medication.DoseSlot
 import com.pirlruc.medsilo.domain.medication.ScheduleExpander
 import com.pirlruc.medsilo.ui.readings.FakeReadingsData
 import com.pirlruc.medsilo.ui.records.FakeRecordsData
-import com.pirlruc.medsilo.ui.records.RecordsHost
+import com.pirlruc.medsilo.ui.records.RecordsHostAt
 import com.pirlruc.medsilo.ui.records.RecordsSession
 import com.pirlruc.medsilo.ui.records.RecordsTags
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
@@ -56,7 +56,7 @@ class MedicationHostTest {
     private val data = FakeMedicationData(now = Instant::now)
     private var exits = 0
 
-    private fun show() {
+    private fun show(openToday: Boolean = false) {
         val session = RecordsSession(
             key = records,
             data = records,
@@ -69,7 +69,7 @@ class MedicationHostTest {
             csvFiles = FakeCsvFiles(),
             medications = data,
         )
-        compose.setContent { MedsiloTheme { RecordsHost(session, "Synthetic", {}) { exits += 1 } } }
+        compose.setContent { MedsiloTheme { RecordsHostAt(session, "Synthetic", {}, { exits += 1 }, openToday) } }
     }
 
     private fun waitFor(tag: String) {
@@ -87,6 +87,22 @@ class MedicationHostTest {
         waitFor(tag)
         compose.onNodeWithTag(tag).performClick()
         compose.waitForIdle()
+    }
+
+    @Test
+    fun aReminderTapOpensOnTodayWithTheListUnderneath() {
+        show(openToday = true)
+        waitFor(MedicationTags.TODAY_EMPTY)
+        clickInList(RecordsTags.BACK)
+        waitFor(RecordsTags.MEDICATIONS)
+        assertEquals(0, exits)
+    }
+
+    @Test
+    fun anOrdinaryOpenStartsOnTheList() {
+        show()
+        waitFor(RecordsTags.MEDICATIONS)
+        assertTrue(compose.onAllNodesWithTag(MedicationTags.TODAY_EMPTY).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

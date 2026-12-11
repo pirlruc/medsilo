@@ -31,6 +31,7 @@ import com.pirlruc.medsilo.ui.settings.AboutCard
 import com.pirlruc.medsilo.ui.settings.SettingsRoute
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -48,7 +49,7 @@ class MedsiloScreensTest {
 
     private fun text(id: Int): String = application.getString(id)
 
-    private val lockedRecords: RecordsSection = { name, back -> RecordsHost(null, name, {}, back) }
+    private val lockedRecords: RecordsSection = { name, back, _ -> RecordsHost(null, name, {}, back) }
 
     private fun lock(): LockViewModel = LockViewModel(Keyring(MemorySlots(), { LockoutSample(0L, 0L, 0) }))
 
@@ -180,7 +181,7 @@ class MedsiloScreensTest {
     fun unlockedAppNavigatesHomeRecordsAndSettings() {
         val source = FakePeople()
         val home = HomeViewModel(source)
-        compose.setContent { MedsiloTheme { UnlockedApp(lock(), home, lockedRecords) } }
+        compose.setContent { MedsiloTheme { UnlockedApp(lock(), home, { null }, lockedRecords) } }
         compose.onNodeWithText(text(R.string.person_me)).performClick()
         compose.onNodeWithTag(RecordsTags.ERROR).assertExists()
         compose.onNodeWithTag(RecordsTags.BACK).performClick()
@@ -200,8 +201,90 @@ class MedsiloScreensTest {
         val source = FakePeople(switchOk = false)
         source.create("Anna")
         val home = HomeViewModel(source)
-        compose.setContent { MedsiloTheme { UnlockedApp(lock(), home, lockedRecords) } }
+        compose.setContent { MedsiloTheme { UnlockedApp(lock(), home, { null }, lockedRecords) } }
         compose.onNodeWithText("Anna").performClick()
         compose.onNodeWithText(text(R.string.lock_open_failed)).assertExists()
+    }
+
+    // A reminder tap routes only after unlock, by alias, off the main thread
+
+    private class Routed {
+        var openToday: Boolean? = null
+        var opened = 0
+    }
+
+    private fun unlockedLock(): LockViewModel {
+        val keyring = Keyring(MemorySlots(), { LockoutSample(0L, 0L, 0) })
+        assertTrue(keyring.provision("2468", "ABCD-1234-EFGH-5678"))
+        return LockViewModel(keyring, computation = kotlinx.coroutines.Dispatchers.Unconfined).also {
+            it.setPin("2468")
+            it.unlockWithPin()
+            assertTrue(it.state.value.unlocked)
+        }
+    }
+
+    private fun routedRecords(routed: Routed): RecordsSection = { _, _, today ->
+        routed.openToday = today
+        routed.opened += 1
+        androidx.compose.material3.Text("records open today=$today")
+    }
+
+    @Test
+    fun aTapForTheActivePersonOpensRecordsOnToday() {
+        val lock = unlockedLock()
+        val routed = Routed()
+        lock.offerReminderAlias("abcd")
+        val home = HomeViewModel(FakePeople())
+        compose.setContent { MedsiloTheme { UnlockedApp(lock, home, { if (it == "abcd") PersonRegistry.DEFAULT_ID else null }, routedRecords(routed)) } }
+        compose.waitUntil(5_000) { routed.openToday == true }
+        compose.onNodeWithText("records open today=true").assertExists()
+        assertNull(lock.reminderAlias.value)
+    }
+
+    @Test
+    fun aTapForAnotherPersonSwitchesThroughTheHomePath() {
+        val lock = unlockedLock()
+        val source = FakePeople()
+        source.create("Anna")
+        val home = HomeViewModel(source)
+        compose.setContent { MedsiloTheme { UnlockedApp(lock, home, { "anna" }, routedRecords(Routed())) } }
+        lock.offerReminderAlias("abcd")
+        compose.waitUntil(5_000) { source.activeId() == "anna" }
+    }
+
+    @Test
+    fun aFailedSwitchForATapStaysOnHomeWithTheFixedMessage() {
+        val lock = unlockedLock()
+        val failing = FakePeople(switchOk = false).also { it.create("Anna") }
+        val routed = Routed()
+        lock.offerReminderAlias("abcd")
+        val home = HomeViewModel(failing)
+        compose.setContent { MedsiloTheme { UnlockedApp(lock, home, { "anna" }, routedRecords(routed)) } }
+        compose.waitUntil(5_000) { lock.reminderAlias.value == null }
+        compose.onNodeWithText(text(R.string.lock_open_failed)).assertExists()
+        assertEquals(0, routed.opened)
+    }
+
+    @Test
+    fun aLockedAppNeverAsksWhoTheAliasIs() {
+        val locked = lock()
+        val routed = Routed()
+        locked.offerReminderAlias("abcd")
+        val home = HomeViewModel(FakePeople())
+        compose.setContent { MedsiloTheme { UnlockedApp(locked, home, { error("never asked while locked") }, routedRecords(routed)) } }
+        compose.waitForIdle()
+        assertEquals("abcd", locked.reminderAlias.value)
+        assertEquals(0, routed.opened)
+    }
+
+    @Test
+    fun anUnknownAliasRoutesNowhere() {
+        val unlocked = unlockedLock()
+        val routed = Routed()
+        unlocked.offerReminderAlias("abcd")
+        val home = HomeViewModel(FakePeople())
+        compose.setContent { MedsiloTheme { UnlockedApp(unlocked, home, { null }, routedRecords(routed)) } }
+        compose.waitUntil(5_000) { unlocked.reminderAlias.value == null }
+        assertEquals(0, routed.opened)
     }
 }

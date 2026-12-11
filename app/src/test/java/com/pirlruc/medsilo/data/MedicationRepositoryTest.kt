@@ -356,7 +356,7 @@ class MedicationRepositoryTest {
         assertEquals(listOf(sched), repo.observeSchedules(med).first().map { it.id })
         assertTrue(repo.observeStock(med).first().isEmpty())
         assertTrue(repo.observeSlots(today, today, zone).first().all { it.outcome == null })
-        assertEquals(PersonRulesShape(1, 0, 0), repo.rulesFor("abcd", zone)!!.let { PersonRulesShape(it.schedules.size, it.refills.size, it.early.size) })
+        assertEquals(PersonRulesShape(1, 0, 0), repo.rulesFor("abcd", "lisa", zone)!!.let { PersonRulesShape(it.schedules.size, it.refills.size, it.early.size) })
     }
 
     private data class PersonRulesShape(val schedules: Int, val refills: Int, val early: Int)
@@ -370,7 +370,7 @@ class MedicationRepositoryTest {
         repo.logDose(slot(minute = 1200), DoseOutcome.TAKEN, zone)
         repo.logDose(slot(day = today - 5), DoseOutcome.TAKEN, zone)
         repo.drainPending(listOf(pending(uuid(0x10), DoseOutcome.TAKEN, at = 5, slot = slot(minute = 480))))
-        val rules = repo.rulesFor("abcd", zone)!!
+        val rules = repo.rulesFor("abcd", "lisa", zone)!!
         assertEquals("abcd", rules.alias)
         assertEquals(listOf(schedule().let { it.rule() }), rules.schedules)
         assertEquals(setOf(slot(minute = 1200)), rules.early)
@@ -388,9 +388,71 @@ class MedicationRepositoryTest {
         repo.saveMedication(medication(prn, "Prn", asNeeded = true))
         repo.saveSchedule(schedule(uuid(0xa3), medicationId = prn))
         repo.endSchedule(sched, today - 5)
-        val rules = repo.rulesFor("abcd", zone)!!
+        val rules = repo.rulesFor("abcd", "lisa", zone)!!
         assertTrue(rules.schedules.isEmpty())
         assertTrue(rules.refills.isEmpty())
+    }
+
+    // The reminder hook
+
+    private fun hooked(failure: Exception? = null): MutableList<MedicationRepository> {
+        val calls = mutableListOf<MedicationRepository>()
+        repo = MedicationRepository(database, Vault(CoroutineScope(job + Dispatchers.IO)), now = { current }, newId = { uuid(ids.incrementAndGet()) }, onChanged = {
+            calls += it
+            failure?.let { error -> throw error }
+        })
+        return calls
+    }
+
+    @Test
+    fun everyWriteThatChangesRulesStockOrLogsPublishesOnceAndOtherResultsDoNot() = runBlocking {
+        val calls = hooked()
+        repo.saveMedication(medication())
+        repo.saveSchedule(schedule())
+        repo.saveStockEvent(StockEvent(uuid(0xc1), med, StockEventKind.BASELINE, BigDecimal("20"), clock.toEpochMilli()))
+        repo.logDose(slot(), DoseOutcome.TAKEN, zone)
+        repo.endSchedule(sched, today)
+        repo.deleteStockEvent(uuid(0xc1))
+        repo.deleteMedication(med)
+        assertEquals(7, calls.size)
+        assertTrue(calls.all { it === repo })
+        calls.clear()
+        repo.saveMedication(medication(label = " "))
+        repo.saveSchedule(schedule(medicationId = other))
+        repo.endSchedule(uuid(0xff), today)
+        repo.saveStockEvent(StockEvent(uuid(0xc2), other, StockEventKind.REFILL, BigDecimal.ONE, 1))
+        repo.deleteStockEvent(uuid(0xc2))
+        repo.deleteMedication(other)
+        repo.logDose(slot(scheduleId = uuid(0xff)), DoseOutcome.TAKEN, zone)
+        repo.drainPending(emptyList())
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun aFailingPublishNeverFailsTheWrite() = runBlocking {
+        val calls = hooked(IllegalStateException("keystore"))
+        assertEquals(MedicationSaveResult.Saved, repo.saveMedication(medication()))
+        assertEquals(1, calls.size)
+        assertEquals(1, count("medication"))
+    }
+
+    @Test
+    fun aCancelledPublishPropagatesTheCancellation() = runBlocking {
+        hooked(kotlinx.coroutines.CancellationException("closed"))
+        val outcome = runCatching { repo.saveMedication(medication()) }.exceptionOrNull()
+        assertTrue(outcome is kotlinx.coroutines.CancellationException)
+        assertEquals(1, count("medication"))
+    }
+
+    // Foreign keys are enforced: deleting a medicine leaves no child behind and never trips a key
+
+    @Test
+    fun deletingAMedicineWithEveryKindOfChildLeavesNoRowAndThrowsNothing() = runBlocking {
+        seed()
+        repo.saveStockEvent(StockEvent(uuid(0xc1), med, StockEventKind.BASELINE, BigDecimal("20"), 1))
+        repo.logDose(slot(), DoseOutcome.TAKEN, zone)
+        assertEquals(DeleteResult.Deleted, repo.deleteMedication(med))
+        listOf("medication", "dose_schedule", "dose_log", "stock_event").forEach { assertEquals(it, 0, count(it)) }
     }
 
     // Vault
@@ -407,7 +469,7 @@ class MedicationRepositoryTest {
         assertEquals(DeleteResult.Locked, repo.deleteMedication(med))
         assertEquals(DoseLogResult.Locked, repo.logDose(slot(), DoseOutcome.TAKEN, zone))
         assertEquals(DrainResult.Locked, repo.drainPending(listOf(pending(uuid(0x10), DoseOutcome.TAKEN, at = 1))))
-        assertNull(repo.rulesFor("abcd", zone))
+        assertNull(repo.rulesFor("abcd", "lisa", zone))
         assertEquals(0, count("dose_log"))
         assertEquals(1, count("medication"))
     }

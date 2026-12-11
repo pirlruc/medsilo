@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.data.local.MedsiloDatabase_Impl
 import java.io.File
+import java.net.JarURLConnection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -142,11 +143,16 @@ class MedicationMigrationTest {
     fun theGeneratedOpenDelegateEnablesForeignKeys() {
         // Room's KSP output is the only place the pragma is set (sqlcipher-android defaults it off), so the compiled
         // MedsiloDatabase_Impl classes must carry the statement. A Room upgrade that drops it fails here.
-        val location = File(MedsiloDatabase_Impl::class.java.protectionDomain.codeSource.location.toURI())
-        val classes = location.walkTopDown().filter { it.isFile && it.name.startsWith("MedsiloDatabase_Impl") && it.extension == "class" }.toList()
+        val url = requireNotNull(MedsiloDatabase_Impl::class.java.getResource("MedsiloDatabase_Impl.class"))
+        val classes: List<ByteArray> = if (url.protocol == "jar") {
+            val jar = (url.openConnection() as JarURLConnection).jarFile
+            jar.entries().asSequence().filter { it.name.contains("MedsiloDatabase_Impl") }.map { jar.getInputStream(it).readBytes() }.toList()
+        } else {
+            requireNotNull(File(url.toURI()).parentFile).listFiles { file -> file.name.startsWith("MedsiloDatabase_Impl") }.orEmpty().map { it.readBytes() }
+        }
         assertTrue(classes.isNotEmpty())
         val marker = "PRAGMA foreign_keys = ON".toByteArray(Charsets.UTF_8)
-        assertTrue(classes.any { file -> file.readBytes().let { bytes -> (0..bytes.size - marker.size).any { i -> marker.indices.all { bytes[i + it] == marker[it] } } } })
+        assertTrue(classes.any { bytes -> (0..bytes.size - marker.size).any { i -> marker.indices.all { bytes[i + it] == marker[it] } } })
     }
 
     private fun failedMigrationRollsBack(name: String, squatter: String, failure: Class<out Exception>) {
