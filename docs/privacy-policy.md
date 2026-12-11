@@ -6,7 +6,7 @@ MedSilo is an Android app that keeps family medical records on your phone. This 
 
 - MedSilo has no network access. It cannot send anything over the internet, and it has no account, server, analytics or crash reporting.
 - Your records stay on your phone, encrypted.
-- Nothing leaves the phone unless you choose to share a file.
+- Nothing leaves the phone. MedSilo has no export or share feature yet; this page will say how exports work before one is added.
 
 ## What MedSilo stores
 
@@ -19,7 +19,8 @@ Only what you add or import, for each person you set up:
 
 ## How it is protected
 
-- Each person has one encrypted database. Attachments are encrypted files. The keys are wrapped by the Android Keystore.
+- Each person has one encrypted database. Attachments are encrypted files.
+- The keys are protected by your PIN and by your recovery code. If you turn on fingerprint or face unlock, a key held in the Android Keystore protects them too.
 - The app locks after a short time away and wipes the open keys from memory when it locks.
 - Screens that show health data block screenshots and screen recording.
 - Backups to Google or to another device are turned off, so the data is not copied by Android's backup.
@@ -31,10 +32,15 @@ Only what you add or import, for each person you set up:
 - Readings are copied into MedSilo only after you see a preview and confirm. Later changes or deletions in Health Connect are not mirrored, and imported readings stay until you delete them.
 - MedSilo does not keep which app a reading came from.
 
-## Files you pick and files you share
+## Files you pick
 
+- When you add an attachment, MedSilo stores an encrypted copy. It does not keep the original file's location.
 - When you pick a CSV file to import, MedSilo reads it once and keeps neither the file nor its name.
-- When you export or share a file, it leaves the app because you asked for it. Exported files are not encrypted unless the screen says so, so treat them like any other medical document.
+
+## Text recognition
+
+- Reading lab values from a photo or PDF uses Google's ML Kit text recognition, which runs on the phone. The image and the text never leave it.
+- ML Kit includes a component that collects usage metrics such as timings. Without network access it cannot send them, and on our tests its local queue stays empty.
 
 ## Network use by other apps
 
@@ -44,7 +50,6 @@ The privacy-policy link in MedSilo opens this page in your browser. That is your
 
 - Delete a record, a reading or an import in the app, or delete a person to remove all of that person's data.
 - Uninstalling MedSilo, or clearing its storage in Android settings, removes everything it stored.
-- Files you exported or shared stay where you put them. Delete them yourself.
 
 ## Changes and contact
 
