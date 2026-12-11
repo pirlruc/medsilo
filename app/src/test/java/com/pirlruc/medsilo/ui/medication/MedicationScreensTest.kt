@@ -277,7 +277,7 @@ class MedicationScreensTest {
         compose.onNodeWithTag(MedicationTags.status(slots[1].slot)).assertTextContains("Skipped")
         compose.onNodeWithTag(MedicationTags.status(slots[2].slot)).assertTextContains("Not logged")
         clickIn(MedicationTags.TODAY, MedicationTags.taken(slots[2].slot))
-        clickIn(MedicationTags.TODAY, MedicationTags.skip(slots[0].slot))
+        clickIn(MedicationTags.TODAY, MedicationTags.skipDose(slots[0].slot))
         compose.onNodeWithTag(MedicationTags.MESSAGE_DISMISS).performClick()
         assertEquals(
             listOf<Any>(
@@ -294,7 +294,7 @@ class MedicationScreensTest {
         val slot = entry(480, null)
         show { TodayScreen(TodayUiState.Open(today, Load.Ready(listOf(slot)), pending = setOf(slot.slot)), {}, {}) }
         compose.onNodeWithTag(MedicationTags.taken(slot.slot)).assertIsNotEnabled()
-        compose.onNodeWithTag(MedicationTags.skip(slot.slot)).assertIsNotEnabled()
+        compose.onNodeWithTag(MedicationTags.skipDose(slot.slot)).assertIsNotEnabled()
     }
 
     @Test

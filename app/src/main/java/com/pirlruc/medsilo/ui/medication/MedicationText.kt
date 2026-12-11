@@ -97,7 +97,7 @@ object MedicationTags {
 
     fun taken(slot: DoseSlot): String = "today_taken_${slot.scheduleId}_${slot.minute}"
 
-    fun skip(slot: DoseSlot): String = "today_skip_${slot.scheduleId}_${slot.minute}"
+    fun skipDose(slot: DoseSlot): String = "today_skip_${slot.scheduleId}_${slot.minute}"
 
     fun status(slot: DoseSlot): String = "today_status_${slot.scheduleId}_${slot.minute}"
 

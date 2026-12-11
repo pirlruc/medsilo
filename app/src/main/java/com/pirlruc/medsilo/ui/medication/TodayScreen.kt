@@ -100,7 +100,7 @@ private fun SlotCard(entry: SlotEntry, pending: Boolean, onEvent: (TodayEvent) -
                     stringResource(R.string.med_log_skip),
                     entry.outcome == DoseOutcome.SKIPPED,
                     !pending,
-                    MedicationTags.skip(slot),
+                    MedicationTags.skipDose(slot),
                 ) {
                     onEvent(TodayEvent.Log(slot, DoseOutcome.SKIPPED))
                 }
