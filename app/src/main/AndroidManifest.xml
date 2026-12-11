@@ -48,24 +48,29 @@
             </intent-filter>
         </activity>
 
-        <!-- Static text only; reachable from other apps only through the alias below. -->
+        <!-- Static text only; reached from other apps only through ViewPermissionUsageActivity below. -->
         <activity
             android:name=".ui.health.HealthPermissionsRationaleActivity"
             android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
             android:noHistory="true" />
 
         <!-- Android 14+: the permission-usage entry. START_VIEW_PERMISSION_USAGE is signature|installer|module. -->
-        <activity-alias
+        <activity
             android:name=".ViewPermissionUsageActivity"
             android:exported="true"
             android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
-            android:targetActivity=".ui.health.HealthPermissionsRationaleActivity">
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
             </intent-filter>
-        </activity-alias>
+        </activity>
 
         <!-- The connect-client AAR adds an exported bind service that stores a plaintext token; Android 14+ needs none. -->
         <service

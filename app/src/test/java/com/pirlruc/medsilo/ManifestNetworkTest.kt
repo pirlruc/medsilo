@@ -2,11 +2,13 @@ package com.pirlruc.medsilo
 
 import android.app.Application
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ComponentInfo
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -65,7 +67,7 @@ class ManifestNetworkTest {
         val exported = components.filter { it.exported }.map { it.name }
         // ProfileInstallReceiver is androidx.profileinstaller (guarded by the system DUMP permission).
         // The next two come from debug-only test and preview tooling and are absent from release.
-        // ViewPermissionUsageActivity is the guarded alias to the Health Connect rationale (see the alias test).
+        // ViewPermissionUsageActivity is the guarded, hardened entry to the Health Connect rationale (see the rationale test).
         val expected =
             setOf(
                 "com.pirlruc.medsilo.MainActivity",
@@ -88,7 +90,7 @@ class ManifestNetworkTest {
     }
 
     @Test
-    fun rationaleIsReachableOnlyThroughTheGuardedAlias() {
+    fun rationaleIsReachableOnlyThroughTheGuardedActivity() {
         val rationale = "com.pirlruc.medsilo.ui.health.HealthPermissionsRationaleActivity"
         val activities = packageInfo(PackageManager.GET_ACTIVITIES).activities.orEmpty()
         assertFalse(activities.single { it.name == rationale }.exported)
@@ -96,9 +98,12 @@ class ManifestNetworkTest {
             Intent("android.intent.action.VIEW_PERMISSION_USAGE")
                 .addCategory("android.intent.category.HEALTH_PERMISSIONS")
                 .setPackage(context.packageName)
-        val alias = context.packageManager.queryIntentActivities(probe, 0).single().activityInfo
-        assertEquals("com.pirlruc.medsilo.ViewPermissionUsageActivity", alias.name)
-        assertEquals("android.permission.START_VIEW_PERMISSION_USAGE", alias.permission)
+        val entry = context.packageManager.queryIntentActivities(probe, 0).single().activityInfo
+        assertEquals("com.pirlruc.medsilo.ViewPermissionUsageActivity", entry.name)
+        assertTrue(entry.exported)
+        assertEquals("android.permission.START_VIEW_PERMISSION_USAGE", entry.permission)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_INSTANCE, entry.launchMode)
+        assertTrue(entry.taskAffinity.isNullOrEmpty())
     }
 
     @Test

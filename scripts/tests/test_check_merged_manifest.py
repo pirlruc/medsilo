@@ -15,7 +15,7 @@ sys.modules[SPEC.name] = mod
 SPEC.loader.exec_module(mod)
 
 NS = "http://schemas.android.com/apk/res/android"
-ALIAS = "com.pirlruc.medsilo.ViewPermissionUsageActivity"
+ENTRY = "com.pirlruc.medsilo.ViewPermissionUsageActivity"
 GUARD = "android.permission.START_VIEW_PERMISSION_USAGE"
 
 
@@ -52,7 +52,7 @@ def release_components() -> list[list[str]]:
     return [
         component("activity", "com.pirlruc.medsilo.MainActivity", "true", filt=True),
         component("activity", "com.pirlruc.medsilo.ui.health.HealthPermissionsRationaleActivity", "false"),
-        component("activity-alias", ALIAS, "true", GUARD, filt=True),
+        component("activity", ENTRY, "true", GUARD, filt=True),
         component("provider", "androidx.core.content.FileProvider", "false"),
         component("service", "androidx.room.MultiInstanceInvalidationService", "false"),
         component("receiver", "androidx.profileinstaller.ProfileInstallReceiver", "true", "android.permission.DUMP", filt=True),
@@ -65,7 +65,7 @@ class ParseTest(unittest.TestCase):
         by_name = {c.name: c for c in manifest.components}
         self.assertEqual(6, len(manifest.components))
         self.assertTrue(by_name["com.pirlruc.medsilo.MainActivity"].is_exported)
-        self.assertEqual(GUARD, by_name[ALIAS].permission)
+        self.assertEqual(GUARD, by_name[ENTRY].permission)
         self.assertFalse(by_name["androidx.core.content.FileProvider"].is_exported)
         self.assertEqual(set(), manifest.query_packages)
 
@@ -105,9 +105,9 @@ class CheckTest(unittest.TestCase):
         problems = self.check(release_components() + [component("activity", "a.Leak", "true")])
         self.assertEqual(["unexpected exported component: a.Leak"], problems)
 
-    def test_unguarded_alias_fails(self) -> None:
+    def test_unguarded_permission_usage_activity_fails(self) -> None:
         parts = release_components()
-        parts[2] = component("activity-alias", ALIAS, "true", None, filt=True)
+        parts[2] = component("activity", ENTRY, "true", None, filt=True)
         self.assertTrue(any("guarded by None" in p for p in self.check(parts)))
 
     def test_exported_rationale_activity_fails(self) -> None:
