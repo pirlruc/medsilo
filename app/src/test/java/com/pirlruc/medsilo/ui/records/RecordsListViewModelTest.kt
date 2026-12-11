@@ -145,4 +145,31 @@ class RecordsListViewModelTest {
             assertEquals(RecordQuery(), RecordsFilter.reduce(query, RecordsListEvent.ClearFilters))
         }
     }
+
+    @Test
+    fun aClosedVaultDropsTheListAndIgnoresLaterResultsAndEvents() {
+        val data = FakeRecordsData()
+        data.records.value = listOf(RecordSamples.record())
+        data.tags.value = listOf("heart")
+        val model = RecordsListViewModel(data)
+        assertTrue(model.state.value.records is Load.Ready)
+        data.closeVault()
+        val wiped = model.state.value
+        assertEquals(RecordsListUiState(wiped = true), wiped)
+        data.records.value = listOf(RecordSamples.record(title = "Late"))
+        data.tags.value = listOf("late")
+        model.onEvent(RecordsListEvent.Search("late"))
+        model.onEvent(RecordsListEvent.Retry)
+        assertEquals(wiped, model.state.value)
+    }
+
+    @Test
+    fun clearingTheListViewModelDisposesTheWatcher() {
+        val data = FakeRecordsData()
+        val store = androidx.lifecycle.ViewModelStore()
+        createdIn(store) { RecordsListViewModel(data) }
+        assertEquals(1, data.watchers)
+        store.clear()
+        assertEquals(0, data.watchers)
+    }
 }

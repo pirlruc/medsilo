@@ -68,7 +68,7 @@ All of finsilo's apply. The ones most likely to bite:
 - R8 and ML Kit: release builds need the `ComponentRegistrar` keep rule in `app/proguard-rules.pro` (no-arg constructors), or the first recognizer call throws. Prove it with an `assembleRelease` install and one recognition after any ML Kit or R8 change.
 - `RoomDatabase.isOpen` lags while a close is pending; `saveLabReview` also recognises Room's "is closed" message. A failed `openDatabase()` now ends fully locked (`closeSession` + `keyring.close`) with the fixed `lock_open_failed` string.
 - OCR (`data/ocr`): ML Kit is imported only by `MlKitTextRecognizer` (uncoverable on the JVM). One page bitmap per process through `AppContainer.ocrPermit`; the recogniser recycles the bitmap in its completion listener, never in the coroutine. Recognised text, analyte names, values and file names are never logged. The EXIF rotation comes from `domain/lab/ExifOrientation` because lint rejects `android.media.ExifInterface` and AndroidX ExifInterface is not an approved dependency.
-- Record screens that hold decrypted content watch `RecordsData.onVaultClosed` and move to a terminal closed state (`ViewerContent.Closed`, `RecordEditUiState.closed`); `RecordsStores` is activity-scoped, so `onCleared()` does not run at lock.
+- Record screens that hold decrypted content watch `RecordsData.onVaultClosed` and move to a terminal closed state (`ViewerContent.Closed`, `RecordEditUiState.closed`, `RecordDetailUiState.wiped`, `RecordsListUiState.wiped`); `RecordsStores` is activity-scoped, so `onCleared()` does not run at lock.
 - Leaving for the picker or camera calls `LockViewModel.setExternalUiActive`, so the app does not relock while they are open.
 - Lab review (MS-020-T3, `ui/records/lab/`): one reducer (`LabReviewReducer`) over UI events and work results; `LabReviewUiState.Closed` is terminal. The recognised text lives only in the view model's private `AtomicReference`, never in state, `SavedStateHandle` or the route (`RecordsRoute.LabReview` carries ids only). Flags only repeat the lab's printed range; every lab surface shows the Q12 disclaimer.
 - Under Robolectric an `OutlinedTextField` inside an `AlertDialog` never lets Compose go idle (`AppNotIdleException` on first composition). Searchable pickers render in-window instead (`AnalytePanel`); dialogs keep to lists and buttons.
@@ -77,7 +77,7 @@ All of finsilo's apply. The ones most likely to bite:
 ## Suggested next work
 
 1. Phase 2 verification (verifier): `check-ci-local.sh`, Android Studio path, release-build OCR smoke, PR, issues sync, 0.3.0. MS-020-T3 (lab review screen, record lab section, `.maestro/lab_review.yaml`) is done.
-2. `RecordDetailViewModel` still holds the record, thumbnails and lab rows until the next unlock (no `onVaultClosed` wipe); the Phase 1 retention follow-up named in the MS-020 critical review covers it.
+2. Every record screen that holds decrypted state now wipes on `onVaultClosed` (viewer, edit form, detail, list). The lab review view model follows the same rule; keep it for any new screen.
 3. Tag `v0.2.0` once the release signing secrets are configured.
 
 ## Recent history
