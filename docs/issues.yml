@@ -406,7 +406,7 @@ milestones:
   - name: Phase 4 — Medication
     epics:
       - id: MS-040
-        status: open
+        status: done
         title: Medication reminders and refill estimates
         overview:
           problem: >-
@@ -439,16 +439,16 @@ milestones:
           - Notification actions that log a dose on Android 8-11 (Snooze only there; owner decision)
         tasks:
           - id: MS-040-T0
-            status: open
+            status: done
             title: Spike reminder delivery, exact-alarm states and lock-screen actions on API 36/37
           - id: MS-040-T1
-            status: open
+            status: done
             title: Medication, schedule, dose log and stock model
           - id: MS-040-T2
-            status: open
+            status: done
             title: Exact-alarm reminders and refill notifications
           - id: MS-040-T3
-            status: open
+            status: done
             title: Medication, today, history, stock and reminder settings screens
 
   - name: Phase 5 — Calendar
