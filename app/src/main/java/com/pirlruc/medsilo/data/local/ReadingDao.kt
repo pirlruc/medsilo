@@ -52,6 +52,10 @@ interface ReadingDao {
     )
     fun observeWindow(kind: String, fromMs: Long, toMs: Long, limit: Int): Flow<List<ReadingEntity>>
 
+    /** One reading by id; null when it is gone. */
+    @Query("SELECT * FROM reading WHERE id = :id")
+    fun observeById(id: String): Flow<ReadingEntity?>
+
     @Query("SELECT MAX(measured_at) FROM reading WHERE kind = :kind AND source = :source")
     suspend fun lastMeasuredAt(kind: String, source: String): Long?
 

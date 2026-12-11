@@ -6,6 +6,7 @@ import com.pirlruc.medsilo.data.local.ReadingEntity
 import com.pirlruc.medsilo.data.local.ReadingMapper
 import com.pirlruc.medsilo.domain.lab.AnalyteCatalogue
 import com.pirlruc.medsilo.domain.reading.GlucoseDisplay
+import com.pirlruc.medsilo.domain.reading.Reading
 import com.pirlruc.medsilo.domain.reading.ReadingDraft
 import com.pirlruc.medsilo.domain.reading.ReadingKind
 import com.pirlruc.medsilo.domain.reading.ReadingSource
@@ -43,6 +44,9 @@ class ReadingRepository(
         readings.observeWindow(kind.name, fromMs, toMs, MAX_WINDOW_ROWS + 1).map { rows ->
             ReadingWindow(rows.take(MAX_WINDOW_ROWS).mapNotNull(ReadingMapper::toDomain), truncated = rows.size > MAX_WINDOW_ROWS)
         }
+
+    /** One reading, for the edit form; null when it is gone or its stored row does not read back. */
+    fun observeReading(id: String): Flow<Reading?> = readings.observeById(id).map { row -> row?.let(ReadingMapper::toDomain) }
 
     /** The glucose setting; the defaults while there is no row or the stored row is invalid. */
     fun observeSetting(): Flow<GlucoseSetting> = settings.observe().map { row ->

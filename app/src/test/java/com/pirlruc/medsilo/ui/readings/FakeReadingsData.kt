@@ -72,6 +72,11 @@ internal class FakeReadingsData : ReadingsData {
         }.collect { emit(it) }
     }
 
+    override fun observeReading(id: String): Flow<Reading?> = flow {
+        failWindow?.let { throw it }
+        readings.map { list -> list.firstOrNull { it.id == id } }.collect { emit(it) }
+    }
+
     override fun observeSetting(): Flow<GlucoseSetting> = setting
 
     override fun observeRecentImports(): Flow<List<ImportBatch>> = batches

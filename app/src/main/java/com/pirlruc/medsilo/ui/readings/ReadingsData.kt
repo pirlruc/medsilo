@@ -10,6 +10,7 @@ import com.pirlruc.medsilo.data.ReadingRepository
 import com.pirlruc.medsilo.data.ReadingSaveResult
 import com.pirlruc.medsilo.data.ReadingWindow
 import com.pirlruc.medsilo.data.SettingSaveResult
+import com.pirlruc.medsilo.domain.reading.Reading
 import com.pirlruc.medsilo.domain.reading.ReadingDraft
 import com.pirlruc.medsilo.domain.reading.ReadingKind
 import com.pirlruc.medsilo.domain.reading.ReadingSource
@@ -24,6 +25,9 @@ import kotlinx.coroutines.flow.Flow
 interface ReadingsData {
     /** Readings of [kind] with `fromMs <= measured_at < toMs`, oldest first, capped; see [ReadingWindow.truncated]. */
     fun observeWindow(kind: ReadingKind, fromMs: Long, toMs: Long): Flow<ReadingWindow>
+
+    /** One reading by id; null when it is gone. */
+    fun observeReading(id: String): Flow<Reading?>
 
     fun observeSetting(): Flow<GlucoseSetting>
 
@@ -55,6 +59,8 @@ interface ReadingsData {
 class RepositoryReadings(private val repository: ReadingRepository) : ReadingsData {
     override fun observeWindow(kind: ReadingKind, fromMs: Long, toMs: Long): Flow<ReadingWindow> =
         repository.observeWindow(kind, fromMs, toMs)
+
+    override fun observeReading(id: String): Flow<Reading?> = repository.observeReading(id)
 
     override fun observeSetting(): Flow<GlucoseSetting> = repository.observeSetting()
 

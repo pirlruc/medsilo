@@ -146,6 +146,15 @@ class ReadingRepositoryTest {
     }
 
     @Test
+    fun oneReadingIsObservedByIdUntilItIsDeleted() = runBlocking {
+        val id = (repo.saveManual(null, glucose(null, value = "101")) as ReadingSaveResult.Saved).id
+        assertEquals(BigDecimal("101"), RepositoryReadings(repo).observeReading(id).first()?.value)
+        repo.delete(id)
+        assertNull(repo.observeReading(id).first())
+        assertNull(repo.observeReading("missing").first())
+    }
+
+    @Test
     fun twoIdenticalManualReadingsAreBothKept() = runBlocking {
         repo.saveManual(null, glucose(null))
         repo.saveManual(null, glucose(null))
