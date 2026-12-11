@@ -3,8 +3,10 @@ package com.pirlruc.medsilo.ui.records
 import androidx.lifecycle.ViewModel
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.files.ImportFailure
+import com.pirlruc.medsilo.domain.reading.ReadingKind
 import com.pirlruc.medsilo.domain.record.RecordIssue
 import com.pirlruc.medsilo.domain.record.RecordType
+import com.pirlruc.medsilo.ui.imports.ImportOrigin
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.element
 import io.kotest.property.arbitrary.list
@@ -64,6 +66,27 @@ class RecordsNavTest {
             var stack = RecordsNav.start(key())
             pushes.forEach { stack = RecordsNav.push(stack, it, key()) }
             assertEquals(stack, RecordsNav.decode(RecordsNav.encode(stack)) { "fresh" })
+        }
+    }
+
+    @Test
+    fun theTrendReadingAndImportRoutesRoundTripAndHaveNoRecord() {
+        val routes = listOf(
+            RecordsRoute.Trends,
+            RecordsRoute.TrendDetail("glucose"),
+            RecordsRoute.Readings,
+            RecordsRoute.ReadingEdit(ReadingKind.GLUCOSE, null),
+            RecordsRoute.ReadingEdit(ReadingKind.BLOOD_PRESSURE, "id-1"),
+            RecordsRoute.Import(ImportOrigin.FILE),
+            RecordsRoute.Import(ImportOrigin.HEALTH_CONNECT),
+        )
+        var stack = RecordsNav.start(key())
+        routes.forEach { stack = RecordsNav.push(stack, it, key()) }
+        assertEquals(stack, RecordsNav.decode(RecordsNav.encode(stack)) { "fresh" })
+        assertEquals(stack, RecordsNav.closeRecord(stack, "r1"))
+        val fresh = RecordsNav.start("fresh")
+        listOf("a|reading|NOPE|", "a|import|NOPE", "a|trend", "a|trends|x", "a|readings|x", "a|reading|GLUCOSE").forEach { line ->
+            assertEquals(fresh, RecordsNav.decode(listOf("k|list", line)) { "fresh" })
         }
     }
 

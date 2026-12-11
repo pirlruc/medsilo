@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -25,13 +26,14 @@ import com.pirlruc.medsilo.domain.lab.LabFlag
 import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.ui.records.TouchTarget
 import com.pirlruc.medsilo.ui.records.currentLocale
+import com.pirlruc.medsilo.ui.trends.TrendsTags
 
 /**
  * The confirmed lab values of a record: name, value and unit, the lab's printed range, and where the value sits
  * against that printed range only. Neutral styling and no interpretation (Q12); the disclaimer closes the section.
  */
 @Composable
-fun LabResultsSection(rows: List<LabResult>, onEdit: () -> Unit) {
+fun LabResultsSection(rows: List<LabResult>, onEdit: () -> Unit, onTrend: (analyteId: String) -> Unit = {}) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag(LabTags.RESULTS), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.lab_results), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -51,14 +53,14 @@ fun LabResultsSection(rows: List<LabResult>, onEdit: () -> Unit) {
         }
         rows.forEachIndexed { index, row ->
             if (index > 0) HorizontalDivider()
-            ResultLine(index, row)
+            ResultLine(index, row, onTrend)
         }
         Disclaimer()
     }
 }
 
 @Composable
-private fun ResultLine(index: Int, row: LabResult) {
+private fun ResultLine(index: Int, row: LabResult, onTrend: (String) -> Unit) {
     val locale = currentLocale()
     // One merged node, so a screen reader reads the row as a single line.
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(LabTags.result(index))) {
@@ -79,6 +81,12 @@ private fun ResultLine(index: Int, row: LabResult) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
+        }
+    }
+    row.analyteId?.let { analyteId ->
+        TextButton(onClick = { onTrend(analyteId) }, modifier = Modifier.heightIn(min = TouchTarget).testTag(TrendsTags.link(analyteId))) {
+            Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null)
+            Text(stringResource(R.string.lab_see_trend), modifier = Modifier.padding(start = 8.dp))
         }
     }
 }

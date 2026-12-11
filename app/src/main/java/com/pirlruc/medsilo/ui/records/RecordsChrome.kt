@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,7 +98,8 @@ internal fun ErrorState(message: String, onRetry: () -> Unit) {
 internal fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag(RecordsTags.CONFIRM),
+        // A dialog is its own window, so it does not inherit the app root's resource-id setting (CUI-A11Y-001).
+        modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(RecordsTags.CONFIRM),
         title = { Text(title) },
         text = {
             SecureFlagPolicy.SecureOn()

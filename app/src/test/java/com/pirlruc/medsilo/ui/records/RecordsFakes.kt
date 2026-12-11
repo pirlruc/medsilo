@@ -160,9 +160,18 @@ internal class FakeRecordsData : RecordsData {
         labResults.map { rows -> rows.filter { it.recordId == recordId } }.collect { emit(it) }
     }
 
-    override fun observeTrendable(): Flow<List<TrendableAnalyte>> = trendable
+    /** Thrown by [observeTrendable] and [observeTrend] when set. */
+    var failTrends: Throwable? = null
 
-    override fun observeTrend(analyteId: String): Flow<Trend?> = trends.map { it[analyteId] }
+    override fun observeTrendable(): Flow<List<TrendableAnalyte>> = flow {
+        failTrends?.let { throw it }
+        trendable.collect { emit(it) }
+    }
+
+    override fun observeTrend(analyteId: String): Flow<Trend?> = flow {
+        failTrends?.let { throw it }
+        trends.map { it[analyteId] }.collect { emit(it) }
+    }
 
     override suspend fun saveLabReview(request: LabReviewSave): LabSaveResult {
         gate?.await()
