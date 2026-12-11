@@ -45,6 +45,7 @@ targets=(
   com.pirlruc.medsilo.domain.record.file.AttachmentFuzz
   com.pirlruc.medsilo.domain.lab.LabReportFuzz
   com.pirlruc.medsilo.domain.lab.DecimalParserFuzz
+  com.pirlruc.medsilo.domain.lab.ExifOrientationFuzz
 )
 for class_name in "${targets[@]}"; do
   class_file="$(find "${OUT}/classpath" -name "${class_name##*.}.class" | head -n 1)"
