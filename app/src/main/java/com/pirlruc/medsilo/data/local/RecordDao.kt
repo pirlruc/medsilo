@@ -48,7 +48,15 @@ interface RecordDao {
     ): Flow<List<RecordFull>>
 
     @Transaction
-    @Query("SELECT r.* FROM record r WHERE r.rowid IN (SELECT rowid FROM record_fts WHERE record_fts MATCH :match) AND $FILTER $ORDER")
+    @Query(
+        """
+        SELECT r.* FROM record r
+        WHERE (r.rowid IN (SELECT rowid FROM record_fts WHERE record_fts MATCH :match)
+               OR r.id IN (SELECT a.record_id FROM attachment a
+                           WHERE a.rowid IN (SELECT rowid FROM attachment_fts WHERE attachment_fts MATCH :match)))
+        AND $FILTER $ORDER
+        """,
+    )
     fun observeMatching(
         match: String,
         typeCount: Int,

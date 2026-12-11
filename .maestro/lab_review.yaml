@@ -1,0 +1,83 @@
+# CUI-TEST-002: read lab values from a synthetic report image, confirm them, and find the record by a word of the report.
+# Run with scripts/run-maestro.sh, which installs the debug build and pushes
+# fixtures/synthetic/labs/synthetic-lab-report.png to the device's Download folder first.
+# Emulator OCR varies, so the flow asserts only that at least one row was proposed and saved.
+# Synthetic data only: no real person, record, or document.
+appId: com.pirlruc.medsilo
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+- tapOn:
+    id: person_row_default
+- assertVisible:
+    id: records_empty
+- tapOn:
+    id: records_add
+# The type chips scroll sideways; Lab panel is off screen at first.
+- swipe:
+    from:
+      id: edit_type
+    direction: LEFT
+- tapOn:
+    id: edit_type_lab_panel
+- tapOn:
+    id: edit_field_title
+- inputText: "Synthetic panel"
+- hideKeyboard
+- tapOn:
+    id: edit_save
+- assertVisible:
+    id: lab_results_empty
+# Document picker (system UI): the pushed synthetic PNG is listed under Recent or Download.
+- tapOn:
+    id: record_add_file
+# The picker may reopen in Download, where other files can push the fixture below the fold.
+- scrollUntilVisible:
+    element:
+      text: "synthetic-lab-report.png"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    text: "synthetic-lab-report.png"
+- extendedWaitUntil:
+    visible:
+      id: record_notice
+    timeout: 20000
+- tapOn:
+    id: "attachment_read_[0-9a-f-]{36}"
+- assertVisible:
+    id: lab_review_screen
+- extendedWaitUntil:
+    visible:
+      id: lab_row_0
+    timeout: 60000
+- tapOn:
+    id: lab_confirm
+- extendedWaitUntil:
+    visible:
+      id: lab_result_0
+    timeout: 20000
+- assertVisible:
+    id: lab_disclaimer
+- tapOn:
+    id: records_back
+# "generated" appears only in the report text, which the review saved for search.
+- tapOn:
+    id: records_search
+- inputText: "generated"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "record_row_[0-9a-f-]{36}"
+    timeout: 10000

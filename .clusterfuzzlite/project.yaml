@@ -5,3 +5,6 @@ fuzz_targets:
   - com.pirlruc.medsilo.domain.person.PersonRegistryFuzz
   - com.pirlruc.medsilo.domain.lock.SlotBlobFuzz
   - com.pirlruc.medsilo.domain.record.file.AttachmentFuzz
+  - com.pirlruc.medsilo.domain.lab.LabReportFuzz
+  - com.pirlruc.medsilo.domain.lab.DecimalParserFuzz
+  - com.pirlruc.medsilo.domain.lab.ExifOrientationFuzz

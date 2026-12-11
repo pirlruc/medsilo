@@ -34,7 +34,7 @@ fun AttachmentViewerScreen(state: AttachmentViewerUiState, onEvent: (AttachmentV
     Column(Modifier.fillMaxSize().testTag(RecordsTags.VIEWER)) {
         Box(Modifier.padding(horizontal = 16.dp)) { RecordsTopBar(stringResource(R.string.viewer_title), onBack) }
         when (val content = state.content) {
-            ViewerContent.Loading -> LoadingState()
+            ViewerContent.Loading, ViewerContent.Closed -> LoadingState()
             ViewerContent.Missing -> MessageState(stringResource(R.string.viewer_missing), RecordsTags.MISSING)
             ViewerContent.Failed -> ErrorState(stringResource(R.string.viewer_failed)) { onEvent(AttachmentViewerEvent.Retry) }
             is ViewerContent.Image -> Image(

@@ -25,7 +25,7 @@ Version 0.1.0 has none: no internet permission, no server, no file import. Later
 
 | Interface | Phase | Direction |
 | --- | --- | --- |
-| Document picker and camera / ML Kit Document Scanner | 1–2 | In |
+| Document picker and camera (no Play-services document scanner) | 1–2 | In |
 | ML Kit text recognition (bundled, on-device) | 2 | Local |
 | Health Connect (read only) and meter CSV files | 3 | In |
 | `CalendarContract` device calendars and `.ics` files | 5 | Out |

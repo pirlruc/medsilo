@@ -313,7 +313,7 @@ milestones:
   - name: Phase 2 — OCR & lab parsing
     epics:
       - id: MS-020
-        status: open
+        status: done
         title: On-device OCR and lab-report parsing
         overview:
           problem: >-
@@ -324,12 +324,15 @@ milestones:
             and let the user review and confirm before anything is saved.
         decision: >-
           In the context of digitising Portuguese lab reports, facing the
-          privacy cost of cloud OCR, we decided ML Kit document scanning and
-          bundled text recognition on the device with a rule-based analyte
-          parser and a mandatory review step, to achieve offline extraction the
-          user verifies, accepting lower accuracy than a cloud model on messy scans.
+          privacy cost of cloud OCR, we decided bundled on-device ML Kit text
+          recognition over photos and PDFs imported with the existing picker and
+          camera, with a rule-based analyte parser and a mandatory review step,
+          to achieve offline extraction the user verifies with no network
+          permission, accepting lower accuracy than a cloud model, no auto-crop
+          or deskew, and the ML Kit Terms of Service licence (SC-LIC-001 deviation).
         out_of_scope:
           - Cloud or LLM extraction (rejected for privacy)
+          - Play-services document scanner (images pass through another process; needs Play services)
         acceptance_criteria:
           - No image or text leaves the device
           - An analyte catalogue maps pt and en names and aliases to a canonical unit
@@ -340,18 +343,24 @@ milestones:
           - APP-DATA-001
         tasks:
           - id: MS-020-T1
-            status: open
+            status: done
             title: Analyte catalogue and lab-report text parser in :domain
             verification:
               - ./gradlew :domain:test
           - id: MS-020-T2
-            status: open
-            title: Document scanner and text recognition integration
+            status: done
+            title: On-device text recognition over stored attachments, lab results data and search
             verification:
               - Emulator smoke scans a synthetic report
           - id: MS-020-T3
-            status: open
+            status: done
             title: Review-and-confirm screen for proposed lab rows
+          - id: MS-020-T4
+            status: done
+            title: Wipe decrypted state from record screens when the vault closes
+            verification:
+              - Lock eviction or a person switch clears the viewer bitmap and the unsaved edit draft (view model tests)
+              - ./gradlew :app:testDebugUnitTest :app:koverVerifyDebug
 
   - name: Phase 3 — Trends & glucose
     epics:

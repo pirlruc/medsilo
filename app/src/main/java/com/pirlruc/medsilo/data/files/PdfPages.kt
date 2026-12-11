@@ -1,4 +1,4 @@
-package com.pirlruc.medsilo.ui.records
+package com.pirlruc.medsilo.data.files
 
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -15,6 +15,9 @@ interface PdfPages {
 
     /** Page [index] scaled to [widthPx], or null when it cannot be rendered. */
     suspend fun render(index: Int, widthPx: Int): Bitmap?
+
+    /** Page [index] on a white background, scaled so its longer side is [longSidePx], or null when it cannot be rendered. */
+    suspend fun renderLongSide(index: Int, longSidePx: Int): Bitmap?
 
     suspend fun close()
 }
@@ -40,6 +43,22 @@ class PdfRendererPages private constructor(private val renderer: PdfRenderer, pr
         }
     }
 
+    override suspend fun renderLongSide(index: Int, longSidePx: Int): Bitmap? = withContext(dispatcher) {
+        if (closed || index !in 0 until pageCount) return@withContext null
+        renderer.openPage(index).use { page ->
+            val long = longSidePx.coerceIn(1, MAX_LONG_SIDE).toLong()
+            val pageWidth = page.width.coerceAtLeast(1)
+            val pageHeight = page.height.coerceAtLeast(1)
+            val longer = maxOf(pageWidth, pageHeight)
+            val width = (pageWidth * long / longer).toInt().coerceIn(1, MAX_LONG_SIDE)
+            val height = (pageHeight * long / longer).toInt().coerceIn(1, MAX_LONG_SIDE)
+            createBitmap(width, height).also { bitmap ->
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            }
+        }
+    }
+
     override suspend fun close() = withContext(dispatcher) {
         if (!closed) {
             closed = true
@@ -49,6 +68,7 @@ class PdfRendererPages private constructor(private val renderer: PdfRenderer, pr
 
     companion object {
         private const val MAX_WIDTH = 2048
+        private const val MAX_LONG_SIDE = 2560
 
         /** Open [descriptor] on [dispatcher]; the descriptor is closed when this fails. */
         suspend fun open(descriptor: ParcelFileDescriptor, dispatcher: CoroutineDispatcher): PdfPages? = withContext(dispatcher) {

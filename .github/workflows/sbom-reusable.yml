@@ -24,6 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-daemon :app:assembleDebug
+          python3 scripts/check-merged-manifest.py
           bash scripts/run-syft-sbom.sh
           bash scripts/run-osv-scanner.sh
           bash scripts/run-grype.sh

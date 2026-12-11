@@ -4,10 +4,14 @@ import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pirlruc.medsilo.data.files.PdfPages
+import com.pirlruc.medsilo.data.files.SampledDecoder
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MediaType
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +35,9 @@ sealed interface ViewerContent {
 
     /** Decrypting, decoding, or rendering failed; partial output was discarded. */
     data object Failed : ViewerContent
+
+    /** The vault closed (lock, eviction, person switch): the decrypted pixels are dropped and nothing reopens. Terminal. */
+    data object Closed : ViewerContent
 
     data class Image(val bitmap: Bitmap) : ViewerContent
 
@@ -66,13 +73,37 @@ class AttachmentViewerViewModel(
 ) : ViewModel() {
     private val _state = MutableStateFlow(AttachmentViewerUiState())
     val state: StateFlow<AttachmentViewerUiState> = _state.asStateFlow()
+
+    @Volatile
     private var job: Job? = null
-    private var pages: PdfPages? = null
+    private val pages = AtomicReference<PdfPages?>(null)
     private var page = 0
     private var stopped = false
 
+    /** Wipes the decrypted content when the vault closes. Declared last so [wipe] sees fully built fields. */
+    private val closeHandle: DisposableHandle
+
     init {
+        closeHandle = data.onVaultClosed(::wipe)
         open()
+    }
+
+    private fun isClosed(): Boolean = _state.value.content === ViewerContent.Closed
+
+    /** Applies [change] unless the viewer was wiped: [ViewerContent.Closed] is terminal. */
+    private fun settle(change: (AttachmentViewerUiState) -> AttachmentViewerUiState) {
+        _state.update { if (it.content === ViewerContent.Closed) it else change(it) }
+    }
+
+    /**
+     * Runs on the vault dispatcher when the vault closes. Replaces the state at once, so no decoded image or page
+     * stays reachable from here (the bitmaps are dropped, not recycled: the screen may still be drawing one), and
+     * stops the work in flight.
+     */
+    private fun wipe() {
+        _state.value = AttachmentViewerUiState(ViewerContent.Closed)
+        job?.cancel()
+        releasePages()
     }
 
     fun onEvent(event: AttachmentViewerEvent) {
@@ -89,18 +120,19 @@ class AttachmentViewerViewModel(
     }
 
     private fun open() {
+        if (isClosed()) return
         job?.cancel()
         releasePages()
-        _state.update { it.copy(content = ViewerContent.Loading) }
+        settle { it.copy(content = ViewerContent.Loading) }
         job = viewModelScope.launch {
             val info = find()
-            _state.update { it.copy(mediaType = info?.mediaType) }
+            settle { it.copy(mediaType = info?.mediaType) }
             val content = when {
                 info == null -> ViewerContent.Missing
                 info.mediaType.isImage -> decodeImage(info)
                 else -> openPdf(info)
             }
-            _state.update { it.copy(content = content) }
+            settle { it.copy(content = content) }
         }
     }
 
@@ -123,26 +155,34 @@ class AttachmentViewerViewModel(
             release(opened)
             return ViewerContent.Loading
         }
-        pages = opened
-        if (opened.pageCount <= 0) return ViewerContent.Failed
-        page = page.coerceIn(0, opened.pageCount - 1)
-        return rendered(opened)
+        pages.set(opened)
+        return when {
+            isClosed() -> {
+                releasePages()
+                ViewerContent.Closed
+            }
+            opened.pageCount <= 0 -> ViewerContent.Failed
+            else -> {
+                page = page.coerceIn(0, opened.pageCount - 1)
+                rendered(opened)
+            }
+        }
     }
 
     private suspend fun rendered(open: PdfPages): ViewerContent =
         open.render(page, widthPx)?.let { ViewerContent.Pdf(open.pageCount, page, it) } ?: ViewerContent.Failed
 
     private fun turn(delta: Int) {
-        val open = pages ?: return
+        val open = pages.get() ?: return
         val current = _state.value.content as? ViewerContent.Pdf ?: return
         val next = current.page + delta
         if (next !in 0 until current.pageCount) return
         page = next
-        _state.update { it.copy(content = current.copy(page = next, bitmap = null)) }
+        settle { it.copy(content = current.copy(page = next, bitmap = null)) }
         job?.cancel()
         job = viewModelScope.launch {
             val content = rendered(open)
-            _state.update { it.copy(content = content) }
+            settle { it.copy(content = content) }
         }
     }
 
@@ -152,12 +192,11 @@ class AttachmentViewerViewModel(
         stopped = true
         job?.cancel()
         releasePages()
-        _state.update { it.copy(content = ViewerContent.Loading) }
+        settle { it.copy(content = ViewerContent.Loading) }
     }
 
     private fun releasePages() {
-        pages?.let(::release)
-        pages = null
+        pages.getAndSet(null)?.let(::release)
     }
 
     private fun release(open: PdfPages) {
@@ -165,6 +204,7 @@ class AttachmentViewerViewModel(
     }
 
     override fun onCleared() {
+        closeHandle.dispose()
         releasePages()
     }
 

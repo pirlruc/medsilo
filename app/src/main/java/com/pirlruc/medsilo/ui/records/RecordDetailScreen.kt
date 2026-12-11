@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,6 +50,9 @@ import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordDetails
+import com.pirlruc.medsilo.domain.record.RecordType
+import com.pirlruc.medsilo.ui.records.lab.LabResultsSection
+import com.pirlruc.medsilo.ui.records.lab.LabTags
 
 @Composable
 fun RecordDetailScreen(
@@ -57,6 +62,7 @@ fun RecordDetailScreen(
     onOpenFile: (String) -> Unit,
     onPickFile: () -> Unit,
     onTakePhoto: () -> Unit,
+    onLab: (attachmentId: String?) -> Unit,
     onBack: () -> Unit,
 ) {
     val record = (state.record as? Load.Ready)?.value
@@ -77,7 +83,7 @@ fun RecordDetailScreen(
             is Load.Ready -> if (load.value == null) {
                 MessageState(stringResource(R.string.record_missing), RecordsTags.MISSING)
             } else {
-                val actions = FileActions(onOpenFile, onPickFile, onTakePhoto)
+                val actions = FileActions(onOpenFile, onPickFile, onTakePhoto, onLab)
                 RecordBody(load.value, state, onEvent, actions)
             }
         }
@@ -85,8 +91,8 @@ fun RecordDetailScreen(
     state.confirm?.let { ConfirmFor(it, onEvent) }
 }
 
-/** What the files section can do; grouped to keep parameter lists short. */
-private class FileActions(val open: (String) -> Unit, val pick: () -> Unit, val photo: () -> Unit)
+/** What the files and lab sections can do; grouped to keep parameter lists short. [lab] null is "Edit values". */
+private class FileActions(val open: (String) -> Unit, val pick: () -> Unit, val photo: () -> Unit, val lab: (String?) -> Unit)
 
 @Composable
 private fun ConfirmFor(confirm: DetailConfirm, onEvent: (RecordDetailEvent) -> Unit) {
@@ -110,12 +116,17 @@ private fun RecordBody(record: MedicalRecord, state: RecordDetailUiState, onEven
         modifier = Modifier.fillMaxSize(),
     ) {
         full { Facts(record) }
+        if (record.type == RecordType.LAB_PANEL || state.labResults.isNotEmpty()) {
+            full { LabResultsSection(state.labResults) { actions.lab(null) } }
+        }
         full { FilesHeader(state, onEvent, actions) }
         if (record.attachments.isEmpty()) {
             full { Text(stringResource(R.string.record_no_files), style = MaterialTheme.typography.bodyMedium) }
         }
         items(record.attachments, key = { it.id }) { info ->
-            AttachmentTile(info, state.thumbnails[info.id], { actions.open(info.id) }) { onEvent(RecordDetailEvent.RequestRemove(info.id)) }
+            AttachmentTile(info, state.thumbnails[info.id], TileActions({ actions.open(info.id) }, { actions.lab(info.id) })) {
+                onEvent(RecordDetailEvent.RequestRemove(info.id))
+            }
         }
     }
 }
@@ -215,10 +226,13 @@ private fun Notice(notice: DetailNotice, onEvent: (RecordDetailEvent) -> Unit) {
     }
 }
 
+/** Open a file, or read its lab values. */
+private class TileActions(val open: () -> Unit, val read: () -> Unit)
+
 @Composable
-private fun AttachmentTile(info: AttachmentInfo, thumbnail: Bitmap?, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun AttachmentTile(info: AttachmentInfo, thumbnail: Bitmap?, actions: TileActions, onRemove: () -> Unit) {
     val description = stringResource(if (info.mediaType.isImage) R.string.attachment_image_desc else R.string.attachment_pdf_desc)
-    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen).testTag(RecordsTags.attachment(info.id))) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = actions.open).testTag(RecordsTags.attachment(info.id))) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
             if (thumbnail != null) {
                 Image(
@@ -234,18 +248,18 @@ private fun AttachmentTile(info: AttachmentInfo, thumbnail: Bitmap?, onOpen: () 
                     modifier = Modifier.size(48.dp),
                 )
             }
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.align(Alignment.TopEnd).testTag(RecordsTags.removeAttachment(info.id)),
-            ) {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.attachment_remove),
-                        modifier = Modifier.padding(4.dp),
-                    )
-                }
-            }
+            TileButton(
+                Icons.Filled.Close,
+                R.string.attachment_remove,
+                Modifier.align(Alignment.TopEnd).testTag(RecordsTags.removeAttachment(info.id)),
+                onRemove,
+            )
+            TileButton(
+                Icons.Filled.DocumentScanner,
+                R.string.lab_read_values,
+                Modifier.align(Alignment.TopStart).testTag(LabTags.read(info.id)),
+                actions.read,
+            )
         }
         Text(
             info.displayName ?: description,
@@ -254,5 +268,14 @@ private fun AttachmentTile(info: AttachmentInfo, thumbnail: Bitmap?, onOpen: () 
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(8.dp),
         )
+    }
+}
+
+@Composable
+private fun TileButton(icon: ImageVector, label: Int, modifier: Modifier, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = modifier) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)) {
+            Icon(icon, contentDescription = stringResource(label), modifier = Modifier.padding(4.dp))
+        }
     }
 }

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+### Added
+
+- Read lab values from a photo or PDF already attached to a record, using on-device text recognition (MS-020). The app shows the proposed rows to review, edit, accept or remove; nothing is saved until you confirm.
+- A catalogue of 69 common lab tests with Portuguese and English names and exact unit conversions. Out-of-range flags only repeat the range printed by the lab.
+- Lab results on the record detail screen, and search over the text of a confirmed report.
+
+### Changed
+
+- The app declares no network permission. The ML Kit telemetry libraries are present but cannot send anything.
+- Record screens clear decrypted data when the app locks out or switches person (MS-020-T4).
+- A database that fails to open leaves the app fully locked with a fixed message.
+- The licence gate honours the recorded SC-LIC-001 deviation for the ML Kit and Play services libraries through `config/license-exemptions.yml`.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

@@ -91,6 +91,16 @@ class RecordDetailViewModelTest {
     }
 
     @Test
+    fun showsTheRecordsLabValuesAndNoneWhenTheyCannotBeRead() {
+        data.records.value = listOf(RecordSamples.record())
+        val row = com.pirlruc.medsilo.ui.records.lab.LabSamples.stored(0)
+        data.labResults.value = listOf(row, row.copy(id = "other", recordId = "r2"))
+        assertEquals(listOf(row), model().state.value.labResults)
+        data.failLabResults = IllegalStateException("closed")
+        assertEquals(emptyList<Any>(), model().state.value.labResults)
+    }
+
+    @Test
     fun cachedThumbnailsSkipDecoding() {
         val png = RecordSamples.attachment("img", type = MediaType.PNG)
         val cache = ThumbnailCache()
@@ -244,5 +254,34 @@ class RecordDetailViewModelTest {
         model.onEvent(RecordDetailEvent.Confirm)
         assertTrue(model.state.value.closed)
         assertEquals(listOf("r1", "r1"), data.deleted)
+    }
+
+    @Test
+    fun aClosedVaultDropsTheRecordLabRowsAndThumbnailsAndIgnoresLateEmissions() {
+        val png = RecordSamples.attachment("img", type = MediaType.PNG)
+        data.streams["img"] = syntheticPng()
+        data.records.value = listOf(RecordSamples.record(attachments = listOf(png)))
+        val row = com.pirlruc.medsilo.ui.records.lab.LabSamples.stored(0)
+        data.labResults.value = listOf(row)
+        val model = model()
+        assertTrue(model.state.value.thumbnails.isNotEmpty() && model.state.value.labResults.isNotEmpty())
+        data.closeVault()
+        val wiped = model.state.value
+        assertEquals(RecordDetailUiState(wiped = true), wiped)
+        data.records.value = listOf(RecordSamples.record(title = "Late"))
+        data.labResults.value = listOf(row, row.copy(id = "late"))
+        model.onEvent(RecordDetailEvent.RequestDelete)
+        model.onEvent(RecordDetailEvent.Retry)
+        assertEquals(wiped, model.state.value)
+        assertTrue(data.deleted.isEmpty())
+    }
+
+    @Test
+    fun clearingTheDetailViewModelDisposesTheWatcher() {
+        val store = androidx.lifecycle.ViewModelStore()
+        createdIn(store) { model() }
+        assertEquals(1, data.watchers)
+        store.clear()
+        assertEquals(0, data.watchers)
     }
 }

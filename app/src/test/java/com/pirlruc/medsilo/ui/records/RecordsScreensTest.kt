@@ -140,6 +140,7 @@ class RecordsScreensTest {
             { calls += "file:$it" },
             { calls += "pick" },
             { calls += "photo" },
+            { calls += "lab:$it" },
             { calls += "back" },
         )
     }
@@ -199,7 +200,7 @@ class RecordsScreensTest {
     @Test
     fun detailFactsOfEveryType() {
         var details: RecordDetails by mutableStateOf(RecordDetails.Other)
-        show { RecordDetailScreen(RecordDetailUiState(record = Load.Ready(RecordSamples.record(details = details))), {}, {}, {}, {}, {}, {}) }
+        show { RecordDetailScreen(RecordDetailUiState(record = Load.Ready(RecordSamples.record(details = details))), {}, {}, {}, {}, {}, {}, {}) }
         listOf(
             RecordDetails.Vaccine("1st dose", "LOT-1"),
             RecordDetails.Consultation(null, null),
@@ -215,7 +216,7 @@ class RecordsScreensTest {
     @Test
     fun confirmDialogsForRecordAndFile() {
         var confirm: DetailConfirm by mutableStateOf(DetailConfirm.DeleteRecord)
-        show { RecordDetailScreen(RecordDetailUiState(record = Load.Ready(RecordSamples.record()), confirm = confirm), { calls += it }, {}, {}, {}, {}, {}) }
+        show { RecordDetailScreen(RecordDetailUiState(record = Load.Ready(RecordSamples.record()), confirm = confirm), { calls += it }, {}, {}, {}, {}, {}, {}) }
         click(RecordsTags.CONFIRM_YES)
         confirm = DetailConfirm.RemoveAttachment("a1")
         click(RecordsTags.CONFIRM_NO)

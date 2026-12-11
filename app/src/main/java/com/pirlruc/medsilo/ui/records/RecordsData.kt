@@ -4,16 +4,25 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.pirlruc.medsilo.AppContainer
 import com.pirlruc.medsilo.data.AttachResult
+import com.pirlruc.medsilo.data.LabReviewSave
+import com.pirlruc.medsilo.data.LabSaveResult
 import com.pirlruc.medsilo.data.RecordRepository
 import com.pirlruc.medsilo.data.SaveResult
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportSource
+import com.pirlruc.medsilo.data.files.PdfRendererPages
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.data.ocr.LabScanner
+import com.pirlruc.medsilo.data.ocr.MlKitTextRecognizer
+import com.pirlruc.medsilo.data.ocr.PageRasterizer
+import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordDraft
 import com.pirlruc.medsilo.domain.record.RecordQuery
 import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.Flow
 
 /** What the records screens read and write. [RepositoryRecords] is the production one; tests pass fakes. */
@@ -36,6 +45,18 @@ interface RecordsData {
     fun openStream(info: AttachmentInfo): InputStream?
 
     suspend fun openPdf(info: AttachmentInfo): ParcelFileDescriptor?
+
+    /** Confirmed lab results of a record by display order. */
+    fun observeLabResults(recordId: String): Flow<List<LabResult>>
+
+    /** Saves a lab review in one transaction; anything but `Saved` wrote nothing. */
+    suspend fun saveLabReview(request: LabReviewSave): LabSaveResult
+
+    /** Runs [block] as a vault child that a lock, person switch, or the caller's cancellation cancels. */
+    suspend fun <T> inVaultCancellable(block: suspend () -> T): T
+
+    /** Runs [action] once, off the main thread, when the vault closes or the handle is disposed. It must not block. */
+    fun onVaultClosed(action: () -> Unit): DisposableHandle
 }
 
 /** Forwards every call to the open person's [RecordRepository]. */
@@ -57,6 +78,14 @@ class RepositoryRecords(private val repository: RecordRepository) : RecordsData 
     override fun openStream(info: AttachmentInfo): InputStream? = repository.openStream(info)
 
     override suspend fun openPdf(info: AttachmentInfo): ParcelFileDescriptor? = repository.openPdf(info)
+
+    override fun observeLabResults(recordId: String): Flow<List<LabResult>> = repository.observeLabResults(recordId)
+
+    override suspend fun saveLabReview(request: LabReviewSave): LabSaveResult = repository.saveLabReview(request)
+
+    override suspend fun <T> inVaultCancellable(block: suspend () -> T): T = repository.inVaultCancellable(block)
+
+    override fun onVaultClosed(action: () -> Unit): DisposableHandle = repository.onVaultClosed(action)
 }
 
 /**
@@ -69,6 +98,8 @@ class RecordsSession(
     val importer: (Uri) -> ImportSource,
     val capture: CaptureFiles,
     val thumbnails: ThumbnailCache,
+    /** Reads lab values from an attachment. Built from the same repository as [data], so a switch cannot mix them. */
+    val scanner: LabScanner,
 )
 
 /** The open session, or null while the records are locked. */
@@ -78,5 +109,8 @@ fun AppContainer.recordsSession(): RecordsSession? {
     } catch (_: IllegalStateException) {
         return null
     }
-    return RecordsSession(repository, RepositoryRecords(repository), contentImporter::fromUri, captureFiles, thumbnails)
+    val data = RepositoryRecords(repository)
+    val rasterizer = PageRasterizer(data, Dispatchers.IO) { PdfRendererPages.open(it, Dispatchers.IO.limitedParallelism(1)) }
+    val scanner = LabScanner(data, rasterizer, MlKitTextRecognizer(), ocrPermit)
+    return RecordsSession(repository, data, contentImporter::fromUri, captureFiles, thumbnails, scanner)
 }

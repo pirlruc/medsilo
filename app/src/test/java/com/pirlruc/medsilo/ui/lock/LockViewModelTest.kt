@@ -523,4 +523,46 @@ class LockViewModelTest {
         assertEquals(0, closed)
         assertFalse(model.state.value.sessionEvicted)
     }
+
+    private fun failingOpen(keyring: Keyring, failure: Exception = IllegalStateException("synthetic: Migration didn't properly handle lab_result")) = LockViewModel(
+        keyring = keyring,
+        computation = dispatcher,
+        openDatabase = { throw failure },
+        closeSession = { closed += 1 },
+        biometrics = BiometricMasterWrap(source),
+    )
+
+    @Test
+    fun aDatabaseThatWillNotOpenLeavesTheAppFullyLockedWithAFixedMessage() {
+        val keyring = keyring().also { it.provision("2468", recovery) }
+        keyring.close()
+        val model = failingOpen(keyring)
+        model.setPin("2468")
+        model.unlockWithPin()
+        val state = model.state.value
+        assertFalse(state.unlocked)
+        assertFalse(keyring.isOpen())
+        assertEquals(1, closed)
+        assertEquals("Could not open the records. Nothing was changed.", state.error)
+        assertEquals("", state.pin)
+        assertFalse(state.working)
+    }
+
+    @Test
+    fun aFailedOpenDuringSetupAlsoEndsLockedAndOffersTheUnlockScreen() {
+        val keyring = keyring()
+        val model = failingOpen(keyring)
+        model.setPin("2468")
+        model.setPinConfirm("2468")
+        model.setRecoveryConfirm(true)
+        model.completeSetup()
+        assertFalse(model.state.value.unlocked)
+        assertTrue(model.state.value.setupComplete)
+        assertFalse(keyring.isOpen())
+        assertEquals("Could not open the records. Nothing was changed.", model.state.value.error)
+        val retry = model(keyring)
+        retry.setPin("2468")
+        retry.unlockWithPin()
+        assertTrue(retry.state.value.unlocked)
+    }
 }

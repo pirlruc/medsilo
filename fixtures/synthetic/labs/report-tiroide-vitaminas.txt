@@ -1,0 +1,8 @@
+SYNTHETIC-FIXTURE invented values, not a real report
+FUNCAO TIROIDEIA
+TSH 2,10 mUI/L 0,40 - 4,00
+T4 livre 1,15 ng/dL 0,80 - 1,80
+25-OH Vitamina D 28,4 ng/mL 30 - 100
+Vitamina B12 410 pg/mL 200 - 900
+Ferritina 85 ng/mL 30 - 400
+Ácido fólico 7,2 ng/mL 3,1 - 17,5

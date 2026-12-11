@@ -8,8 +8,11 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pirlruc.medsilo.data.AttachResult
+import com.pirlruc.medsilo.data.LabReviewSave
+import com.pirlruc.medsilo.data.LabSaveResult
 import com.pirlruc.medsilo.data.SaveResult
 import com.pirlruc.medsilo.data.files.ImportSource
+import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MediaType
 import com.pirlruc.medsilo.domain.record.MedicalRecord
@@ -18,7 +21,14 @@ import com.pirlruc.medsilo.domain.record.RecordDraft
 import com.pirlruc.medsilo.domain.record.RecordQuery
 import java.io.InputStream
 import java.time.LocalDate
+import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -64,6 +74,26 @@ internal class FakeRecordsData : RecordsData {
     val streams = mutableMapOf<String, ByteArray>()
     var pdf: () -> ParcelFileDescriptor? = { null }
     var failPdf: Throwable? = null
+    val labResults = MutableStateFlow<List<LabResult>>(emptyList())
+    var failLabResults: Throwable? = null
+    val labSaves = mutableListOf<LabReviewSave>()
+    var labSaveResult: LabSaveResult? = null
+    var failLabSave: Throwable? = null
+    private val vaultWatchers = mutableListOf<() -> Unit>()
+
+    /** Watchers not yet fired or disposed. */
+    val watchers: Int get() = vaultWatchers.size
+
+    private var vault = SupervisorJob()
+
+    /** What a lock does to the real repository: vault children are cancelled and every pending `onVaultClosed` action runs, once. */
+    fun closeVault() {
+        vault.cancel()
+        vault = SupervisorJob()
+        val pending = vaultWatchers.toList()
+        vaultWatchers.clear()
+        pending.forEach { it() }
+    }
 
     override fun observeRecords(query: RecordQuery): Flow<List<MedicalRecord>> = flow {
         failList?.let { throw it }
@@ -119,6 +149,43 @@ internal class FakeRecordsData : RecordsData {
         gate?.await()
         failPdf?.let { throw it }
         return pdf()
+    }
+
+    override fun observeLabResults(recordId: String): Flow<List<LabResult>> = flow {
+        failLabResults?.let { throw it }
+        labResults.map { rows -> rows.filter { it.recordId == recordId } }.collect { emit(it) }
+    }
+
+    override suspend fun saveLabReview(request: LabReviewSave): LabSaveResult {
+        gate?.await()
+        failLabSave?.let { throw it }
+        labSaves += request
+        return labSaveResult ?: LabSaveResult.Saved(0)
+    }
+
+    override suspend fun <T> inVaultCancellable(block: suspend () -> T): T {
+        val scope = CoroutineScope(vault + (currentCoroutineContext()[ContinuationInterceptor] ?: Dispatchers.Default))
+        val work = scope.async { block() }
+        try {
+            return work.await()
+        } finally {
+            work.cancel()
+        }
+    }
+
+    override fun onVaultClosed(action: () -> Unit): DisposableHandle {
+        var done = false
+        val once = {
+            if (!done) {
+                done = true
+                action()
+            }
+        }
+        vaultWatchers += once
+        return DisposableHandle {
+            vaultWatchers.remove(once)
+            once()
+        }
     }
 }
 

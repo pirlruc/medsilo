@@ -8,9 +8,11 @@ import com.pirlruc.medsilo.data.AttachResult
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportFailure
 import com.pirlruc.medsilo.data.files.ImportSource
+import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +52,10 @@ data class RecordDetailUiState(
     val notice: DetailNotice? = null,
     /** The record was deleted here; the screen leaves. */
     val closed: Boolean = false,
+    /** Confirmed lab values of the record, by display order. */
+    val labResults: List<LabResult> = emptyList(),
+    /** The vault closed (lock, eviction, person switch): record, lab rows and thumbnails were dropped. Terminal. */
+    val wiped: Boolean = false,
 )
 
 sealed interface RecordDetailEvent {
@@ -89,6 +95,17 @@ class RecordDetailViewModel(
     private val _state = MutableStateFlow(RecordDetailUiState())
     val state: StateFlow<RecordDetailUiState> = _state.asStateFlow()
 
+    /**
+     * Drops the record, lab rows and thumbnails when the vault closes (the bitmaps are dropped, not recycled: the screen
+     * may still be drawing one). Declared before [init] so an already-closed vault wipes at once.
+     */
+    private val closeHandle: DisposableHandle = data.onVaultClosed { _state.value = RecordDetailUiState(wiped = true) }
+
+    /** Applies [change] unless the screen was wiped: a wiped screen never comes back and late results are ignored. */
+    private fun settle(change: (RecordDetailUiState) -> RecordDetailUiState) {
+        _state.update { if (it.wiped) it else change(it) }
+    }
+
     init {
         viewModelScope.launch {
             retries.collectLatest {
@@ -97,22 +114,27 @@ class RecordDetailViewModel(
                     .onStart { emit(Load.Loading) }
                     .catch { emit(Load.Failed) }
                     .collect { load ->
-                        _state.update { it.copy(record = load) }
+                        settle { it.copy(record = load) }
                         if (load is Load.Ready) load.value?.let(::loadThumbnails)
                     }
             }
+        }
+        viewModelScope.launch {
+            data.observeLabResults(recordId)
+                .catch { emit(emptyList()) }
+                .collect { rows -> settle { it.copy(labResults = rows) } }
         }
     }
 
     fun onEvent(event: RecordDetailEvent) {
         when (event) {
             RecordDetailEvent.RequestDelete, is RecordDetailEvent.RequestRemove, RecordDetailEvent.DismissConfirm ->
-                _state.update { it.copy(confirm = confirmFor(event)) }
+                settle { it.copy(confirm = confirmFor(event)) }
             RecordDetailEvent.Confirm -> confirm()
             is RecordDetailEvent.Picked -> event.uri?.let { uri -> attach { importer(uri) } }
             is RecordDetailEvent.Captured -> captured(event.saved)
             RecordDetailEvent.CameraFailed -> cameraFailed()
-            RecordDetailEvent.DismissNotice -> _state.update { it.copy(notice = null) }
+            RecordDetailEvent.DismissNotice -> settle { it.copy(notice = null) }
             RecordDetailEvent.Retry -> retries.update { it + 1 }
         }
     }
@@ -134,7 +156,7 @@ class RecordDetailViewModel(
             // FileProvider refuses a path outside its configured roots.
             null
         }
-        if (target == null) _state.update { it.copy(notice = DetailNotice.CameraUnavailable) }
+        if (target == null) settle { it.copy(notice = DetailNotice.CameraUnavailable) }
         return target?.uri
     }
 
@@ -151,11 +173,11 @@ class RecordDetailViewModel(
     private fun cameraFailed() {
         target?.let(capture::finish)
         target = null
-        _state.update { it.copy(notice = DetailNotice.CameraUnavailable) }
+        settle { it.copy(notice = DetailNotice.CameraUnavailable) }
     }
 
     private fun attach(after: () -> Unit = {}, source: () -> ImportSource) {
-        _state.update { it.copy(importing = true, notice = null) }
+        settle { it.copy(importing = true, notice = null) }
         viewModelScope.launch {
             val result = try {
                 guarded { data.attach(recordId, source()) } ?: AttachResult.Failed(ImportFailure.LOCKED)
@@ -166,19 +188,19 @@ class RecordDetailViewModel(
                 is AttachResult.Added -> DetailNotice.Added(result.duplicate)
                 is AttachResult.Failed -> DetailNotice.ImportFailed(result.reason)
             }
-            _state.update { it.copy(importing = false, notice = notice) }
+            settle { it.copy(importing = false, notice = notice) }
         }
     }
 
     private fun confirm() {
         val pending = _state.value.confirm ?: return
-        _state.update { it.copy(confirm = null) }
+        settle { it.copy(confirm = null) }
         viewModelScope.launch {
             val ok = when (pending) {
                 DetailConfirm.DeleteRecord -> guarded { data.deleteRecord(recordId) }
                 is DetailConfirm.RemoveAttachment -> guarded { data.removeAttachment(pending.attachmentId) }
             } == true
-            _state.update {
+            settle {
                 when {
                     !ok -> it.copy(notice = DetailNotice.DeleteFailed)
                     pending == DetailConfirm.DeleteRecord -> it.copy(closed = true)
@@ -192,12 +214,13 @@ class RecordDetailViewModel(
         record.attachments.filter { it.mediaType.isImage && requested.add(it.id) }.forEach { info ->
             viewModelScope.launch {
                 val bitmap = thumbnails.load(info) ?: return@launch
-                _state.update { it.copy(thumbnails = it.thumbnails + (info.id to bitmap)) }
+                settle { it.copy(thumbnails = it.thumbnails + (info.id to bitmap)) }
             }
         }
     }
 
     override fun onCleared() {
+        closeHandle.dispose()
         target?.let(capture::finish)
         target = null
     }

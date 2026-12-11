@@ -1,0 +1,34 @@
+# Machine-readable enforcement list for a recorded guardrail deviation. This is not a
+# decision record: the decision, owner, Epic and review date live in the matching entry of
+# docs/guardrail-deviations.yml. scripts/check-licenses.py honours a group below only while
+# that entry exists and its `review:` date has not passed.
+#
+# A component is exempt from license_allow_list only on an exact group:name:version match
+# and an exact reported licence. license_deny_list still applies. A version bump needs a
+# new line here (and the deviation reviewed).
+
+exemptions:
+  - deviation: SC-LIC-001
+    components:
+      - coordinate: com.google.mlkit:text-recognition:16.0.1
+        license: ML Kit Terms of Service
+      - coordinate: com.google.mlkit:text-recognition-bundled-common:17.0.0
+        license: ML Kit Terms of Service
+      - coordinate: com.google.mlkit:common:18.11.0
+        license: ML Kit Terms of Service
+      - coordinate: com.google.mlkit:vision-common:17.3.0
+        license: ML Kit Terms of Service
+      - coordinate: com.google.mlkit:vision-interfaces:16.3.0
+        license: ML Kit Terms of Service
+      - coordinate: com.google.android.gms:play-services-mlkit-text-recognition:19.0.1
+        license: ML Kit Terms of Service
+      - coordinate: com.google.android.gms:play-services-mlkit-text-recognition-common:19.1.0
+        license: ML Kit Terms of Service
+      - coordinate: com.google.android.gms:play-services-base:18.5.0
+        license: Android Software Development Kit License
+      - coordinate: com.google.android.gms:play-services-basement:18.4.0
+        license: Android Software Development Kit License
+      - coordinate: com.google.android.gms:play-services-tasks:18.2.0
+        license: Android Software Development Kit License
+      - coordinate: com.google.android.odml:image:1.0.0-beta1
+        license: Android Software Development Kit License

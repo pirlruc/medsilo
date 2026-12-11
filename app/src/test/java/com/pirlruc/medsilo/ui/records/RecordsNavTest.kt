@@ -48,6 +48,7 @@ class RecordsNavTest {
         var stack = RecordsNav.start(key())
         stack = RecordsNav.push(stack, RecordsRoute.Detail("r1"), key())
         stack = RecordsNav.push(stack, RecordsRoute.Viewer("r1", "a1"), key())
+        stack = RecordsNav.push(stack, RecordsRoute.LabReview("r1", null), key())
         stack = RecordsNav.push(stack, RecordsRoute.Edit("r1"), key())
         assertEquals(listOf(RecordsRoute.List), RecordsNav.closeRecord(stack, "r1").map { it.route })
         val other = RecordsNav.push(RecordsNav.start(key()), RecordsRoute.Detail("r2"), key())
@@ -58,7 +59,7 @@ class RecordsNavTest {
 
     @Test
     fun encodeDecodeRoundTripsEveryRoute(): Unit = runBlocking {
-        val routes = listOf(RecordsRoute.Detail("r1"), RecordsRoute.Edit(null), RecordsRoute.Edit("r2"), RecordsRoute.Viewer("r3", "a3"))
+        val routes = listOf(RecordsRoute.Detail("r1"), RecordsRoute.Edit(null), RecordsRoute.Edit("r2"), RecordsRoute.Viewer("r3", "a3"), RecordsRoute.LabReview("r4", "a4"), RecordsRoute.LabReview("r5", null))
         checkAll(Arb.list(Arb.element(routes), 0..6)) { pushes ->
             var stack = RecordsNav.start(key())
             pushes.forEach { stack = RecordsNav.push(stack, it, key()) }
@@ -74,6 +75,7 @@ class RecordsNavTest {
         assertEquals(fresh, RecordsNav.decode(listOf("a|list", "b|detail")) { "fresh" })
         assertEquals(fresh, RecordsNav.decode(listOf("a|list", "b|edit")) { "fresh" })
         assertEquals(fresh, RecordsNav.decode(listOf("a|list", "b|viewer|r1")) { "fresh" })
+        assertEquals(fresh, RecordsNav.decode(listOf("a|list", "b|lab|r1")) { "fresh" })
         assertEquals(fresh, RecordsNav.decode(listOf("a|list|x")) { "fresh" })
         assertEquals(fresh, RecordsNav.decode(listOf("a")) { "fresh" })
         assertEquals(fresh, RecordsNav.decode(listOf("a|list", "b|unknown|r")) { "fresh" })

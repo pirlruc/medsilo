@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordQuery
 import com.pirlruc.medsilo.domain.record.RecordType
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +31,8 @@ data class RecordsListUiState(
     val query: RecordQuery = RecordQuery(),
     val records: Load<List<MedicalRecord>> = Load.Loading,
     val tags: List<String> = emptyList(),
+    /** The vault closed (lock, eviction, person switch): the list was dropped and takes no more results. Terminal. */
+    val wiped: Boolean = false,
 ) {
     /** True when any filter is set, so an empty result reads "no matches" instead of "no records yet". */
     val filtering: Boolean get() = query != RecordQuery()
@@ -83,26 +86,39 @@ class RecordsListViewModel(private val data: RecordsData) : ViewModel() {
     private val _state = MutableStateFlow(RecordsListUiState())
     val state: StateFlow<RecordsListUiState> = _state.asStateFlow()
 
+    /** Drops the loaded records when the vault closes. Declared before [init] so an already-closed vault wipes at once. */
+    private val closeHandle: DisposableHandle = data.onVaultClosed { _state.value = RecordsListUiState(wiped = true) }
+
+    /** Applies [change] unless the list was wiped: a wiped list never comes back and late results are ignored. */
+    private fun settle(change: (RecordsListUiState) -> RecordsListUiState) {
+        _state.update { if (it.wiped) it else change(it) }
+    }
+
     init {
         viewModelScope.launch {
             combine(query, retries) { current, _ -> current }.collectLatest { current ->
-                _state.update { it.copy(query = current) }
+                settle { it.copy(query = current) }
                 data.observeRecords(current)
                     .map<List<MedicalRecord>, Load<List<MedicalRecord>>> { Load.Ready(it) }
                     .onStart { emit(Load.Loading) }
                     .catch { emit(Load.Failed) }
-                    .collect { load -> _state.update { it.copy(records = load) } }
+                    .collect { load -> settle { it.copy(records = load) } }
             }
         }
         viewModelScope.launch {
             data.observeTags()
                 .catch { emit(emptyList()) }
-                .collect { tags -> _state.update { it.copy(tags = tags) } }
+                .collect { tags -> settle { it.copy(tags = tags) } }
         }
     }
 
     fun onEvent(event: RecordsListEvent) {
+        if (_state.value.wiped) return
         if (event == RecordsListEvent.Retry) retries.update { it + 1 }
         query.update { RecordsFilter.reduce(it, event) }
+    }
+
+    override fun onCleared() {
+        closeHandle.dispose()
     }
 }

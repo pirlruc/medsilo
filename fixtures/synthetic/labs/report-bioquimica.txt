@@ -1,0 +1,16 @@
+SYNTHETIC-FIXTURE invented values, not a real report
+Hospital Sintetico de Exemplo
+Data de emissao: 14/03/2024
+BIOQUIMICA
+Resultado Unidade Referencia
+Glicose (soro) 95 mg/dL 70 - 110
+Hemoglobina A1c 5,7 % 4,0 - 5,6
+HbA1c 39 mmol/mol 20 - 38
+Creatinina 0,92 mg/dL 0,70 - 1,20
+Ureia 32 mg/dL [15 - 45]
+AST (TGO) 24 U/L < 40
+ALT (TGP) 31 U/L <= 41
+Sódio 140 mmol/L 135 - 145
+Potássio 4,2 mmol/L [3,5 - 5,0]
+Cloreto 102 mmol/L 98 - 107
+Cálcio 9,4 mg/dL 8,6 - 10,2

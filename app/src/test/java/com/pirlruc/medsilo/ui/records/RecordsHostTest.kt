@@ -26,12 +26,21 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.pirlruc.medsilo.data.AttachResult
+import com.pirlruc.medsilo.data.LabReviewSave
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.data.ocr.FakeRecognizer
+import com.pirlruc.medsilo.data.ocr.LabScanner
+import com.pirlruc.medsilo.data.ocr.PageRasterizer
 import com.pirlruc.medsilo.domain.record.MediaType
+import com.pirlruc.medsilo.domain.record.RecordDetails
+import com.pirlruc.medsilo.ui.records.lab.LabSamples
+import com.pirlruc.medsilo.ui.records.lab.LabTags
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -90,6 +99,7 @@ class RecordsHostTest {
         importer = { ImportSource(3, null) { byteArrayOf(1, 2, 3).inputStream() } },
         capture = CaptureFiles(context, File(context.cacheDir, "capture")),
         thumbnails = ThumbnailCache(),
+        scanner = LabScanner(data, PageRasterizer(data, Dispatchers.IO) { null }, FakeRecognizer(), Semaphore(1)),
     )
 
     private fun show(session: () -> RecordsSession?) {
@@ -186,6 +196,31 @@ class RecordsHostTest {
         click(RecordsTags.attachment("img"))
         waitFor(RecordsTags.VIEWER_IMAGE)
         compose.waitUntil(5_000) { ShadowPdfRenderer.closed == 2 }
+    }
+
+    @Test
+    fun readLabValuesFromAFileConfirmThemAndEditThemFromTheRecord() {
+        val png = RecordSamples.attachment("img", type = MediaType.PNG)
+        data.records.value = listOf(RecordSamples.record(details = RecordDetails.LabPanel, attachments = listOf(png)))
+        data.streams["img"] = syntheticPng()
+        show { session() }
+        click(RecordsTags.row("r1"))
+        exists(LabTags.RESULTS_EMPTY)
+        click(LabTags.read("img"))
+        waitFor(LabTags.row(0))
+        click(LabTags.CONFIRM)
+        waitFor(RecordsTags.DETAIL)
+        val save = data.labSaves.single() as LabReviewSave.FromAttachment
+        assertEquals("img", save.attachmentId)
+        assertEquals(listOf("glucose"), save.rows.map { it.analyteId })
+        assertTrue(save.extractedText.orEmpty().contains("Glicose"))
+        data.labResults.value = listOf(LabSamples.stored(0, attachmentId = "img"))
+        waitFor(LabTags.result(0))
+        click(LabTags.EDIT_VALUES)
+        waitFor(LabTags.row(0))
+        click(LabTags.CANCEL)
+        exists(RecordsTags.DETAIL)
+        assertEquals(1, data.labSaves.size)
     }
 
     @Test

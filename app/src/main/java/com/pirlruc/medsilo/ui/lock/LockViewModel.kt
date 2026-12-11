@@ -310,8 +310,30 @@ class LockViewModel(
 
     fun clearNewRecovery() = _state.update { it.copy(newRecoveryCode = null, status = null) }
 
+    /**
+     * Opens the database. When that fails (a migration, a damaged file) the app ends fully locked: the session is
+     * closed, the keyring is closed, and the person sees a fixed message instead of the raw error. Returns false then.
+     */
+    private fun openOrStayLocked(): Boolean {
+        try {
+            openDatabase()
+            return true
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            closeSession()
+            keyring.close()
+            _state.update {
+                overlayLock(it).copy(
+                    setupComplete = keyring.isProvisioned(),
+                    error = text.get(R.string.lock_open_failed, "Could not open the records. Nothing was changed."),
+                )
+            }
+            return false
+        }
+    }
+
     private fun finishUnlock() {
-        openDatabase()
+        if (!openOrStayLocked()) return
         sessionRetained()
         _state.update { it.copy(unlocked = true, pin = "", pinConfirm = "", error = null, pinFallback = false, recovering = false) }
     }
@@ -336,7 +358,7 @@ class LockViewModel(
             _state.update { it.copy(error = text.get(R.string.lock_store_failed, "Could not store the lock.")) }
             return
         }
-        openDatabase()
+        if (!openOrStayLocked()) return
         sessionRetained()
         _state.update {
             it.copy(

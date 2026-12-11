@@ -35,6 +35,11 @@ internal object RecordMapper {
         }
     }
 
+    /** The draft that would store [full] unchanged, for a header patch that must pass the record rules again. */
+    fun draftOf(full: RecordFull): RecordDraft = toDomain(full).let {
+        RecordDraft(it.title, it.dateEpochDay, it.provider, it.notes, it.details, it.tags)
+    }
+
     fun toDomain(full: RecordFull): MedicalRecord {
         val row = full.record
         return MedicalRecord(

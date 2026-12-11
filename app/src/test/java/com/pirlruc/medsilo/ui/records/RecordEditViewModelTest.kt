@@ -241,4 +241,55 @@ class RecordEditViewModelTest {
             }
         }
     }
+
+    @Test
+    fun aClosedVaultDropsTheUnsavedDraftAndIgnoresLaterInput() {
+        val model = model()
+        model.type(FormField.TITLE, "Synthetic secret title")
+        model.type(FormField.NOTES, "synthetic note")
+        model.onEvent(RecordEditEvent.AddSuggested("tag"))
+        data.closeVault()
+        val state = model.state.value
+        assertTrue(state.closed)
+        assertEquals(RecordForm(), state.form)
+        model.type(FormField.TITLE, "typed after lock")
+        model.onEvent(RecordEditEvent.Save)
+        data.tags.value = listOf("late")
+        assertEquals(state, model.state.value)
+        assertTrue(data.saved.isEmpty())
+    }
+
+    @Test
+    fun clearingTheViewModelDisposesTheWatcher() {
+        val store = androidx.lifecycle.ViewModelStore()
+        createdIn(store) { model() }
+        assertEquals(1, data.watchers)
+        store.clear()
+        assertEquals(0, data.watchers)
+    }
+
+    @Test
+    fun aSaveThatFinishesAfterTheWipeIsIgnored() {
+        val model = model()
+        model.type(FormField.TITLE, "Synthetic visit")
+        data.gate = CompletableDeferred()
+        model.onEvent(RecordEditEvent.Save)
+        assertTrue(model.state.value.saving)
+        data.closeVault()
+        data.gate?.complete(Unit)
+        assertTrue(model.state.value.closed)
+        assertNull(model.state.value.savedId)
+    }
+
+    @Test
+    fun aLoadThatFinishesAfterTheWipeDoesNotRestoreTheRecord() {
+        data.records.value = listOf(RecordSamples.record())
+        data.gate = null
+        val model = model("r1")
+        assertEquals("Synthetic check-up", model.state.value.form.title)
+        data.closeVault()
+        data.records.value = listOf(RecordSamples.record(title = "Changed"))
+        assertEquals("", model.state.value.form.title)
+        assertTrue(model.state.value.closed)
+    }
 }
