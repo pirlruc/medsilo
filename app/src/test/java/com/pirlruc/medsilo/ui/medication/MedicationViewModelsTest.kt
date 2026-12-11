@@ -103,6 +103,19 @@ class MedicationViewModelsTest {
     }
 
     @Test
+    fun schedulesThatArriveBeforeTheMedicineAreStillShown() {
+        // A reopened vault answers the two reads in any order; the schedules must not be lost when they come first.
+        val gate = CompletableDeferred<Unit>()
+        data.medicationsGate = gate
+        val model = edit(MedSamples.MED_A)
+        assertEquals(MedicationEditUiState.Loading, model.state.value)
+        gate.complete(Unit)
+        assertEquals(listOf(MedSamples.daily), model.editing().schedules)
+        data.schedules.value = data.schedules.value + MedSamples.everyN
+        assertEquals(listOf(MedSamples.daily, MedSamples.everyN), model.editing().schedules)
+    }
+
+    @Test
     fun aMissingMedicineOrAFailedReadShowsMissing() {
         assertEquals(MedicationEditUiState.Missing, edit(MedSamples.uuid(0x99)).state.value)
         data.failRead = IOException("synthetic")

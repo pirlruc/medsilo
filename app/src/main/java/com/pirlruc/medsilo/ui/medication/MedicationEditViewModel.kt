@@ -22,10 +22,15 @@ class MedicationEditViewModel(
         if (medicationId == null) {
             dispatch(MedicationEditResult.Loaded(MedicationForms.blank(newId())))
         } else {
-            track { dispatch(MedicationEditResult.Loaded(load(medicationId))) }
+            // One job, form first: the reducer ignores schedules while Loading, and a freshly opened database answers
+            // two parallel reads in any order, so schedules read beside the form could arrive first and be lost.
             track {
-                data.observeSchedules(medicationId).catch { emit(emptyList<DoseSchedule>()) }
-                    .collect { dispatch(MedicationEditResult.SchedulesLoaded(it)) }
+                val form = load(medicationId)
+                dispatch(MedicationEditResult.Loaded(form))
+                if (form != null) {
+                    data.observeSchedules(medicationId).catch { emit(emptyList<DoseSchedule>()) }
+                        .collect { dispatch(MedicationEditResult.SchedulesLoaded(it)) }
+                }
             }
         }
     }

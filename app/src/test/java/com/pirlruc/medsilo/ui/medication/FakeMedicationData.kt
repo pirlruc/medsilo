@@ -45,6 +45,12 @@ internal class FakeMedicationData(private val now: () -> Instant = { MedSamples.
     var failRead: Throwable? = null
     var failWrite: Throwable? = null
 
+    /**
+     * Held by every medicine read until completed, so a test can let other reads answer first (as a cold database
+     * open does on a device, where the queries finish in any order).
+     */
+    var medicationsGate: CompletableDeferred<Unit>? = null
+
     /** Held by a write until completed, so a test can lock the vault while one is in flight. */
     var gate: CompletableDeferred<Unit>? = null
     private val vaultWatchers = mutableListOf<() -> Unit>()
@@ -64,7 +70,12 @@ internal class FakeMedicationData(private val now: () -> Instant = { MedSamples.
         source.collect { emit(it) }
     }
 
-    override fun observeMedications(): Flow<List<Medication>> = guardedFlow(medications)
+    override fun observeMedications(): Flow<List<Medication>> = guardedFlow(
+        flow {
+            medicationsGate?.await()
+            medications.collect { emit(it) }
+        },
+    )
 
     override fun observeSchedules(medicationId: String): Flow<List<DoseSchedule>> = guardedFlow(schedules.map { list -> list.filter { it.medicationId == medicationId } })
 
