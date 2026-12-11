@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Switching to a person whose database cannot be opened now shows a fixed message instead of crashing.
 - The manifest check now also verifies the exact set of exported components.
 
+### Security
+
+- Raised the transitive guava dependency to 33.8.0-android for CVE-2026-102554.
+- The Health Connect permission-usage entry is a dedicated exported activity guarded by
+  `START_VIEW_PERMISSION_USAGE`, single-instance with an empty task affinity (StrandHogg 2.0).
+
 ## [0.3.0] - 2026-12-11
 
 ### Added
