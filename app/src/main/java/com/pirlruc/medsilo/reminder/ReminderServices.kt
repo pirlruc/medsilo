@@ -9,6 +9,7 @@ import com.pirlruc.medsilo.data.security.commitObserved
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.ScheduleExpander
+import com.pirlruc.medsilo.domain.medication.ScheduleRule
 import com.pirlruc.medsilo.domain.reminder.ActionVerb
 import com.pirlruc.medsilo.domain.reminder.Alias
 import com.pirlruc.medsilo.domain.reminder.AppendResult
@@ -252,12 +253,7 @@ internal class ReminderServices(
         val person = snapshot.rules.persons.firstOrNull { it.alias == action.alias } ?: return null
         val rule = person.schedules.firstOrNull { it.id == action.slot.scheduleId }
         val instant = ScheduleExpander.resolve(action.slot, zoneId)
-        val live = rule != null &&
-            hasPerson(person.personId) &&
-            ScheduleExpander.slotsOn(rule, action.slot.epochDay).any { it.minute == action.slot.minute } &&
-            (action.slot in snapshot.ledger.fired || action.slot in snapshot.ledger.armed) &&
-            instant <= now &&
-            now - instant <= ACTION_WINDOW_MS
+        val live = rule != null && isLive(snapshot, person, rule, action, instant, now)
         return when {
             !live -> {
                 presenter.cancel(action.alias, action.slot)
@@ -268,6 +264,20 @@ internal class ReminderServices(
             else -> null
         }
     }
+
+    /** The slot is still in the person's rules, was announced (or armed), is due and is not older than the action window. */
+    private fun isLive(
+        snapshot: ReminderSnapshot,
+        person: PersonRules,
+        rule: ScheduleRule,
+        action: ReminderUri.Action,
+        instant: Long,
+        now: Long,
+    ): Boolean = hasPerson(person.personId) &&
+        ScheduleExpander.slotsOn(rule, action.slot.epochDay).any { it.minute == action.slot.minute } &&
+        (action.slot in snapshot.ledger.fired || action.slot in snapshot.ledger.armed) &&
+        instant <= now &&
+        now - instant <= ACTION_WINDOW_MS
 
     private fun snooze(ledger: ReminderLedger, action: ReminderUri.Action, now: Long): String? {
         val next = ReminderReconciler.snooze(ledger, action.slot, now)

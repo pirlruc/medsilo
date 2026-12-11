@@ -59,18 +59,11 @@ fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boole
 @Composable
 fun RecordsHostAt(session: RecordsSession?, personName: String, externalUi: (Boolean) -> Unit, onExit: () -> Unit, openToday: Boolean) {
     if (session == null) {
-        Column(Modifier.padding(16.dp)) {
-            RecordsTopBar(personName, onExit)
-            MessageState(stringResource(R.string.records_locked), RecordsTags.ERROR)
-        }
+        LockedRecords(personName, onExit)
         return
     }
     val stores: RecordsStores = viewModel()
-    var stack by rememberSaveable(stateSaver = StackSaver) {
-        val start = RecordsNav.start(newKey())
-        // A reminder tap opens on Today, with the list underneath so Back lands where it always did.
-        mutableStateOf(if (openToday) RecordsNav.push(start, RecordsRoute.Today, newKey()) else start)
-    }
+    var stack by rememberSaveable(stateSaver = StackSaver) { mutableStateOf(startStack(openToday)) }
     SideEffect { stores.retain(stack.map { it.key }) }
     BackHandler { if (stack.size > 1) stack = RecordsNav.pop(stack) else onExit() }
     val entry = stack.last()
@@ -119,6 +112,20 @@ fun RecordsHostAt(session: RecordsSession?, personName: String, externalUi: (Boo
             )
         }
     }
+}
+
+@Composable
+private fun LockedRecords(personName: String, onExit: () -> Unit) {
+    Column(Modifier.padding(16.dp)) {
+        RecordsTopBar(personName, onExit)
+        MessageState(stringResource(R.string.records_locked), RecordsTags.ERROR)
+    }
+}
+
+/** The list; a reminder tap opens on Today with the list underneath so Back lands where it always did. */
+private fun startStack(openToday: Boolean): List<NavEntry> {
+    val start = RecordsNav.start(newKey())
+    return if (openToday) RecordsNav.push(start, RecordsRoute.Today, newKey()) else start
 }
 
 @Composable
