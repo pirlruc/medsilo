@@ -37,9 +37,15 @@ appId: com.pirlruc.medsilo
     id: edit_save
 - assertVisible:
     id: record_detail
-# Document picker (system UI): the pushed synthetic PDF is listed under Recent.
+# Document picker (system UI): the pushed synthetic PDF is listed under Recent or Download.
 - tapOn:
     id: record_add_file
+# The picker may reopen in Download, where other files can push the fixture below the fold.
+- scrollUntilVisible:
+    element:
+      text: "synthetic-lab-report.pdf"
+    direction: DOWN
+    timeout: 20000
 - tapOn:
     text: "synthetic-lab-report.pdf"
 - extendedWaitUntil:
