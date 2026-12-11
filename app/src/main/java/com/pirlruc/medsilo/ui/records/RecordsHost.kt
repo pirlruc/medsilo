@@ -29,6 +29,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.files.PdfRendererPages
 import com.pirlruc.medsilo.domain.record.MediaType
+import com.pirlruc.medsilo.ui.medication.MedicationNav
+import com.pirlruc.medsilo.ui.medication.MedicationRouteContent
 import com.pirlruc.medsilo.ui.records.lab.LabReviewScreen
 import com.pirlruc.medsilo.ui.records.lab.LabReviewViewModel
 import java.util.UUID
@@ -96,6 +98,15 @@ fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boole
                 externalUi,
                 HealthNav(push = { stack = RecordsNav.push(stack, it, newKey()) }, back = back),
             )
+            is RecordsRoute.MedicationRoute -> MedicationRouteContent(
+                route,
+                session.medications,
+                MedicationNav(
+                    push = { stack = RecordsNav.push(stack, it, newKey()) },
+                    replace = { stack = RecordsNav.replaceTop(stack, it, newKey()) },
+                    back = back,
+                ),
+            )
         }
     }
 }
@@ -118,8 +129,7 @@ private fun ListRoute(
         onOpen,
         onAdd,
         onBack,
-        onTrends = { onSection(RecordsRoute.Trends) },
-        onReadings = { onSection(RecordsRoute.Readings) },
+        onSection = onSection,
     )
 }
 

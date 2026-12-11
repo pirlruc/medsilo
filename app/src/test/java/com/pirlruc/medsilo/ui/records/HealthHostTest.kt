@@ -36,6 +36,7 @@ import com.pirlruc.medsilo.domain.reading.ReadingSource
 import com.pirlruc.medsilo.domain.record.RecordDetails
 import com.pirlruc.medsilo.ui.imports.ImportSamples
 import com.pirlruc.medsilo.ui.imports.ImportTags
+import com.pirlruc.medsilo.ui.medication.FakeMedicationData
 import com.pirlruc.medsilo.ui.readings.FakeReadingsData
 import com.pirlruc.medsilo.ui.readings.ReadingsTags
 import com.pirlruc.medsilo.ui.records.lab.LabSamples
@@ -67,6 +68,7 @@ class HealthHostTest {
     private val readings = FakeReadingsData()
     private val health = FakeHealthReader()
     private val csv = FakeCsvFiles()
+    private val medications = FakeMedicationData()
     private val external = mutableListOf<Boolean>()
     private val launched = mutableListOf<String>()
     private var noActivity = false
@@ -95,6 +97,7 @@ class HealthHostTest {
         readings = readings,
         health = health,
         csvFiles = csv,
+        medications = medications,
     )
 
     private fun show() {

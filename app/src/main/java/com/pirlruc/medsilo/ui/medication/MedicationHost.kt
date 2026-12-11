@@ -1,0 +1,93 @@
+package com.pirlruc.medsilo.ui.medication
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.pirlruc.medsilo.ui.records.RecordsRoute
+
+/**
+ * The medication screens. Their view models live in the session-keyed store the host provides, so none of them
+ * outlives a lock or a person switch; each also wipes itself on `onVaultClosed`. Routes carry ids only.
+ */
+@Composable
+internal fun MedicationRouteContent(route: RecordsRoute.MedicationRoute, data: MedicationData, nav: MedicationNav) {
+    when (route) {
+        RecordsRoute.Medications -> ListRoute(data, nav)
+        is RecordsRoute.MedicationEdit -> EditRoute(data, route.medicationId, nav)
+        is RecordsRoute.ScheduleEdit -> ScheduleRoute(data, route, nav.back)
+        RecordsRoute.Today -> TodayRoute(data, nav.back)
+        is RecordsRoute.DoseHistory -> HistoryRoute(data, route.medicationId, nav.back)
+        is RecordsRoute.Stock -> StockRoute(data, route.medicationId, nav.back)
+    }
+}
+
+@Composable
+private fun ListRoute(data: MedicationData, nav: MedicationNav) {
+    val model: MedicationListViewModel = viewModel(factory = viewModelFactory { initializer { MedicationListViewModel(data) } })
+    val state by model.state.collectAsStateWithLifecycle()
+    val navigation = MedicationListNavigation(
+        add = { nav.push(RecordsRoute.MedicationEdit(null)) },
+        open = { nav.push(RecordsRoute.MedicationEdit(it)) },
+        today = { nav.push(RecordsRoute.Today) },
+        back = nav.back,
+    )
+    MedicationListScreen(state, model::retry, navigation)
+}
+
+@Composable
+private fun EditRoute(data: MedicationData, medicationId: String?, nav: MedicationNav) {
+    val model: MedicationEditViewModel =
+        viewModel(factory = viewModelFactory { initializer { MedicationEditViewModel(medicationId, data) } })
+    val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state) {
+        when (val done = state) {
+            // A new medicine opens as an existing one, so schedules, stock and history can be added next.
+            is MedicationEditUiState.Saved -> if (done.created) nav.replace(RecordsRoute.MedicationEdit(done.id)) else nav.back()
+            MedicationEditUiState.Deleted -> nav.back()
+            else -> Unit
+        }
+    }
+    val id = (state as? MedicationEditUiState.Editing)?.form?.id ?: medicationId.orEmpty()
+    val navigation = MedicationEditNavigation(
+        schedule = { nav.push(RecordsRoute.ScheduleEdit(id, it)) },
+        stock = { nav.push(RecordsRoute.Stock(id)) },
+        history = { nav.push(RecordsRoute.DoseHistory(id)) },
+        back = nav.back,
+    )
+    MedicationEditScreen(state, isNew = medicationId == null, onEvent = model::onEvent, navigation = navigation)
+}
+
+@Composable
+private fun ScheduleRoute(data: MedicationData, route: RecordsRoute.ScheduleEdit, onBack: () -> Unit) {
+    val model: ScheduleEditViewModel = viewModel(
+        factory = viewModelFactory { initializer { ScheduleEditViewModel(route.medicationId, route.scheduleId, data) } },
+    )
+    val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state) { if (state == ScheduleEditUiState.Saved) onBack() }
+    ScheduleEditScreen(state, isNew = route.scheduleId == null, onEvent = model::onEvent, onBack = onBack)
+}
+
+@Composable
+private fun TodayRoute(data: MedicationData, onBack: () -> Unit) {
+    val model: TodayViewModel = viewModel(factory = viewModelFactory { initializer { TodayViewModel(data) } })
+    val state by model.state.collectAsStateWithLifecycle()
+    TodayScreen(state, model::onEvent, onBack)
+}
+
+@Composable
+private fun HistoryRoute(data: MedicationData, medicationId: String, onBack: () -> Unit) {
+    val model: DoseHistoryViewModel = viewModel(factory = viewModelFactory { initializer { DoseHistoryViewModel(medicationId, data) } })
+    val state by model.state.collectAsStateWithLifecycle()
+    DoseHistoryScreen(state, model::retry, onBack)
+}
+
+@Composable
+private fun StockRoute(data: MedicationData, medicationId: String, onBack: () -> Unit) {
+    val model: StockViewModel = viewModel(factory = viewModelFactory { initializer { StockViewModel(medicationId, data) } })
+    val state by model.state.collectAsStateWithLifecycle()
+    StockScreen(state, model::onEvent, onBack)
+}
