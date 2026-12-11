@@ -91,6 +91,37 @@ class RecordsNavTest {
     }
 
     @Test
+    fun theMedicationRoutesRoundTripCarryIdsOnlyAndHaveNoRecord() {
+        val routes = listOf(
+            RecordsRoute.Medications,
+            RecordsRoute.MedicationEdit(null),
+            RecordsRoute.MedicationEdit("m1"),
+            RecordsRoute.ScheduleEdit("m1", null),
+            RecordsRoute.ScheduleEdit("m1", "s1"),
+            RecordsRoute.Today,
+            RecordsRoute.DoseHistory("m1"),
+            RecordsRoute.Stock("m1"),
+        )
+        var stack = RecordsNav.start(key())
+        routes.forEach { stack = RecordsNav.push(stack, it, key()) }
+        assertEquals(stack, RecordsNav.decode(RecordsNav.encode(stack)) { "fresh" })
+        assertEquals(stack, RecordsNav.closeRecord(stack, "m1"))
+        val fresh = RecordsNav.start("fresh")
+        listOf("a|meds|x", "a|med", "a|schedule|m1", "a|today|x", "a|history", "a|stock").forEach { line ->
+            assertEquals(fresh, RecordsNav.decode(listOf("k|list", line)) { "fresh" })
+        }
+    }
+
+    @Test
+    fun replaceTopSwapsTheTopEntryButNeverTheRoot() {
+        val root = RecordsNav.start("root")
+        val edit = RecordsNav.push(root, RecordsRoute.MedicationEdit(null), "k1")
+        val replaced = RecordsNav.replaceTop(edit, RecordsRoute.MedicationEdit("m1"), "k2")
+        assertEquals(listOf(root.single(), NavEntry("k2", RecordsRoute.MedicationEdit("m1"))), replaced)
+        assertEquals(root + NavEntry("k3", RecordsRoute.Medications), RecordsNav.replaceTop(root, RecordsRoute.Medications, "k3"))
+    }
+
+    @Test
     fun decodeFallsBackToAFreshStack() {
         val fresh = RecordsNav.start("fresh")
         assertEquals(fresh, RecordsNav.decode(emptyList()) { "fresh" })
