@@ -26,8 +26,8 @@ android {
         applicationId = "com.pirlruc.medsilo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // ML Kit ships one native OCR library per ABI; x86 is dropped to bound APK size.
         ndk {
@@ -131,6 +131,12 @@ dependencies {
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.androidx.health.connect)
+    constraints {
+        // CVE-2026-102554 (GHSA-xxph-c9ww-hj94): connect-client pulls guava 32.0.0-jre through
+        // kotlinx-coroutines-guava; the fix landed in 33.7.2-android.
+        implementation(libs.guava) { because("CVE-2026-102554 fixed in 33.7.2-android") }
+    }
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.kotest.property)
@@ -230,3 +236,6 @@ detekt {
 tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
     jvmTarget.set("17")
 }
+
+// SC-LIC-001: checker-qual (MIT, annotations only, via guava) is not needed at runtime; the R8 release read works without it.
+configurations.configureEach { exclude(group = "org.checkerframework", module = "checker-qual") }

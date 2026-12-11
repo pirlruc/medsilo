@@ -10,6 +10,7 @@ APP="com.pirlruc.medsilo"
 FIXTURES=(
 	"fixtures/synthetic/records/synthetic-lab-report.pdf"
 	"fixtures/synthetic/labs/synthetic-lab-report.png"
+	"fixtures/synthetic/readings/meter-no-unit.csv"
 )
 DEVICE_DIR="/sdcard/Download"
 

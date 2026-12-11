@@ -8,18 +8,24 @@ import com.pirlruc.medsilo.data.LabReviewSave
 import com.pirlruc.medsilo.data.LabSaveResult
 import com.pirlruc.medsilo.data.RecordRepository
 import com.pirlruc.medsilo.data.SaveResult
+import com.pirlruc.medsilo.data.TrendableAnalyte
+import com.pirlruc.medsilo.data.csv.CsvFileReader
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.PdfRendererPages
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.data.health.HealthReaderPort
 import com.pirlruc.medsilo.data.ocr.LabScanner
 import com.pirlruc.medsilo.data.ocr.MlKitTextRecognizer
 import com.pirlruc.medsilo.data.ocr.PageRasterizer
 import com.pirlruc.medsilo.domain.lab.LabResult
+import com.pirlruc.medsilo.domain.lab.trend.Trend
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordDraft
 import com.pirlruc.medsilo.domain.record.RecordQuery
+import com.pirlruc.medsilo.ui.readings.ReadingsData
+import com.pirlruc.medsilo.ui.readings.RepositoryReadings
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
@@ -48,6 +54,12 @@ interface RecordsData {
 
     /** Confirmed lab results of a record by display order. */
     fun observeLabResults(recordId: String): Flow<List<LabResult>>
+
+    /** Analytes that have confirmed results, by catalogue order. */
+    fun observeTrendable(): Flow<List<TrendableAnalyte>>
+
+    /** The trend of one analyte over every confirmed result; null for an id the catalogue does not know. */
+    fun observeTrend(analyteId: String): Flow<Trend?>
 
     /** Saves a lab review in one transaction; anything but `Saved` wrote nothing. */
     suspend fun saveLabReview(request: LabReviewSave): LabSaveResult
@@ -81,6 +93,10 @@ class RepositoryRecords(private val repository: RecordRepository) : RecordsData 
 
     override fun observeLabResults(recordId: String): Flow<List<LabResult>> = repository.observeLabResults(recordId)
 
+    override fun observeTrendable(): Flow<List<TrendableAnalyte>> = repository.observeTrendable()
+
+    override fun observeTrend(analyteId: String): Flow<Trend?> = repository.observeTrend(analyteId)
+
     override suspend fun saveLabReview(request: LabReviewSave): LabSaveResult = repository.saveLabReview(request)
 
     override suspend fun <T> inVaultCancellable(block: suspend () -> T): T = repository.inVaultCancellable(block)
@@ -100,17 +116,26 @@ class RecordsSession(
     val thumbnails: ThumbnailCache,
     /** Reads lab values from an attachment. Built from the same repository as [data], so a switch cannot mix them. */
     val scanner: LabScanner,
+    /** The readings of the same session. Built from the same [AppContainer.openVault] read as [data]. */
+    val readings: ReadingsData,
+    /** Health Connect, read-only. App-scoped: it holds no person state. */
+    val health: HealthReaderPort,
+    /** Reads one picked CSV file. App-scoped. */
+    val csvFiles: CsvFileReader,
 )
 
 /** The open session, or null while the records are locked. */
 fun AppContainer.recordsSession(): RecordsSession? {
-    val repository = try {
-        records
-    } catch (_: IllegalStateException) {
-        return null
-    }
+    val open = openVault() ?: return null
+    val repository = open.records
     val data = RepositoryRecords(repository)
     val rasterizer = PageRasterizer(data, Dispatchers.IO) { PdfRendererPages.open(it, Dispatchers.IO.limitedParallelism(1)) }
     val scanner = LabScanner(data, rasterizer, MlKitTextRecognizer(), ocrPermit)
-    return RecordsSession(repository, data, contentImporter::fromUri, captureFiles, thumbnails, scanner)
+    return RecordsSession(
+        repository, data, contentImporter::fromUri, captureFiles, thumbnails, scanner,
+        RepositoryReadings(
+            open.readings,
+        ),
+        healthReader, csvFiles,
+    )
 }

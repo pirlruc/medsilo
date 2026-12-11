@@ -10,6 +10,7 @@ import org.junit.Test
 class HomeViewModelTest {
     private class FakePeople(var active: String = "default", var switchOk: Boolean = true) : PeopleSource {
         val missingKeys = mutableSetOf<String>()
+        var open = true
         var deleteOk = true
 
         val rows = PersonRegistry.missing().toMutableList()
@@ -35,8 +36,11 @@ class HomeViewModelTest {
         override fun switchTo(id: String): Boolean {
             if (!switchOk) return false
             active = id
+            open = true
             return true
         }
+
+        override fun isOpen(): Boolean = open
     }
 
     @Test
@@ -74,6 +78,20 @@ class HomeViewModelTest {
         assertTrue(model.state.value.switchFailed)
         model.onEvent(HomeEvent.ClearErrors)
         assertFalse(model.state.value.switchFailed)
+    }
+
+    @Test
+    fun selectingTheActivePersonWhoseRecordsAreClosedRetriesTheOpen() {
+        val source = FakePeople()
+        val model = HomeViewModel(source)
+        source.open = false
+        source.switchOk = false
+        assertEquals(Selection.FAILED, model.select("default"))
+        assertTrue(model.state.value.switchFailed)
+        source.switchOk = true
+        assertEquals(Selection.SWITCHED, model.select("default"))
+        assertFalse(model.state.value.switchFailed)
+        assertEquals(Selection.OPEN, model.select("default"))
     }
 
     @Test

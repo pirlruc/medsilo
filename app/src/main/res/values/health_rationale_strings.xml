@@ -1,0 +1,8 @@
+<resources>
+    <string name="health_rationale_title">How MedSilo uses Health Connect</string>
+    <string name="health_rationale_reads">MedSilo reads blood glucose, blood pressure and weight from Health Connect, one type at a time, only when you allow it and only when you choose to import. It never writes to Health Connect.</string>
+    <string name="health_rationale_local">What you import is copied into the encrypted database on this device. MedSilo has no network access, so nothing is sent anywhere. Changes and deletions you make later in Health Connect are not mirrored.</string>
+    <string name="health_rationale_revoke">You can take back access at any time in Health Connect, under the permissions of this app. Imported readings stay in MedSilo until you delete them.</string>
+    <string name="health_rationale_policy">Privacy policy</string>
+    <string name="privacy_policy_url" translatable="false">https://github.com/pirlruc/medsilo/blob/main/docs/privacy-policy.md</string>
+</resources>

@@ -16,14 +16,17 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +58,8 @@ fun RecordsListScreen(
     onOpen: (String) -> Unit,
     onAdd: () -> Unit,
     onBack: () -> Unit,
+    onTrends: () -> Unit = {},
+    onReadings: () -> Unit = {},
 ) {
     var picking by rememberSaveable { mutableStateOf<RangeEnd?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -64,6 +69,7 @@ fun RecordsListScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { RecordsTopBar(stringResource(R.string.records_title, personName), onBack) }
+            item { Sections(onTrends, onReadings) }
             item { Filters(state, onEvent, onPick = { picking = it }) }
             content(state, onEvent, onOpen)
         }
@@ -99,6 +105,21 @@ private fun LazyListScope.content(state: RecordsListUiState, onEvent: (RecordsLi
             item { EmptyList(state.filtering, onEvent) }
         } else {
             items(records.value, key = { it.id }) { record -> RecordRow(record) { onOpen(record.id) } }
+        }
+    }
+}
+
+/** Entry points to the person's lab trends and readings. */
+@Composable
+private fun Sections(onTrends: () -> Unit, onReadings: () -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onTrends, modifier = Modifier.heightIn(min = TouchTarget).testTag(RecordsTags.TRENDS)) {
+            Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null)
+            Text(stringResource(R.string.trends_title), modifier = Modifier.padding(start = 8.dp))
+        }
+        OutlinedButton(onClick = onReadings, modifier = Modifier.heightIn(min = TouchTarget).testTag(RecordsTags.READINGS)) {
+            Icon(Icons.Filled.MonitorHeart, contentDescription = null)
+            Text(stringResource(R.string.readings_title), modifier = Modifier.padding(start = 8.dp))
         }
     }
 }

@@ -8,13 +8,19 @@ import android.provider.Settings
 import androidx.room.Room
 import com.pirlruc.medsilo.data.PersonDirectory
 import com.pirlruc.medsilo.data.PersonProfileRepository
+import com.pirlruc.medsilo.data.ReadingRepository
 import com.pirlruc.medsilo.data.RecordRepository
+import com.pirlruc.medsilo.data.Vault
+import com.pirlruc.medsilo.data.csv.ContentResolverCsvFileReader
+import com.pirlruc.medsilo.data.csv.CsvFileReader
 import com.pirlruc.medsilo.data.files.AttachmentStore
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ContentImporter
 import com.pirlruc.medsilo.data.files.DecryptedPdf
 import com.pirlruc.medsilo.data.files.StorageDirs
 import com.pirlruc.medsilo.data.files.ThumbnailCache
+import com.pirlruc.medsilo.data.health.HealthConnectReader
+import com.pirlruc.medsilo.data.health.HealthReaderPort
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.data.security.CredentialKeys
 import com.pirlruc.medsilo.data.security.KeystoreBiometricCipherSource
@@ -53,6 +59,9 @@ class MedsiloApplication : Application() {
 /** Opens one person's encrypted database file with the unwrapped SQLCipher key. */
 internal typealias DatabaseOpener = (fileName: String, passphrase: ByteArray) -> MedsiloDatabase
 
+/** One opened database's vault and the repositories built on it. They share the vault, so one lock cancels them all. */
+internal class OpenVault(val vault: Vault, val records: RecordRepository, val readings: ReadingRepository)
+
 /** Hand-written composition root. No DI framework. */
 class AppContainer internal constructor(
     val application: Application,
@@ -87,14 +96,21 @@ class AppContainer internal constructor(
 
     private val retired = java.util.concurrent.CopyOnWriteArrayList<Job>()
 
+    /** Published by one write per session and cleared on close, so a reader never sees repositories of two sessions. */
     @Volatile
-    private var recordRepository: RecordRepository? = null
+    private var openVault: OpenVault? = null
 
     /** Owner of the encrypted attachment files. Works while the database is closed; it needs only a key copy. */
     val attachmentStore = AttachmentStore(storage, ::personKeyCopy, Build.VERSION.SDK_INT >= HEIF_API)
 
     /** Picker results to import sources. */
     val contentImporter = ContentImporter(application.contentResolver)
+
+    /** Health Connect, read-only; app-scoped, no person state. */
+    internal val healthReader: HealthReaderPort by lazy { HealthConnectReader(application) }
+
+    /** Reads one picked CSV file; app-scoped like [contentImporter]. */
+    val csvFiles: CsvFileReader = ContentResolverCsvFileReader(application.contentResolver)
 
     /** Camera temp files and the FileProvider grant behind them. */
     val captureFiles = CaptureFiles(application, storage.capture)
@@ -110,7 +126,13 @@ class AppContainer internal constructor(
 
     /** Records, tags, and attachments of the active person. Locked until the database is open. */
     val records: RecordRepository
-        get() = recordRepository ?: error("Records are locked until PIN or recovery unwraps the database key.")
+        get() = openVault?.records ?: error("Records are locked until PIN or recovery unwraps the database key.")
+
+    /**
+     * The open person's vault and both repositories, or null while locked. Read it once per use: it is replaced as a
+     * whole on unlock and person switch, so its repositories always belong to the same session.
+     */
+    internal fun openVault(): OpenVault? = openVault
 
     init {
         val saved = credentials.getString(ACTIVE_PERSON, null)
@@ -201,17 +223,29 @@ class AppContainer internal constructor(
 
     private fun scope(): CoroutineScope = CoroutineScope(vaultJob + vaultDispatcher)
 
-    /** Makes [id] the active person and opens their database when unlocked. The lock stays as it is. */
+    /**
+     * Makes [id] the active person and opens their database when unlocked. The lock stays as it is. False when the
+     * person is unknown, or when the database could not be opened: then it is closed and selecting the same person again retries.
+     */
     @Synchronized
     fun switchPerson(id: String): Boolean {
         if (!PersonRegistry.contains(people(), id) || !keyring.hasPerson(id)) return false
-        if (id == personSelection.id) return true
+        if (id == personSelection.id) return database != null || !keyring.isOpen() || openOrClose()
         val wasOpen = database != null
         closeDatabaseHandle()
         personSelection.id = id
         if (!credentials.edit().putString(ACTIVE_PERSON, id).commitObserved()) return false
-        if (wasOpen || keyring.isOpen()) openDatabase()
-        return true
+        return !(wasOpen || keyring.isOpen()) || openOrClose()
+    }
+
+    /** True when the database opened. Any failure (a migration, a damaged file) ends closed instead of crashing the caller. */
+    private fun openOrClose(): Boolean = try {
+        openDatabase()
+        true
+    } catch (_: Exception) {
+        // The keyring stays open so the other people remain reachable; nothing about the failure is kept or shown.
+        closeDatabaseHandle()
+        false
     }
 
     @Synchronized
@@ -225,10 +259,11 @@ class AppContainer internal constructor(
         profileRepository = repository
         val active = people().first { it.id == personSelection.id }
         runBlocking { repository.ensure(active.id, active.label) }
-        val vault = scope()
+        val vaultScope = scope()
+        val vault = Vault(vaultScope)
         val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
-        recordRepository = records
-        vault.launch { runCatching { records.sweep() } }
+        openVault = OpenVault(vault, records, ReadingRepository(db, vault))
+        vaultScope.launch { runCatching { records.sweep() } }
     }
 
     private fun openChecked(key: ByteArray): MedsiloDatabase {
@@ -267,7 +302,7 @@ class AppContainer internal constructor(
         val db = database
         database = null
         profileRepository = null
-        recordRepository = null
+        openVault = null
         db?.close()
         passphrase?.fill(0)
         passphrase = null

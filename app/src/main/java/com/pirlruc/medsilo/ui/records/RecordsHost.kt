@@ -71,6 +71,7 @@ fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boole
                 onOpen = { stack = RecordsNav.push(stack, RecordsRoute.Detail(it), newKey()) },
                 onAdd = { stack = RecordsNav.push(stack, RecordsRoute.Edit(null), newKey()) },
                 onBack = onExit,
+                onSection = { stack = RecordsNav.push(stack, it, newKey()) },
             )
             is RecordsRoute.Detail -> DetailRoute(
                 session,
@@ -88,15 +89,38 @@ fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boole
             )
             is RecordsRoute.Viewer -> ViewerRoute(session, route, back)
             is RecordsRoute.LabReview -> LabReviewRoute(session, route, back)
+            is RecordsRoute.HealthRoute -> HealthRouteContent(
+                route,
+                session,
+                personName,
+                externalUi,
+                HealthNav(push = { stack = RecordsNav.push(stack, it, newKey()) }, back = back),
+            )
         }
     }
 }
 
 @Composable
-private fun ListRoute(session: RecordsSession, personName: String, onOpen: (String) -> Unit, onAdd: () -> Unit, onBack: () -> Unit) {
+private fun ListRoute(
+    session: RecordsSession,
+    personName: String,
+    onOpen: (String) -> Unit,
+    onAdd: () -> Unit,
+    onBack: () -> Unit,
+    onSection: (RecordsRoute) -> Unit,
+) {
     val model: RecordsListViewModel = viewModel(factory = viewModelFactory { initializer { RecordsListViewModel(session.data) } })
     val state by model.state.collectAsStateWithLifecycle()
-    RecordsListScreen(personName, state, model::onEvent, onOpen, onAdd, onBack)
+    RecordsListScreen(
+        personName,
+        state,
+        model::onEvent,
+        onOpen,
+        onAdd,
+        onBack,
+        onTrends = { onSection(RecordsRoute.Trends) },
+        onReadings = { onSection(RecordsRoute.Readings) },
+    )
 }
 
 @Composable
@@ -139,6 +163,7 @@ private fun DetailRoute(
         },
         onLab = { navigate(RecordsRoute.LabReview(recordId, it)) },
         onBack = onBack,
+        onTrend = { navigate(RecordsRoute.TrendDetail(it)) },
     )
 }
 

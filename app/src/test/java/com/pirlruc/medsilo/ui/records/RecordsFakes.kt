@@ -11,8 +11,10 @@ import com.pirlruc.medsilo.data.AttachResult
 import com.pirlruc.medsilo.data.LabReviewSave
 import com.pirlruc.medsilo.data.LabSaveResult
 import com.pirlruc.medsilo.data.SaveResult
+import com.pirlruc.medsilo.data.TrendableAnalyte
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.domain.lab.LabResult
+import com.pirlruc.medsilo.domain.lab.trend.Trend
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MediaType
 import com.pirlruc.medsilo.domain.record.MedicalRecord
@@ -75,6 +77,8 @@ internal class FakeRecordsData : RecordsData {
     var pdf: () -> ParcelFileDescriptor? = { null }
     var failPdf: Throwable? = null
     val labResults = MutableStateFlow<List<LabResult>>(emptyList())
+    val trendable = MutableStateFlow<List<TrendableAnalyte>>(emptyList())
+    val trends = MutableStateFlow<Map<String, Trend>>(emptyMap())
     var failLabResults: Throwable? = null
     val labSaves = mutableListOf<LabReviewSave>()
     var labSaveResult: LabSaveResult? = null
@@ -154,6 +158,19 @@ internal class FakeRecordsData : RecordsData {
     override fun observeLabResults(recordId: String): Flow<List<LabResult>> = flow {
         failLabResults?.let { throw it }
         labResults.map { rows -> rows.filter { it.recordId == recordId } }.collect { emit(it) }
+    }
+
+    /** Thrown by [observeTrendable] and [observeTrend] when set. */
+    var failTrends: Throwable? = null
+
+    override fun observeTrendable(): Flow<List<TrendableAnalyte>> = flow {
+        failTrends?.let { throw it }
+        trendable.collect { emit(it) }
+    }
+
+    override fun observeTrend(analyteId: String): Flow<Trend?> = flow {
+        failTrends?.let { throw it }
+        trends.map { it[analyteId] }.collect { emit(it) }
     }
 
     override suspend fun saveLabReview(request: LabReviewSave): LabSaveResult {

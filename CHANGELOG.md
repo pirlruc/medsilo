@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- Trends for each lab test across reports, drawn with the reference range each lab printed, plus a table of the same values (MS-030).
+- A readings log for glucose, blood pressure and weight, with manual entry and edit.
+- Glucose average, minimum, maximum, count and the share of readings below, within and above a display range you choose (default 70–180 mg/dL). No estimated HbA1c and no targets.
+- Import from LibreView and meter CSV files, with a preview before saving, duplicate skipping, and Undo for recent imports.
+- Read-only import of glucose, blood pressure and weight from Health Connect on Android 14 and later, asking for one permission at a time.
+- A privacy policy in `docs/privacy-policy.md`.
+
+### Changed
+
+- The database moves to version 4 with new reading tables; existing records and lab results are kept as they are.
+- Switching to a person whose database cannot be opened now shows a fixed message instead of crashing.
+- The manifest check now also verifies the exact set of exported components.
+
+### Security
+
+- Raised the transitive guava dependency to 33.8.0-android for CVE-2026-102554.
+- The Health Connect permission-usage entry is a dedicated exported activity guarded by
+  `START_VIEW_PERMISSION_USAGE`, single-instance with an empty task affinity (StrandHogg 2.0).
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

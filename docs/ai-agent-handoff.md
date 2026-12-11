@@ -35,7 +35,7 @@ python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml do
 
 ## Coverage
 
-`:domain` 98.6% line / 97.6% branch (after MS-020-T1). `:app` 97.6% line / 81.9% branch (after MS-020-T3) under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
+`:domain` 98.6% line / 97.6% branch (after MS-020-T1). `:app` 97.4% line / 81.5% branch (after MS-030-T1c) under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
 
 ## Known pitfalls
 
@@ -73,6 +73,17 @@ All of finsilo's apply. The ones most likely to bite:
 - Lab review (MS-020-T3, `ui/records/lab/`): one reducer (`LabReviewReducer`) over UI events and work results; `LabReviewUiState.Closed` is terminal. The recognised text lives only in the view model's private `AtomicReference`, never in state, `SavedStateHandle` or the route (`RecordsRoute.LabReview` carries ids only). Flags only repeat the lab's printed range; every lab surface shows the Q12 disclaimer.
 - Under Robolectric an `OutlinedTextField` inside an `AlertDialog` never lets Compose go idle (`AppNotIdleException` on first composition). Searchable pickers render in-window instead (`AnalytePanel`); dialogs keep to lists and buttons.
 - DocumentsUI may reopen in Download in grid view; a shared emulator's Download can hold other projects' files. Maestro flows `scrollUntilVisible` to the fixture before tapping it.
+- Room v4 (MS-030-T1b): `AutoMigration(3, 4)` adds only `reading` and `glucose_setting`. An index change on an existing table makes Room AutoMigration rebuild that table (`SchemaDiffer.tableContainsComplexChanges`: copy, drop, rename, new rowids), so never add or alter an index on `lab_result`, `record` or `attachment` in an AutoMigration; do it as a reviewed expand-then-contract migration (APP-SQL-001). `RecordMigrationTest` pins this with a rowid-stability check. Room cannot parse `rows` as a column alias in a `@Query` (use `rowCount`).
+- Vault (MS-030-T1b): `Vault` is one instance per `openDatabase()`, shared by `RecordRepository` and `ReadingRepository` and published with both in the single `AppContainer.openVault` volatile. Read `openVault()` once per use. A view model keeps the repository of its own session; it never resolves `container.records` or `openVault()` at save time, or a late save could write into the next person's database.
+- `switchPerson` ends closed and returns false when `openDatabase()` throws (a failed migration); selecting the same person again retries the open. Home shows `lock_open_failed`. Each person's file migrates on its first open, so this path is now reachable.
+- Trends, readings and import (MS-030-T1c): per-person routes in the records host (`RecordsRoute.HealthRoute`: `Trends`, `TrendDetail`, `Readings`, `ReadingEdit`, `Import`), reached from the Trends/Readings buttons on the records list and "See trend" on a lab row. Screens live in `ui/trends`, `ui/readings`, `ui/imports`; routes in `ui/records/HealthHost.kt`; strings in `res/values*/readings_strings.xml`. Charts are a Compose `Canvas` over `:domain` `ChartLayouts` (no chart library); every chart has a table or day list below it. Shapes, not colour, carry meaning; never add "high/low/target" words or GMI/SD/CV.
+- `ImportViewModel` serves both the CSV file and Health Connect. The rows to save sit in a private `AtomicReference`, never in `ImportUiState`; Confirm moves Preview to Saving by CAS and empties the holder in the same step. A re-parse reads the choices from `ImportStep.Reading.choices` (the Preview's own choices are the old ones). Health Connect asks one permission per tap; "How this works" renders `HealthRationaleContent()` in place, never the rationale activity.
+- `createdIn(store)` (test helper) returns the existing view model of that class when the store already has one; give each instance in a loop its own `ViewModelStore`.
+- A text field whose state a Compose test does not update re-sends its old text on the next interaction; assert the event order, not the exact list (`ReadingsScreensTest.assertInOrder`).
+- `ktlintFormat` turns a long one-line `Button(onClick = { … }, modifier = …)` into an `onClick` lambda split over three lines with the other arguments after its closing brace. Write such calls with one named argument per line before formatting. Chip and button rows wrap with `FlowRow` (stable, no opt-in); a `SegmentedButton` label that wraps breaks the row at large font.
+- `meter-no-unit.csv` is the Maestro CSV fixture: its dates are 2026-12-01/02, so a device clock before then makes every row "in the future".
+- An `AlertDialog` is its own window and does not inherit `testTagsAsResourceId` from `MedsiloApp`; Maestro cannot see its tags unless the dialog modifier sets it again (as `ConfirmDialog`, the range-info and time dialogs do). Rows below a LazyColumn fold, such as Recent imports, need `scrollUntilVisible`, not `extendedWaitUntil`.
+- Concurrent Gradle runs in one checkout (two agents) corrupt each other's `build/` jars (`ZipException`, `NoClassDefFoundError` in unrelated tests). Rerun when only unrelated tests fail.
 
 ## Suggested next work
 
@@ -88,5 +99,7 @@ All of finsilo's apply. The ones most likely to bite:
 - `docs(deviations): cite the guardrails epic for the compose branch gap` (`1a4ac74`)
 - `feat(records): add records core with encrypted attachments (MS-010)` (PR #49, `ce3886e`)
 - `feat(app): add lab results, report-text search and Room v3 (MS-020-T2)`, `feat(ocr): add the lab scanner, page rasterizer and ML Kit adapter (MS-020-T2)`, `fix(lock): end fully locked with a fixed message when the database will not open`, `fix(records): wipe the viewer and the edit draft when the vault closes (MS-020-T4)`, `feat(records): review and confirm lab values read from a file (MS-020-T3)`, `test(maestro): read, confirm and search lab values on a device (MS-020-T3)` (branch `feature-ocr-lab-parsing`)
+- `refactor(data): extract Vault from RecordRepository`, `fix(app): end closed when a person's database fails to open`, `feat(data): add Room v4 readings and the reading repository` (MS-030-T1b, branch `feature-trends-glucose`)
+- MS-030-T2/T3b ports and Health Connect reader (app-engineer); MS-030-T1c trend, readings and import screens with `.maestro/readings_manual.yaml` and `.maestro/csv_import.yaml` (ui-designer), same branch
 
 *Last updated: 2026-12-11*

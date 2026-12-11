@@ -1,0 +1,75 @@
+# CUI-TEST-002: import glucose readings from a synthetic meter CSV that has no unit, choose the unit, confirm,
+# and undo the import from Recent imports.
+# Run with scripts/run-maestro.sh, which installs the debug build and pushes
+# fixtures/synthetic/readings/meter-no-unit.csv to the device's Download folder first.
+# Synthetic data only: no real person, meter or reading.
+appId: com.pirlruc.medsilo
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+- tapOn:
+    id: person_row_default
+- tapOn:
+    id: records_readings
+- tapOn:
+    id: readings_import_file
+- tapOn:
+    id: import_pick
+# Document picker (system UI): the pushed synthetic CSV is listed under Recent or Download.
+- scrollUntilVisible:
+    element:
+      text: "meter-no-unit.csv"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    text: "meter-no-unit.csv"
+- extendedWaitUntil:
+    visible:
+      id: import_needs
+    timeout: 20000
+- tapOn:
+    id: readings_unit_mg_dl
+- extendedWaitUntil:
+    visible:
+      id: import_count
+    timeout: 20000
+# 8.5 mg/dL is not a plausible glucose value, so that row is listed as skipped and never saved.
+- assertVisible:
+    id: import_skipped
+- tapOn:
+    id: import_confirm
+- extendedWaitUntil:
+    visible:
+      id: import_done
+    timeout: 20000
+- tapOn:
+    id: import_finish
+# Recent imports sits below the chart and the day list, so scroll down to it.
+- scrollUntilVisible:
+    element:
+      id: readings_imports
+    direction: DOWN
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "import_undo_[0-9a-f-]{36}"
+    direction: DOWN
+- tapOn:
+    id: "import_undo_[0-9a-f-]{36}"
+- tapOn:
+    id: record_confirm_yes
+- extendedWaitUntil:
+    visible:
+      id: readings_notice
+    timeout: 10000

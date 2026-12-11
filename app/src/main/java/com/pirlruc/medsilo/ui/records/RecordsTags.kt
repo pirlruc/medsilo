@@ -20,6 +20,8 @@ object RecordsTags {
     const val RETRY = "records_retry"
     const val FROM = "records_filter_from"
     const val TO = "records_filter_to"
+    const val TRENDS = "records_trends"
+    const val READINGS = "records_readings"
 
     fun typeChip(type: RecordType): String = "records_type_${type.code}"
 

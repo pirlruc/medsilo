@@ -4,6 +4,7 @@ import com.pirlruc.medsilo.domain.lab.Comparator
 import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.lab.LabResultDraft
 import com.pirlruc.medsilo.domain.lab.LabResultValidator
+import com.pirlruc.medsilo.domain.lab.trend.TrendRow
 
 /**
  * Lab rows to domain models and back, through the one decimal grammar of [LabResultValidator] in both directions.
@@ -44,4 +45,24 @@ internal object LabResultMapper {
         )
         return LabResultValidator.toResult(draft, row.id, row.recordId, row.attachmentId, row.sortOrder)
     }
+
+    /** The trend row of [row], or null when its text no longer passes the validator (the row is left out, not logged). */
+    fun toTrendRow(row: TrendRowEntity): TrendRow? {
+        val comparator = Comparator.fromSymbol(row.comparator) ?: return null
+        val draft = LabResultDraft(
+            analyteId = null,
+            rawName = TREND_NAME,
+            comparator = comparator,
+            value = row.valueText,
+            unit = row.unit,
+            referenceLow = row.refLowText,
+            referenceHigh = row.refHighText,
+            referenceLowOpen = row.refLowOpen,
+            referenceHighOpen = row.refHighOpen,
+        )
+        val result = LabResultValidator.toResult(draft, row.id, row.recordId, null, 0) ?: return null
+        return TrendRow(row.id, row.recordId, row.dateEpochDay, result.comparator, result.value, result.unit, result.reference)
+    }
+
+    private const val TREND_NAME = "trend"
 }

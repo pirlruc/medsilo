@@ -1,0 +1,7 @@
+<resources>
+    <string name="health_rationale_title">Como o MedSilo usa o Health Connect</string>
+    <string name="health_rationale_reads">O MedSilo lê a glicemia, a tensão arterial e o peso do Health Connect, um tipo de cada vez, só quando o permite e só quando escolhe importar. Nunca escreve no Health Connect.</string>
+    <string name="health_rationale_local">O que importa é copiado para a base de dados cifrada neste dispositivo. O MedSilo não tem acesso à rede, por isso nada é enviado para lado nenhum. As alterações e eliminações que fizer depois no Health Connect não são refletidas.</string>
+    <string name="health_rationale_revoke">Pode retirar o acesso a qualquer momento no Health Connect, nas permissões desta aplicação. As leituras importadas ficam no MedSilo até as eliminar.</string>
+    <string name="health_rationale_policy">Política de privacidade</string>
+</resources>

@@ -64,6 +64,7 @@ fun RecordDetailScreen(
     onTakePhoto: () -> Unit,
     onLab: (attachmentId: String?) -> Unit,
     onBack: () -> Unit,
+    onTrend: (analyteId: String) -> Unit = {},
 ) {
     val record = (state.record as? Load.Ready)?.value
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag(RecordsTags.DETAIL)) {
@@ -83,7 +84,7 @@ fun RecordDetailScreen(
             is Load.Ready -> if (load.value == null) {
                 MessageState(stringResource(R.string.record_missing), RecordsTags.MISSING)
             } else {
-                val actions = FileActions(onOpenFile, onPickFile, onTakePhoto, onLab)
+                val actions = FileActions(onOpenFile, onPickFile, onTakePhoto, onLab, onTrend)
                 RecordBody(load.value, state, onEvent, actions)
             }
         }
@@ -92,7 +93,13 @@ fun RecordDetailScreen(
 }
 
 /** What the files and lab sections can do; grouped to keep parameter lists short. [lab] null is "Edit values". */
-private class FileActions(val open: (String) -> Unit, val pick: () -> Unit, val photo: () -> Unit, val lab: (String?) -> Unit)
+private class FileActions(
+    val open: (String) -> Unit,
+    val pick: () -> Unit,
+    val photo: () -> Unit,
+    val lab: (String?) -> Unit,
+    val trend: (String) -> Unit,
+)
 
 @Composable
 private fun ConfirmFor(confirm: DetailConfirm, onEvent: (RecordDetailEvent) -> Unit) {
@@ -117,7 +124,7 @@ private fun RecordBody(record: MedicalRecord, state: RecordDetailUiState, onEven
     ) {
         full { Facts(record) }
         if (record.type == RecordType.LAB_PANEL || state.labResults.isNotEmpty()) {
-            full { LabResultsSection(state.labResults) { actions.lab(null) } }
+            full { LabResultsSection(state.labResults, onEdit = { actions.lab(null) }, onTrend = actions.trend) }
         }
         full { FilesHeader(state, onEvent, actions) }
         if (record.attachments.isEmpty()) {

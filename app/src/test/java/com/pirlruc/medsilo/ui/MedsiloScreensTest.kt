@@ -94,7 +94,7 @@ class MedsiloScreensTest {
         assertEquals(listOf("select:default", "select:anna", "settings", HomeEvent.Add("Bob").toString()), calls)
         state = state.copy(switchFailed = true, deleteFailed = true)
         compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.home_switch_failed)).assertExists()
+        compose.onNodeWithText(text(R.string.lock_open_failed)).assertExists()
         compose.onNodeWithText(text(R.string.home_delete_failed)).assertExists()
     }
 
@@ -202,6 +202,6 @@ class MedsiloScreensTest {
         val home = HomeViewModel(source)
         compose.setContent { MedsiloTheme { UnlockedApp(lock(), home, lockedRecords) } }
         compose.onNodeWithText("Anna").performClick()
-        compose.onNodeWithText(text(R.string.home_switch_failed)).assertExists()
+        compose.onNodeWithText(text(R.string.lock_open_failed)).assertExists()
     }
 }

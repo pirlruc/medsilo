@@ -66,7 +66,7 @@ class RecordRepositoryTest {
             store,
             DecryptedPdf(dirs.view),
             "default",
-            CoroutineScope(job + Dispatchers.IO),
+            Vault(CoroutineScope(job + Dispatchers.IO)),
             nowMs = { clock++ },
             newId = { "rec-${next++}" },
         )

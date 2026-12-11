@@ -1,0 +1,10 @@
+﻿SYNTHETIC-FIXTURE invented values, not a real export
+Date,Glucose (mg/dL),Notes
+"2026-12-01 07:30","1""2",""
+"2026-12-01 08:30",101,"line one
+line two, with ; delimiters"
+"2026-12-01 09:30",99999999999999999999999999999999999999999999999999,x
+2026-12-01 10:30,=cmd|' /C calc'!A0,x
+2026-12-01 11:30,1E+999999999,x
+2026-12-01 12:30,‮95‬,x
+"2026-12-01 13:30,110,"unterminated

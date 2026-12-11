@@ -54,7 +54,6 @@
     <string name="home_person_name">Nome</string>
     <string name="home_settings">Definições</string>
     <string name="home_subtitle">Escolha de quem abrir os registos.</string>
-    <string name="home_switch_failed">Não foi possível mudar de pessoa.</string>
     <string name="home_title">Família</string>
     <string name="home_unavailable">Indisponível: falta a chave</string>
     <string name="import_added">Ficheiro adicionado.</string>

@@ -8,6 +8,7 @@ import com.pirlruc.medsilo.AppContainer
 import com.pirlruc.medsilo.data.AttachResult
 import com.pirlruc.medsilo.data.RecordRepository
 import com.pirlruc.medsilo.data.SaveResult
+import com.pirlruc.medsilo.data.Vault
 import com.pirlruc.medsilo.data.files.AttachmentStore
 import com.pirlruc.medsilo.data.files.DecryptedPdf
 import com.pirlruc.medsilo.data.files.FileFixtures
@@ -128,7 +129,7 @@ class RecordsFilesTest {
         val dirs = FileFixtures.dirs(folder.root)
         val store = AttachmentStore(dirs, { FileFixtures.key }, heifAllowed = true)
         val job = SupervisorJob()
-        val repository = RecordRepository(database, store, DecryptedPdf(dirs.view), "default", CoroutineScope(job + Dispatchers.IO))
+        val repository = RecordRepository(database, store, DecryptedPdf(dirs.view), "default", Vault(CoroutineScope(job + Dispatchers.IO)))
         val records: RecordsData = RepositoryRecords(repository)
         val saved = records.save(null, RecordDraft("Synthetic", RecordSamples.DAY, tags = listOf("synthetic"))) as SaveResult.Saved
         assertEquals(listOf("Synthetic"), records.observeRecords(RecordQuery()).first().map { it.title })

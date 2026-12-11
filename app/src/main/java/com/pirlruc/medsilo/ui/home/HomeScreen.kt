@@ -40,7 +40,7 @@ fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (Stri
         Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.home_subtitle), style = MaterialTheme.typography.bodyMedium)
         if (state.switchFailed) {
-            Text(stringResource(R.string.home_switch_failed), color = MaterialTheme.colorScheme.error)
+            Text(stringResource(R.string.lock_open_failed), color = MaterialTheme.colorScheme.error)
         }
         if (state.deleteFailed) {
             Text(stringResource(R.string.home_delete_failed), color = MaterialTheme.colorScheme.error)

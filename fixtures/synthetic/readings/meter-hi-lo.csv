@@ -1,0 +1,11 @@
+SYNTHETIC-FIXTURE invented values, not a real export
+Date Time	Blood Glucose (mg/dL)	Meal Marker	Carbohydrates
+2026.12.01 07:30	98	Fasting	30
+2026.12.01 11:00	HI		
+2026.12.01 11:30	LO		
+2026.12.01 12:00			
+2026.12.01 12:30	6.500		
+2026.12.01 13:00	0		
+2026.12.01 13:30	5		
+2026.12.01 14:00	107,25	Post-meal	
+2026.12.01

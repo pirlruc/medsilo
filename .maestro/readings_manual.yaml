@@ -1,0 +1,66 @@
+# CUI-TEST-002: add a glucose and a weight reading by hand, see them on the readings screen, and delete one.
+# Run with scripts/run-maestro.sh, which installs the debug build first.
+# Synthetic values only: no real person or reading.
+appId: com.pirlruc.medsilo
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+- tapOn:
+    id: person_row_default
+- tapOn:
+    id: records_readings
+- assertVisible:
+    id: readings_empty
+- tapOn:
+    id: readings_add
+- tapOn:
+    id: reading_edit_value
+- inputText: "96"
+- hideKeyboard
+- tapOn:
+    id: reading_context_fasting
+- tapOn:
+    id: reading_edit_save
+- extendedWaitUntil:
+    visible:
+      id: readings_chart
+    timeout: 10000
+- assertVisible:
+    id: readings_stats
+- assertVisible:
+    id: readings_range
+- tapOn:
+    id: readings_kind_weight
+- tapOn:
+    id: readings_add
+- tapOn:
+    id: reading_edit_value
+- inputText: "72.5"
+- hideKeyboard
+- tapOn:
+    id: reading_edit_save
+- extendedWaitUntil:
+    visible:
+      id: "reading_delete_[0-9a-f-]{36}"
+    timeout: 10000
+- tapOn:
+    id: "reading_delete_[0-9a-f-]{36}"
+- tapOn:
+    id: record_confirm_yes
+- extendedWaitUntil:
+    visible:
+      id: readings_notice
+    timeout: 10000
+- assertVisible:
+    id: readings_empty
