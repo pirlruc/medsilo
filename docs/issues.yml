@@ -365,7 +365,7 @@ milestones:
   - name: Phase 3 — Trends & glucose
     epics:
       - id: MS-030
-        status: open
+        status: done
         title: Lab trends, glucose log and device imports
         overview:
           problem: >-
@@ -381,6 +381,9 @@ milestones:
           out-of-range flags that repeat the lab's own reference range, to
           achieve useful trends outside EU MDR scope, accepting no advice,
           alerts on values or dosing help.
+        out_of_scope:
+          - Health Connect on Android 8–13 (owner decision; CSV import and manual entry instead)
+          - Estimated HbA1c (GMI), variability (SD/CV) and target percentages (owner decision; MDR scope)
         acceptance_criteria:
           - Charts show reference bands from the source report
           - Glucose stats include average, min, max and time in range
@@ -391,13 +394,13 @@ milestones:
           - ANDROID-SEC-002
         tasks:
           - id: MS-030-T1
-            status: open
+            status: done
             title: Analyte and glucose trend charts
           - id: MS-030-T2
-            status: open
+            status: done
             title: Health Connect read integration
           - id: MS-030-T3
-            status: open
+            status: done
             title: Meter and LibreView CSV import
 
   - name: Phase 4 — Medication
