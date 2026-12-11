@@ -1,0 +1,112 @@
+# CUI-TEST-002: the reminder settings with notifications refused at launch. The app-wide rows on the settings screen
+# (before any person opens), the same rows from the medicine list, the neutral row on Today, and the per-medicine
+# reminder switch. No system dialog or system screen is opened: launchApp denies every permission, so the rows show
+# the "off" state; exact timing depends on the device's grant, so only its row is checked. Synthetic names only.
+appId: com.pirlruc.medsilo
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+# App settings, before a person opens: permission rows only.
+- tapOn:
+    id: home_settings
+- scrollUntilVisible:
+    element:
+      id: rem_settings_card
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    id: rem_notifications_state
+    text: "Off"
+- assertVisible:
+    id: rem_notifications_allow
+- assertVisible:
+    text: "Reminders are off: alarms stay set but nothing is shown."
+- scrollUntilVisible:
+    element:
+      id: rem_restart_note
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    text: "After a restart, reminders resume once the phone is unlocked."
+- back
+# The same rows from the medicine list of a person.
+- tapOn:
+    id: person_row_default
+- tapOn:
+    id: records_medications
+- tapOn:
+    id: rem_settings_open
+- extendedWaitUntil:
+    visible:
+      id: rem_settings
+    timeout: 10000
+- assertVisible:
+    id: rem_notifications_allow
+- assertVisible:
+    id: rem_exact_state
+- assertVisible:
+    id: rem_channel
+- tapOn:
+    id: records_back
+# Today has one neutral row leading back to the settings.
+- tapOn:
+    id: med_today_open
+- extendedWaitUntil:
+    visible:
+      id: rem_attention
+    timeout: 10000
+- tapOn:
+    id: rem_attention_open
+- extendedWaitUntil:
+    visible:
+      id: rem_settings
+    timeout: 10000
+- tapOn:
+    id: records_back
+- tapOn:
+    id: records_back
+# The per-medicine switch: on by default, off after a tap, and still off when the medicine reopens.
+- tapOn:
+    id: med_add
+- tapOn:
+    id: med_edit_label
+- inputText: "Test tablet B"
+- tapOn:
+    id: med_edit_unit
+- inputText: "tablets"
+- hideKeyboard
+- assertVisible:
+    id: med_edit_reminders
+    checked: true
+- tapOn:
+    id: med_edit_reminders
+- assertVisible:
+    id: med_edit_reminders
+    checked: false
+- tapOn:
+    id: med_edit_save
+- extendedWaitUntil:
+    visible:
+      id: med_schedule_add
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: med_edit_reminders
+    direction: UP
+    timeout: 10000
+- assertVisible:
+    id: med_edit_reminders
+    checked: false
