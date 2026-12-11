@@ -15,7 +15,7 @@ class MedicationCopyTest {
     fun domainSourcesAndNamesAvoidBannedWords() {
         val roots = listOf("medication", "reminder").map { File("src/main/kotlin/com/pirlruc/medsilo/domain/$it") }
         val files = roots.flatMap { it.walkTopDown().filter { f -> f.extension == "kt" }.toList() }
-        assertTrue(files.size >= 2)
+        assertTrue(files.size >= 10)
         val hits = files.flatMap { file ->
             val words = Regex("[A-Za-z]+").findAll(file.readText().replace(Regex("([a-z])([A-Z])"), "$1 $2")).map { it.value.lowercase() }
             words.filter { it in banned }.map { "${file.name}: $it" }.toList()
