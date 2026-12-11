@@ -52,6 +52,12 @@ private val StackSaver = Saver<List<NavEntry>, ArrayList<String>>(
  */
 @Composable
 fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boolean) -> Unit, onExit: () -> Unit) {
+    RecordsHostAt(session, personName, externalUi, onExit, openToday = false)
+}
+
+/** [RecordsHost], opening on Today (the list stays underneath) when [openToday] is set: the target of a reminder tap. */
+@Composable
+fun RecordsHostAt(session: RecordsSession?, personName: String, externalUi: (Boolean) -> Unit, onExit: () -> Unit, openToday: Boolean) {
     if (session == null) {
         Column(Modifier.padding(16.dp)) {
             RecordsTopBar(personName, onExit)
@@ -60,7 +66,11 @@ fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boole
         return
     }
     val stores: RecordsStores = viewModel()
-    var stack by rememberSaveable(stateSaver = StackSaver) { mutableStateOf(RecordsNav.start(newKey())) }
+    var stack by rememberSaveable(stateSaver = StackSaver) {
+        val start = RecordsNav.start(newKey())
+        // A reminder tap opens on Today, with the list underneath so Back lands where it always did.
+        mutableStateOf(if (openToday) RecordsNav.push(start, RecordsRoute.Today, newKey()) else start)
+    }
     SideEffect { stores.retain(stack.map { it.key }) }
     BackHandler { if (stack.size > 1) stack = RecordsNav.pop(stack) else onExit() }
     val entry = stack.last()

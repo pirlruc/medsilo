@@ -33,8 +33,10 @@ import com.pirlruc.medsilo.domain.lock.LockoutSample
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.domain.person.PersonSelection
+import com.pirlruc.medsilo.reminder.ReminderServices
 import com.pirlruc.medsilo.ui.lock.BiometricMasterWrap
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +56,8 @@ class MedsiloApplication : Application() {
         System.loadLibrary("sqlcipher")
         container = AppContainer(this)
         container.startupSweep()
+        // Alarms do not survive a force stop, and an exact-alarm revoke kills the process: every start re-arms, off the main thread.
+        container.reminders.rearmAsync()
     }
 }
 
@@ -63,6 +67,8 @@ internal typealias DatabaseOpener = (fileName: String, passphrase: ByteArray) ->
 /** One opened database's vault and the repositories built on it. They share the vault, so one lock cancels them all. */
 internal class OpenVault(
     val vault: Vault,
+    val scope: CoroutineScope,
+    val personId: String,
     val records: RecordRepository,
     val readings: ReadingRepository,
     val medications: MedicationRepository,
@@ -76,9 +82,13 @@ class AppContainer internal constructor(
     internal val biometrics: BiometricMasterWrap? = null,
     private val storage: StorageDirs = StorageDirs.of(application),
     private val vaultDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    remindersFactory: (Keyring) -> ReminderServices = { ReminderServices.production(application, it) },
 ) {
     val personSelection = PersonSelection()
     val keyring = Keyring(PrefsSlotStore(credentials), ::lockoutSample)
+
+    /** The reminder engine: alarms, notifications and the Keystore file under one monitor. It outlives locks and owns no decrypted state. */
+    internal val reminders: ReminderServices = remindersFactory(keyring)
 
     @Volatile
     private var database: MedsiloDatabase? = null
@@ -145,6 +155,7 @@ class AppContainer internal constructor(
         if (!saved.isNullOrBlank() && PersonRegistry.contains(people(), saved)) {
             personSelection.id = saved
         }
+        reminders.queueListener = ::drainOpenVault
     }
 
     /** Production wiring: Keystore prefs and SQLCipher-backed Room. */
@@ -202,6 +213,9 @@ class AppContainer internal constructor(
     @Synchronized
     private fun finishDelete(id: String): Boolean {
         if (!keyring.removePerson(id)) return false
+        // Reminder state goes before the registry row, so a recreate with the same id cannot meet leftovers. False keeps
+        // the row visible and the delete retryable.
+        if (!reminders.removePerson(id)) return false
         attachmentStore.wipe(id)
         application.deleteDatabase(PersonRegistry.fileName(id))
         return directory().remove(id)
@@ -215,6 +229,7 @@ class AppContainer internal constructor(
     fun startupSweep() {
         val registered = directory().readOrNull()?.map { it.id }?.toSet()
         bestEffort { attachmentStore.startupSweep(registered, keyring::hasPerson, System.currentTimeMillis()) }
+        if (registered != null) reminders.pruneAsync(registered)
     }
 
     /** Housekeeping that is retried at the next start or unlock, so a failure here only leaves files for that run. */
@@ -268,8 +283,31 @@ class AppContainer internal constructor(
         val vaultScope = scope()
         val vault = Vault(vaultScope)
         val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
-        openVault = OpenVault(vault, records, ReadingRepository(db, vault), MedicationRepository(db, vault))
+        val personId = active.id
+        val medications = MedicationRepository(db, vault, onChanged = { repository -> reminders.publish(personId, repository) })
+        openVault = OpenVault(vault, vaultScope, personId, records, ReadingRepository(db, vault), medications)
         vaultScope.launch { runCatching { records.sweep() } }
+        vaultScope.launch { syncReminders(personId, medications, publish = true) }
+    }
+
+    /**
+     * Applies the person's queued notification outcomes, then (on open) publishes their rules. Runs as a child of the
+     * session's vault with the repository and id captured, so a lock or switch cancels it. A failure leaves the queue and
+     * the previous rules as they were; the next open tries again.
+     */
+    private suspend fun syncReminders(personId: String, medications: MedicationRepository, publish: Boolean): Boolean = try {
+        reminders.drain(personId, medications)
+        !publish || reminders.publish(personId, medications)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+    /** After an outcome was queued for [personId]: when that person's vault is open, drain it so Today updates at once. */
+    private fun drainOpenVault(personId: String) {
+        val open = openVault ?: return
+        if (open.personId == personId) open.scope.launch { syncReminders(personId, open.medications, publish = false) }
     }
 
     private fun openChecked(key: ByteArray): MedsiloDatabase {

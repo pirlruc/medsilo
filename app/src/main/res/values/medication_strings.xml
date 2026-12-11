@@ -126,4 +126,17 @@
     <string name="med_estimate_empty">The last count is less than one dose.</string>
     <string name="med_estimate_no_stock">Stock not set. Add a count to see an estimate.</string>
     <string name="med_estimate_disclaimer">Estimate from the stock you entered and your schedule. It is not medical advice.</string>
+
+    <!-- Reminder notifications (MS-040-T2). Generic on purpose: no person, medicine, dose or count in any of them. -->
+    <string name="reminder_channel_doses">Reminders</string>
+    <string name="reminder_channel_refills">Refill reminders</string>
+    <string name="reminder_title">Reminder due</string>
+    <string name="reminder_text">Open medsilo to log it</string>
+    <string name="refill_title">Refill reminder</string>
+    <string name="refill_text">Open medsilo to check your stock</string>
+    <string name="reminder_restore_title">Reminders paused</string>
+    <string name="reminder_restore_text">Open medsilo to restore reminders</string>
+    <string name="reminder_action_taken">Taken</string>
+    <string name="reminder_action_skip">Skip</string>
+    <string name="reminder_action_snooze">Snooze 10 min</string>
 </resources>

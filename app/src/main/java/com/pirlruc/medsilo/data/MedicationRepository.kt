@@ -22,6 +22,7 @@ import com.pirlruc.medsilo.domain.reminder.ReminderReconciler
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -41,6 +42,7 @@ class MedicationRepository internal constructor(
     private val vault: Vault,
     private val now: () -> Instant = Instant::now,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val onChanged: suspend (MedicationRepository) -> Unit = {},
 ) {
     private val medications = database.medicationDao()
     private val schedules = database.doseScheduleDao()
@@ -126,7 +128,7 @@ class MedicationRepository internal constructor(
     suspend fun saveMedication(medication: Medication): MedicationSaveResult {
         val issues = MedicationValidator.check(medication)
         if (issues.isNotEmpty()) return MedicationSaveResult.Invalid(issues)
-        return committed(MedicationSaveResult.Locked) {
+        return announcing(MedicationSaveResult.Locked, ::saved) {
             val created = medications.byId(medication.id)?.createdAt ?: now().toEpochMilli()
             medications.upsert(MedicationMapper.toEntity(medication, created))
             MedicationSaveResult.Saved
@@ -137,7 +139,7 @@ class MedicationRepository internal constructor(
     suspend fun saveSchedule(schedule: DoseSchedule): MedicationSaveResult {
         val issues = MedicationValidator.check(schedule)
         if (issues.isNotEmpty()) return MedicationSaveResult.Invalid(issues)
-        return committed(MedicationSaveResult.Locked) {
+        return announcing(MedicationSaveResult.Locked, ::saved) {
             val existing = schedules.byId(schedule.id)
             val parentOk =
                 medications.byId(schedule.medicationId) != null && (existing == null || existing.medicationId == schedule.medicationId)
@@ -152,7 +154,7 @@ class MedicationRepository internal constructor(
     }
 
     /** "Removes" a schedule: it stops on [endDay] (inclusive). The row and the doses logged against it stay. */
-    suspend fun endSchedule(id: String, endDay: Long): MedicationSaveResult = committed(MedicationSaveResult.Locked) {
+    suspend fun endSchedule(id: String, endDay: Long): MedicationSaveResult = announcing(MedicationSaveResult.Locked, ::saved) {
         val row = schedules.byId(id)
         when {
             row == null -> MedicationSaveResult.NotFound
@@ -168,7 +170,7 @@ class MedicationRepository internal constructor(
     suspend fun saveStockEvent(event: StockEvent): MedicationSaveResult {
         val issues = MedicationValidator.check(event)
         if (issues.isNotEmpty()) return MedicationSaveResult.Invalid(issues)
-        return committed(MedicationSaveResult.Locked) {
+        return announcing(MedicationSaveResult.Locked, ::saved) {
             if (medications.byId(event.medicationId) == null) {
                 MedicationSaveResult.NotFound
             } else {
@@ -179,7 +181,7 @@ class MedicationRepository internal constructor(
     }
 
     /** Deletes one stock event. */
-    suspend fun deleteStockEvent(id: String): DeleteResult = committed(DeleteResult.Locked) {
+    suspend fun deleteStockEvent(id: String): DeleteResult = announcing(DeleteResult.Locked, ::deleted) {
         if (stock.delete(id) > 0) DeleteResult.Deleted else DeleteResult.NotFound
     }
 
@@ -187,7 +189,7 @@ class MedicationRepository internal constructor(
      * Deletes a medicine and everything that hangs off it in one transaction: its dose log, stock events and
      * schedules first, then the medicine (children first, so the enforced keys never see an orphan).
      */
-    suspend fun deleteMedication(id: String): DeleteResult = committed(DeleteResult.Locked) {
+    suspend fun deleteMedication(id: String): DeleteResult = announcing(DeleteResult.Locked, ::deleted) {
         logs.deleteForMedication(id)
         stock.deleteForMedication(id)
         schedules.deleteForMedication(id)
@@ -198,7 +200,7 @@ class MedicationRepository internal constructor(
      * Records [outcome] for [slot] taken in the app, at the current time. A later call for the same slot replaces the
      * earlier outcome (Skip, then Taken, ends as Taken). [DoseLogResult.NotFound] when the slot is not one of the schedule.
      */
-    suspend fun logDose(slot: DoseSlot, outcome: DoseOutcome, zone: ZoneId): DoseLogResult = committed(DoseLogResult.Locked) {
+    suspend fun logDose(slot: DoseSlot, outcome: DoseOutcome, zone: ZoneId): DoseLogResult = announcing(DoseLogResult.Locked, ::logged) {
         val medicationId = schedules.byId(slot.scheduleId)?.medicationId
         val log = medicationId?.let {
             DoseLog(newId(), it, slot, outcome, now().toEpochMilli(), zone.id, ScheduleExpander.resolve(slot, zone))
@@ -237,10 +239,10 @@ class MedicationRepository internal constructor(
 
     /**
      * The person's entry for `rem.rules.v1`: dose-free schedule rules, refill instants and the slots logged in the app
-     * whose instant is after now minus the reminder grace. [alias] is the person's random reminder alias, supplied by
-     * the caller. Archived and as-needed medicines contribute nothing. Null when the vault closed.
+     * whose instant is after now minus the reminder grace. [alias] is the person's random reminder alias and [personId]
+     * the registry id, both supplied by the caller. Archived and as-needed medicines contribute nothing. Null when the vault closed.
      */
-    suspend fun rulesFor(alias: String, zone: ZoneId): PersonRules? = committed<PersonRules?>(null) {
+    suspend fun rulesFor(alias: String, personId: String, zone: ZoneId): PersonRules? = committed<PersonRules?>(null) {
         val nowMs = now().toEpochMilli()
         val meds = medications.all().mapNotNull(MedicationMapper::toDomain).filter { !it.archived && !it.asNeeded }
         val ids = meds.map { it.id }.toSet()
@@ -250,6 +252,7 @@ class MedicationRepository internal constructor(
         val today = ScheduleExpander.localDay(nowMs, zone)
         PersonRules(
             alias,
+            personId,
             plans.filter { (it.endDay ?: Long.MAX_VALUE) >= today - 1 }.map { it.rule() }.take(ReminderLimits.MAX_SCHEDULES),
             refills(meds, plans, events, nowMs, zone),
             early.map { it.slot }.take(ReminderLimits.MAX_EARLY).toSet(),
@@ -275,6 +278,32 @@ class MedicationRepository internal constructor(
     fun onVaultClosed(action: () -> Unit): DisposableHandle = vault.onVaultClosed(action)
 
     private suspend fun <T> committed(locked: T, block: suspend () -> T): T = database.committed(vault, locked, block = block)
+
+    /**
+     * [committed], then, when [changes] says the write changed schedules, stock, archive state or logs, hands the
+     * repository to [onChanged] (the reminder publish). That runs as a vault child, so the caller's cancellation does not
+     * abandon it, and its failure never fails the write: the next open publishes again.
+     */
+    private suspend fun <T> announcing(locked: T, changes: (T) -> Boolean, block: suspend () -> T): T {
+        val result = committed(locked, block)
+        if (changes(result)) publishChange()
+        return result
+    }
+
+    private suspend fun publishChange(): Boolean = try {
+        vault.inVault { onChanged(this) }
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun saved(result: MedicationSaveResult): Boolean = result == MedicationSaveResult.Saved
+
+    private fun deleted(result: DeleteResult): Boolean = result == DeleteResult.Deleted
+
+    private fun logged(result: DoseLogResult): Boolean = result is DoseLogResult.Logged
 
     /** Limits of [observeSlots] and [observeHistory]. */
     companion object {
