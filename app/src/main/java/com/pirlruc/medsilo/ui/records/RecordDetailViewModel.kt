@@ -8,6 +8,7 @@ import com.pirlruc.medsilo.data.AttachResult
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportFailure
 import com.pirlruc.medsilo.data.files.ImportSource
+import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -50,6 +51,8 @@ data class RecordDetailUiState(
     val notice: DetailNotice? = null,
     /** The record was deleted here; the screen leaves. */
     val closed: Boolean = false,
+    /** Confirmed lab values of the record, by display order. */
+    val labResults: List<LabResult> = emptyList(),
 )
 
 sealed interface RecordDetailEvent {
@@ -101,6 +104,11 @@ class RecordDetailViewModel(
                         if (load is Load.Ready) load.value?.let(::loadThumbnails)
                     }
             }
+        }
+        viewModelScope.launch {
+            data.observeLabResults(recordId)
+                .catch { emit(emptyList()) }
+                .collect { rows -> _state.update { it.copy(labResults = rows) } }
         }
     }
 

@@ -91,6 +91,16 @@ class RecordDetailViewModelTest {
     }
 
     @Test
+    fun showsTheRecordsLabValuesAndNoneWhenTheyCannotBeRead() {
+        data.records.value = listOf(RecordSamples.record())
+        val row = com.pirlruc.medsilo.ui.records.lab.LabSamples.stored(0)
+        data.labResults.value = listOf(row, row.copy(id = "other", recordId = "r2"))
+        assertEquals(listOf(row), model().state.value.labResults)
+        data.failLabResults = IllegalStateException("closed")
+        assertEquals(emptyList<Any>(), model().state.value.labResults)
+    }
+
+    @Test
     fun cachedThumbnailsSkipDecoding() {
         val png = RecordSamples.attachment("img", type = MediaType.PNG)
         val cache = ThumbnailCache()

@@ -75,6 +75,7 @@ internal class FakeRecordsData : RecordsData {
     var pdf: () -> ParcelFileDescriptor? = { null }
     var failPdf: Throwable? = null
     val labResults = MutableStateFlow<List<LabResult>>(emptyList())
+    var failLabResults: Throwable? = null
     val labSaves = mutableListOf<LabReviewSave>()
     var labSaveResult: LabSaveResult? = null
     var failLabSave: Throwable? = null
@@ -150,7 +151,10 @@ internal class FakeRecordsData : RecordsData {
         return pdf()
     }
 
-    override fun observeLabResults(recordId: String): Flow<List<LabResult>> = labResults.map { rows -> rows.filter { it.recordId == recordId } }
+    override fun observeLabResults(recordId: String): Flow<List<LabResult>> = flow {
+        failLabResults?.let { throw it }
+        labResults.map { rows -> rows.filter { it.recordId == recordId } }.collect { emit(it) }
+    }
 
     override suspend fun saveLabReview(request: LabReviewSave): LabSaveResult {
         gate?.await()

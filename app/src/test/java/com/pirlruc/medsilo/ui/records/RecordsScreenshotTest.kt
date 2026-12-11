@@ -55,7 +55,7 @@ class RecordsScreenshotTest {
 
     private fun list(state: RecordsListUiState) = @Composable { RecordsListScreen("Synthetic", state, {}, {}, {}, {}) }
 
-    private fun detail(state: RecordDetailUiState) = @Composable { RecordDetailScreen(state, {}, {}, {}, {}, {}, {}) }
+    private fun detail(state: RecordDetailUiState) = @Composable { RecordDetailScreen(state, {}, {}, {}, {}, {}, {}, {}) }
 
     private fun edit(state: RecordEditUiState, isNew: Boolean = true) = @Composable { RecordEditScreen(state, isNew, {}, {}) }
 

@@ -29,6 +29,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.files.PdfRendererPages
 import com.pirlruc.medsilo.domain.record.MediaType
+import com.pirlruc.medsilo.ui.records.lab.LabReviewScreen
+import com.pirlruc.medsilo.ui.records.lab.LabReviewViewModel
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 
@@ -85,6 +87,7 @@ fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boole
                 onBack = back,
             )
             is RecordsRoute.Viewer -> ViewerRoute(session, route, back)
+            is RecordsRoute.LabReview -> LabReviewRoute(session, route, back)
         }
     }
 }
@@ -134,6 +137,7 @@ private fun DetailRoute(
                 launchExternal(externalUi, { camera.launch(uri) }) { model.onEvent(RecordDetailEvent.CameraFailed) }
             }
         },
+        onLab = { navigate(RecordsRoute.LabReview(recordId, it)) },
         onBack = onBack,
     )
 }
@@ -179,4 +183,17 @@ private fun ViewerRoute(session: RecordsSession, route: RecordsRoute.Viewer, onB
     LifecycleEventEffect(Lifecycle.Event.ON_START) { model.onEvent(AttachmentViewerEvent.Start) }
     val state by model.state.collectAsStateWithLifecycle()
     AttachmentViewerScreen(state, model::onEvent, onBack)
+}
+
+@Composable
+private fun LabReviewRoute(session: RecordsSession, route: RecordsRoute.LabReview, onBack: () -> Unit) {
+    val model: LabReviewViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                LabReviewViewModel(route.recordId, route.attachmentId, session.data) { info, onPage -> session.scanner.scan(info, onPage) }
+            }
+        },
+    )
+    val state by model.state.collectAsStateWithLifecycle()
+    LabReviewScreen(state, editing = route.attachmentId == null, onEvent = model::onEvent, onDone = onBack)
 }
