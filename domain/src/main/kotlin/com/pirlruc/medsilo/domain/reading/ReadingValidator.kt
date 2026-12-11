@@ -14,6 +14,7 @@ enum class ReadingIssue {
     TIME_IN_FUTURE,
     CONTEXT_NOT_ALLOWED,
     TOO_MANY_ROWS,
+    SOURCE_KEY_INVALID,
 }
 
 /**
@@ -24,6 +25,9 @@ enum class ReadingIssue {
 object ReadingValidator {
     /** Most rows one import may hold. */
     const val MAX_IMPORT_ROWS: Int = 50_000
+
+    /** Longest source key kept. */
+    const val MAX_SOURCE_KEY: Int = 1_024
 
     private const val FUTURE_TOLERANCE_SEC = 300L
     private const val MAX_INT_DIGITS = 15
@@ -58,6 +62,13 @@ object ReadingValidator {
         if (draft.measuredAt.epochSecond > now.epochSecond + FUTURE_TOLERANCE_SEC) issues += ReadingIssue.TIME_IN_FUTURE
         if (draft.kind != ReadingKind.GLUCOSE && draft.context != null) issues += ReadingIssue.CONTEXT_NOT_ALLOWED
         return issues
+    }
+
+    /** [check] plus [ReadingIssue.SOURCE_KEY_INVALID] when the key of an imported [draft] is null, blank or over [MAX_SOURCE_KEY] characters. */
+    fun checkImported(draft: ReadingDraft, now: Instant, catalogue: AnalyteCatalogue = AnalyteCatalogue.default): Set<ReadingIssue> {
+        val key = draft.sourceKey
+        val bad = key == null || key.isBlank() || key.length > MAX_SOURCE_KEY
+        return check(draft, now, catalogue) + if (bad) setOf(ReadingIssue.SOURCE_KEY_INVALID) else emptySet()
     }
 
     /** [ReadingIssue.TOO_MANY_ROWS] when an import holds more than [MAX_IMPORT_ROWS] rows, else nothing. */

@@ -9,6 +9,7 @@ import com.pirlruc.medsilo.domain.reading.GlucoseRange
 import com.pirlruc.medsilo.domain.reading.GlucoseUnit
 import com.pirlruc.medsilo.domain.reading.Reading
 import com.pirlruc.medsilo.domain.reading.ReadingKind
+import java.math.BigDecimal
 
 /** [ChartModel]s for the lab trend of one analyte. */
 object TrendCharts {
@@ -58,20 +59,30 @@ object ReadingCharts {
      * unknown units are left out.
      */
     fun glucose(readings: List<Reading>, range: GlucoseRange, unit: GlucoseUnit, catalogue: AnalyteCatalogue): ChartModel {
+        val bounds = GlucoseDisplay.boundsMgdl(range, catalogue)
         val points = ordered(readings, ReadingKind.GLUCOSE).mapNotNull { r ->
             val mgdl = GlucoseDisplay.mgdl(r, catalogue)
             val shown = mgdl?.let { GlucoseDisplay.toDisplay(it, unit, catalogue) }
             if (mgdl == null || shown == null) {
                 null
             } else {
-                ChartPoint(x(r), shown.toDouble(), PointMark.EXACT, mgdl < range.lowMgdl || mgdl > range.highMgdl, r.id)
+                ChartPoint(x(r), shown.toDouble(), PointMark.EXACT, bounds?.let { mgdl < it.first || mgdl > it.second }, r.id)
             }
         }
-        val low = GlucoseDisplay.toDisplay(range.lowMgdl, unit, catalogue)?.toDouble()
-        val high = GlucoseDisplay.toDisplay(range.highMgdl, unit, catalogue)?.toDouble()
+        val low = shownBound(range.low, range, unit, bounds?.first, catalogue)
+        val high = shownBound(range.high, range, unit, bounds?.second, catalogue)
         val band = if (low == null || high == null) ChartBand.None else ChartBand.Fixed(low, high)
         return ChartModel(listOf(ChartSeries("glucose", points)), band)
     }
+
+    /** A range end in the display [unit]: as entered when the range is in that unit, else converted from [mgdl]. */
+    private fun shownBound(
+        entered: BigDecimal,
+        range: GlucoseRange,
+        unit: GlucoseUnit,
+        mgdl: BigDecimal?,
+        catalogue: AnalyteCatalogue,
+    ): Double? = if (range.unit == unit) entered.toDouble() else mgdl?.let { GlucoseDisplay.toDisplay(it, unit, catalogue)?.toDouble() }
 
     /** Systolic and diastolic as two series, no band. Readings without a diastolic value add a systolic marker only. */
     fun bloodPressure(readings: List<Reading>): ChartModel {

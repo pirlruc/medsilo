@@ -36,9 +36,10 @@ object GlucoseStatsCalculator {
     /** The statistics of the glucose readings in [readings] against [range]; readings of other kinds or unknown units are ignored. */
     fun of(readings: List<Reading>, range: GlucoseRange, catalogue: AnalyteCatalogue): GlucoseStats {
         val values = readings.mapNotNull { GlucoseDisplay.mgdl(it, catalogue, CALC_SCALE) }
-        if (values.isEmpty()) return GlucoseStats(0, null, null, null, 0, 0, 0, null, null, null)
-        val below = values.count { it < range.lowMgdl }
-        val above = values.count { it > range.highMgdl }
+        val bounds = GlucoseDisplay.boundsMgdl(range, catalogue)
+        if (values.isEmpty() || bounds == null) return GlucoseStats(0, null, null, null, 0, 0, 0, null, null, null)
+        val below = values.count { it < bounds.first }
+        val above = values.count { it > bounds.second }
         val within = values.size - below - above
         return GlucoseStats(
             count = values.size,

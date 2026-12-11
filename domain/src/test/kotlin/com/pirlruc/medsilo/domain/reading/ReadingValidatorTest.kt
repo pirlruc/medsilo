@@ -115,4 +115,16 @@ class ReadingValidatorTest {
         assertEquals(BigDecimal("5.4"), g.value)
         assertNull(g.value2)
     }
+
+    @Test
+    fun importedDraftsNeedAUsableSourceKey() {
+        fun issues(key: String?) = ReadingValidator.checkImported(draft().copy(sourceKey = key), NOW)
+        assertEquals(emptySet<ReadingIssue>(), issues("hc:1"))
+        assertEquals(emptySet<ReadingIssue>(), issues("k".repeat(ReadingValidator.MAX_SOURCE_KEY)))
+        assertEquals(setOf(ReadingIssue.SOURCE_KEY_INVALID), issues(null))
+        assertEquals(setOf(ReadingIssue.SOURCE_KEY_INVALID), issues("  "))
+        assertEquals(setOf(ReadingIssue.SOURCE_KEY_INVALID), issues("k".repeat(ReadingValidator.MAX_SOURCE_KEY + 1)))
+        val both = ReadingValidator.checkImported(draft(value = "x").copy(sourceKey = null), NOW)
+        assertEquals(setOf(ReadingIssue.VALUE_INVALID, ReadingIssue.SOURCE_KEY_INVALID), both)
+    }
 }

@@ -76,9 +76,17 @@ class ChartBuildersTest {
         val mmol = ChartModelsGlucose.of(rs, GlucoseUnit.MMOL_L)
         assertEquals(listOf(3.3, 5.0, 11.1), mmol.series.single().points.map { it.y })
         assertEquals(ChartBand.Fixed(3.9, 10.0), mmol.band)
+        val mmolRange = GlucoseRange(BigDecimal("3.9"), BigDecimal("10.0"), GlucoseUnit.MMOL_L)
+        val inMmol = ReadingCharts.glucose(rs, mmolRange, GlucoseUnit.MMOL_L, catalogue)
+        assertEquals(ChartBand.Fixed(3.9, 10.0), inMmol.band)
+        assertEquals(listOf(true, false, true), inMmol.series.single().points.map { it.outsidePrinted })
+        val mgdlOfMmol = ReadingCharts.glucose(rs, mmolRange, GlucoseUnit.MG_DL, catalogue)
+        assertEquals(ChartBand.Fixed(70.0, 180.0), mgdlOfMmol.band)
         val none = ReadingCharts.glucose(rs, GlucoseRange.DEFAULT, GlucoseUnit.MG_DL, AnalyteCatalogue.of(emptyList()))
         assertEquals(emptyList<ChartPoint>(), none.series.single().points)
-        assertEquals(ChartBand.None, none.band)
+        assertEquals(ChartBand.Fixed(70.0, 180.0), none.band)
+        val noCatalogue = ReadingCharts.glucose(rs, mmolRange, GlucoseUnit.MG_DL, AnalyteCatalogue.of(emptyList()))
+        assertEquals(ChartBand.None, noCatalogue.band)
     }
 
     @Test

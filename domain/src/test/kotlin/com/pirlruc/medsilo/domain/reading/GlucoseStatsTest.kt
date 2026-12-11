@@ -140,14 +140,12 @@ class GlucoseStatsTest {
     }
 
     @Test
-    fun rangeFromDisplayConvertsOnceAndValidates() {
-        val mmol = GlucoseDisplay.rangeFromDisplay(BigDecimal("3.9"), BigDecimal("10.0"), GlucoseUnit.MMOL_L, catalogue)!!
-        assertEquals(BigDecimal("70.3"), mmol.lowMgdl)
-        assertEquals(BigDecimal("180.2"), mmol.highMgdl)
-        assertEquals(BigDecimal("3.9"), GlucoseDisplay.toDisplay(mmol.lowMgdl, GlucoseUnit.MMOL_L, catalogue))
-        assertEquals(BigDecimal("10.0"), GlucoseDisplay.toDisplay(mmol.highMgdl, GlucoseUnit.MMOL_L, catalogue))
-        val mg = GlucoseDisplay.rangeFromDisplay(BigDecimal("70"), BigDecimal("180"), GlucoseUnit.MG_DL, catalogue)!!
-        assertEquals(GlucoseRange(BigDecimal("70.0"), BigDecimal("180.0")), mg)
+    fun rangeIsKeptExactlyAsEnteredAndValidatedInMgdl() {
+        val mmol = GlucoseDisplay.rangeFromDisplay(BigDecimal("3.9"), BigDecimal("10.0"), GlucoseUnit.MMOL_L, catalogue)
+        assertEquals(GlucoseRange(BigDecimal("3.9"), BigDecimal("10.0"), GlucoseUnit.MMOL_L), mmol)
+        assertEquals(BigDecimal("10.0"), mmol!!.high)
+        val mg = GlucoseDisplay.rangeFromDisplay(BigDecimal("70"), BigDecimal("180"), GlucoseUnit.MG_DL, catalogue)
+        assertEquals(GlucoseRange.DEFAULT, mg)
         val bad = { l: String, h: String, u: GlucoseUnit -> GlucoseDisplay.rangeFromDisplay(BigDecimal(l), BigDecimal(h), u, catalogue) }
         assertNull(bad("0", "180", GlucoseUnit.MG_DL))
         assertNull(bad("-5", "180", GlucoseUnit.MG_DL))
@@ -156,11 +154,40 @@ class GlucoseStatsTest {
         assertNull(bad("5", "180", GlucoseUnit.MG_DL))
         assertNull(bad("70", "1600", GlucoseUnit.MG_DL))
         assertNull(bad("0.1", "10", GlucoseUnit.MMOL_L))
+        assertNull(bad("3.9", "100", GlucoseUnit.MMOL_L))
+    }
+
+    @Test
+    fun aReadingEqualToABoundInTheRangesOwnUnitIsWithin() {
+        val mmolRange = GlucoseRange(BigDecimal("3.9"), BigDecimal("10.0"), GlucoseUnit.MMOL_L)
+        val atEdges = listOf(reading("lo", "3.9", "mmol/L"), reading("hi", "10.0", "mmol/L"))
+        val a = GlucoseStatsCalculator.of(atEdges, mmolRange, catalogue)
+        assertEquals(listOf(0, 2, 0), listOf(a.below, a.within, a.above))
+        val b = GlucoseStatsCalculator.of(mg(70, 180), range, catalogue)
+        assertEquals(listOf(0, 2, 0), listOf(b.below, b.within, b.above))
+        val outside = GlucoseStatsCalculator.of(listOf(reading("lo", "3.8", "mmol/L"), reading("hi", "10.1", "mmol/L")), mmolRange, catalogue)
+        assertEquals(listOf(1, 0, 1), listOf(outside.below, outside.within, outside.above))
+    }
+
+    @Test
+    fun aMgdlReadingIsComparedWithAMmolRangeOnTheSameScale() {
+        val mmolRange = GlucoseRange(BigDecimal("3.9"), BigDecimal("10.0"), GlucoseUnit.MMOL_L)
+        val s = GlucoseStatsCalculator.of(mg(70, 71, 180, 181), mmolRange, catalogue)
+        assertEquals(listOf(1, 2, 1), listOf(s.below, s.within, s.above))
+    }
+
+    @Test
+    fun anUnknownCatalogueGivesNoStatistics() {
+        val none = AnalyteCatalogue.of(emptyList())
+        assertEquals(0, GlucoseStatsCalculator.of(mg(100), range, none).count)
+        assertNull(GlucoseDisplay.boundsMgdl(range, none))
+        assertNull(GlucoseDisplay.rangeFromDisplay(BigDecimal(3), BigDecimal(9), GlucoseUnit.MMOL_L, none))
     }
 
     @Test
     fun defaultRangeIs70To180() {
-        assertEquals(BigDecimal(70), GlucoseRange.DEFAULT.lowMgdl)
-        assertEquals(BigDecimal(180), GlucoseRange.DEFAULT.highMgdl)
+        assertEquals(BigDecimal(70), GlucoseRange.DEFAULT.low)
+        assertEquals(BigDecimal(180), GlucoseRange.DEFAULT.high)
+        assertEquals(GlucoseUnit.MG_DL, GlucoseRange.DEFAULT.unit)
     }
 }

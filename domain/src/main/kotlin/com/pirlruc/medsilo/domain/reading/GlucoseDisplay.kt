@@ -5,13 +5,13 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 /**
- * The range the person chose to see glucose against, in mg/dL. It is a display setting, not a target set by the app.
- * Stored as exact decimal text; see [GlucoseDisplay.rangeFromDisplay] to build one from either unit.
+ * The range the person chose to see glucose against, kept exactly as entered: [low] and [high] are in [unit] and are
+ * never rounded or converted for storage. It is a display setting, not a target set by the app.
  */
-data class GlucoseRange(val lowMgdl: BigDecimal, val highMgdl: BigDecimal) {
+data class GlucoseRange(val low: BigDecimal, val high: BigDecimal, val unit: GlucoseUnit) {
     companion object {
         /** 70 to 180 mg/dL, the default display range. */
-        val DEFAULT: GlucoseRange = GlucoseRange(BigDecimal(70), BigDecimal(180))
+        val DEFAULT: GlucoseRange = GlucoseRange(BigDecimal(70), BigDecimal(180), GlucoseUnit.MG_DL)
     }
 }
 
@@ -19,7 +19,6 @@ data class GlucoseRange(val lowMgdl: BigDecimal, val highMgdl: BigDecimal) {
 object GlucoseDisplay {
     private const val GLUCOSE_ID = "glucose"
     private const val CALC_SCALE = 4
-    private const val RANGE_SCALE = 1
     private const val MMOL_SCALE = 1
 
     /** The mg/dL value of [reading] at [scale] places, or null when it is not a glucose reading or its unit is unknown. */
@@ -43,15 +42,22 @@ object GlucoseDisplay {
     }
 
     /**
-     * The range [low] to [high] entered in [unit], stored in mg/dL (converted once, one decimal, half up), or null
-     * unless `0 < low < high` and both ends lie within the catalogue's plausible glucose range.
+     * The range [low] to [high] entered in [unit], kept as entered, or null unless `0 < low < high` and both ends,
+     * converted to mg/dL at four places, lie within the catalogue's plausible glucose range.
      */
     fun rangeFromDisplay(low: BigDecimal, high: BigDecimal, unit: GlucoseUnit, catalogue: AnalyteCatalogue): GlucoseRange? {
-        val lowMgdl = mgdlOf(low, unit.symbol, catalogue, RANGE_SCALE)
-        val highMgdl = mgdlOf(high, unit.symbol, catalogue, RANGE_SCALE)
+        val range = GlucoseRange(low, high, unit)
+        val bounds = boundsMgdl(range, catalogue) ?: return null
         val plausible = catalogue.byId(GLUCOSE_ID)?.plausible
-        if (lowMgdl == null || highMgdl == null || low.signum() <= 0 || lowMgdl >= highMgdl) return null
-        if (plausible != null && (lowMgdl !in plausible || highMgdl !in plausible)) return null
-        return GlucoseRange(lowMgdl, highMgdl)
+        if (low.signum() <= 0 || low >= high) return null
+        if (plausible != null && (bounds.first !in plausible || bounds.second !in plausible)) return null
+        return range
+    }
+
+    /** The bounds of [range] in mg/dL at four places, converted exactly as readings are; null when the unit is unknown. */
+    fun boundsMgdl(range: GlucoseRange, catalogue: AnalyteCatalogue): Pair<BigDecimal, BigDecimal>? {
+        val low = mgdlOf(range.low, range.unit.symbol, catalogue) ?: return null
+        val high = mgdlOf(range.high, range.unit.symbol, catalogue) ?: return null
+        return low to high
     }
 }
