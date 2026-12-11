@@ -9,3 +9,5 @@ fuzz_targets:
   - com.pirlruc.medsilo.domain.lab.DecimalParserFuzz
   - com.pirlruc.medsilo.domain.reading.csv.ReadingCsvFuzz
   - com.pirlruc.medsilo.domain.lab.ExifOrientationFuzz
+  - com.pirlruc.medsilo.domain.reminder.ReminderCodecFuzz
+  - com.pirlruc.medsilo.domain.reminder.ReminderUriFuzz
