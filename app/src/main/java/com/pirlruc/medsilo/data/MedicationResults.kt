@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.data
 
+import com.pirlruc.medsilo.domain.medication.DoseLog
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSlot
 import com.pirlruc.medsilo.domain.medication.MedicationIssue
@@ -52,3 +53,6 @@ sealed interface DrainResult {
     /** Nothing was written; the queue stays as it is. */
     data object Locked : DrainResult
 }
+
+/** One recorded outcome for the history screen. [fromReminder] is true when it came from a notification action. */
+data class DoseHistoryEntry(val log: DoseLog, val fromReminder: Boolean)

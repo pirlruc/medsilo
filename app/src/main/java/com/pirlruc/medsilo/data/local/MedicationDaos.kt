@@ -92,6 +92,13 @@ interface DoseLogDao {
     )
     suspend fun appLoggedAfter(afterMs: Long): List<DoseLogEntity>
 
+    /** The rows of one medicine, newest planned dose first, at most [limit]; the history screen reads this. */
+    @Query(
+        "SELECT * FROM dose_log WHERE medication_id = :medicationId " +
+            "ORDER BY sched_epoch_day DESC, sched_minute DESC, id LIMIT :limit",
+    )
+    fun observeForMedication(medicationId: String, limit: Int): Flow<List<DoseLogEntity>>
+
     @Query("DELETE FROM dose_log WHERE medication_id = :medicationId")
     suspend fun deleteForMedication(medicationId: String): Int
 }

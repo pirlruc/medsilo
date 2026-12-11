@@ -96,6 +96,17 @@ class MedicationRepository internal constructor(
         }.sortedWith(compareBy({ it.instantMs }, { it.label }, { it.slot.scheduleId }))
     }
 
+    /**
+     * The recorded outcomes of [medicationId], newest planned dose first, at most [MAX_HISTORY]. Rows without a schedule
+     * (PRN) have no domain type yet and are left out.
+     */
+    fun observeHistory(medicationId: String): Flow<List<DoseHistoryEntry>> =
+        logs.observeForMedication(medicationId, MAX_HISTORY).map { rows ->
+            rows.mapNotNull { row ->
+                MedicationMapper.toDomain(row)?.let { DoseHistoryEntry(it, row.source == MedicationMapper.SOURCE_NOTIFICATION) }
+            }
+        }
+
     /** The refill estimate of [medicationId] now, or null while that medicine does not exist. */
     fun observeRefill(medicationId: String, zone: ZoneId): Flow<RefillEstimate?> =
         combine(medications.observeAll(), schedules.observeAll(), stock.observeFor(medicationId)) { meds, plans, events ->
@@ -264,9 +275,12 @@ class MedicationRepository internal constructor(
 
     private suspend fun <T> committed(locked: T, block: suspend () -> T): T = database.committed(vault, locked, block = block)
 
-    /** Limits of [observeSlots]. */
+    /** Limits of [observeSlots] and [observeHistory]. */
     companion object {
         /** Most local days one [observeSlots] call expands. */
         const val MAX_RANGE_DAYS: Long = 400
+
+        /** Most rows one [observeHistory] call returns. */
+        const val MAX_HISTORY: Int = 500
     }
 }

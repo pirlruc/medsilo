@@ -195,6 +195,25 @@ class MedicationRepositoryTest {
     // Dose log
 
     @Test
+    fun historyIsNewestFirstPerMedicineMarksReminderEntriesAndLeavesOutPrnRows() = runBlocking {
+        seed()
+        repo.saveMedication(medication(other, "Other"))
+        repo.saveSchedule(schedule(sched2, medicationId = other))
+        repo.logDose(slot(today - 1, 480), DoseOutcome.TAKEN, zone)
+        repo.logDose(slot(today, 480), DoseOutcome.SKIPPED, zone)
+        repo.logDose(slot(scheduleId = sched2), DoseOutcome.TAKEN, zone)
+        repo.drainPending(listOf(pending(uuid(0xd1), DoseOutcome.TAKEN, 5, slot(today, 1200))))
+        raw().execSQL(
+            "INSERT INTO dose_log VALUES ('${uuid(0xd2)}', '$med', NULL, $today, 600, 1, 'UTC', 'TAKEN', 1, 'APP', NULL)",
+        )
+        val history = repo.observeHistory(med).first()
+        assertEquals(listOf(today to 1200, today to 480, today - 1 to 480), history.map { it.log.slot.epochDay to it.log.slot.minute })
+        assertEquals(listOf(true, false, false), history.map { it.fromReminder })
+        assertEquals(listOf(DoseOutcome.TAKEN, DoseOutcome.SKIPPED, DoseOutcome.TAKEN), history.map { it.log.outcome })
+        assertEquals(1, repo.observeHistory(other).first().size)
+    }
+
+    @Test
     fun skipThenTakenWithDifferentIdsLeavesTheTaken() = runBlocking {
         seed()
         assertEquals(DoseLogResult.Logged(MergeDecision.INSERT), repo.logDose(slot(), DoseOutcome.SKIPPED, zone))
