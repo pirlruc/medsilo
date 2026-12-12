@@ -186,8 +186,15 @@
     <string name="lock_too_many" tools:ignore="PluralsCandidate">Demasiadas tentativas. Tente de novo em %1$d segundo(s).</string>
     <string name="lock_unlock_failed">Não foi possível destrancar os registos.</string>
     <string name="lock_open_failed">Não foi possível abrir os registos. Nada foi alterado.</string>
-    <string name="blocked_old_install">Os registos neste telemóvel foram criados por uma versão anterior e esta versão não os consegue abrir. Nada foi eliminado. Para usar esta versão, desinstale o MedSilo e instale-o de novo. Isso elimina os registos antigos.</string>
-    <string name="blocked_keys_lost">O MedSilo encontrou registos neste telemóvel mas não consegue ler as chaves que os abrem. Nada foi eliminado, mas os lembretes podem não aparecer. Reinicie o telemóvel e tente de novo. Se continuar assim, os registos não podem ser abertos. Para recomeçar, desinstale o MedSilo; isso elimina-os.</string>
+    <string name="blocked_old_install_title">Registos de uma versão anterior</string>
+    <string name="blocked_old_install_cause">Os registos neste telemóvel foram criados por uma versão anterior do MedSilo e esta versão não os consegue abrir.</string>
+    <string name="blocked_old_install_kept">Nada foi eliminado.</string>
+    <string name="blocked_old_install_uninstall">Para usar esta versão, desinstale o MedSilo e volte a instalá-lo. A desinstalação elimina os registos antigos.</string>
+    <string name="blocked_keys_lost_title">O MedSilo não consegue abrir os registos</string>
+    <string name="blocked_keys_lost_cause">O MedSilo encontrou registos neste telemóvel, mas não consegue ler as chaves que os abrem.</string>
+    <string name="blocked_keys_lost_kept">Nada foi eliminado, mas os lembretes podem não aparecer.</string>
+    <string name="blocked_keys_lost_restart">Reinicie o telemóvel e volte a abrir o MedSilo. Se esta mensagem continuar a aparecer, não é possível abrir os registos.</string>
+    <string name="blocked_keys_lost_uninstall">Para recomeçar, desinstale o MedSilo. A desinstalação elimina os registos.</string>
     <string name="person_me">Eu</string>
     <string name="record_add_file">Adicionar ficheiro</string>
     <string name="record_date_range">%1$s – %2$s</string>

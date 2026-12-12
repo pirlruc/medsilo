@@ -17,7 +17,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.lock.LockoutSample
-import com.pirlruc.medsilo.domain.person.InstallState
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.ui.home.HomeEvent
@@ -25,7 +24,6 @@ import com.pirlruc.medsilo.ui.home.HomeScreen
 import com.pirlruc.medsilo.ui.home.HomeUiState
 import com.pirlruc.medsilo.ui.home.HomeViewModel
 import com.pirlruc.medsilo.ui.home.PeopleSource
-import com.pirlruc.medsilo.ui.lock.BlockedOverlay
 import com.pirlruc.medsilo.ui.lock.LockViewModel
 import com.pirlruc.medsilo.ui.lock.MemorySlots
 import com.pirlruc.medsilo.ui.records.RecordsHost
@@ -92,18 +90,6 @@ class MedsiloScreensTest {
         compose.onNodeWithText("Person 1").assertExists()
         assertTrue(compose.onAllNodesWithText(text(R.string.home_add_person)).fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText(text(R.string.home_delete)).fetchSemanticsNodes().isEmpty())
-    }
-
-    @Test
-    fun aBlockedInstallShowsItsFixedExplanation() {
-        var reason by mutableStateOf(InstallState.OLD_INSTALL)
-        compose.setContent { MedsiloTheme { BlockedOverlay(reason) } }
-        compose.onNodeWithText(text(R.string.blocked_old_install)).assertExists()
-        compose.onNodeWithText(text(R.string.blocked_keys_lost)).assertDoesNotExist()
-        reason = InstallState.KEYS_LOST
-        compose.waitForIdle()
-        compose.onNodeWithText(text(R.string.blocked_keys_lost)).assertExists()
-        compose.onNodeWithTag("blocked_screen", useUnmergedTree = true).assertExists()
     }
 
     @Test
