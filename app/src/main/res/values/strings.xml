@@ -52,6 +52,7 @@
     <string name="home_finish_delete">Finish delete</string>
     <string name="home_name_rejected">Enter a name that is not already in use.</string>
     <string name="home_names_unreadable">The names could not be read. Nothing was deleted. Restart the app.</string>
+    <string name="home_open_person">Records open now: %1$s</string>
     <string name="home_person_numbered">Person %1$d</string>
     <string name="home_person_name">Name</string>
     <string name="home_settings">Settings</string>

@@ -12,20 +12,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pirlruc.medsilo.AppContainer
-import com.pirlruc.medsilo.R
-import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.ui.home.HomeScreen
 import com.pirlruc.medsilo.ui.home.HomeViewModel
 import com.pirlruc.medsilo.ui.home.Selection
+import com.pirlruc.medsilo.ui.home.activePersonName
 import com.pirlruc.medsilo.ui.lock.AppLockGate
 import com.pirlruc.medsilo.ui.lock.LockViewModel
 import com.pirlruc.medsilo.ui.records.RecordsHostAt
@@ -73,50 +73,62 @@ internal fun UnlockedApp(
     var screen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
     var openToday by rememberSaveable { mutableStateOf(false) }
     var routed by rememberSaveable { mutableIntStateOf(0) }
-    // Content is only composed after unlock, and takeReminderAlias hands the alias out only while unlocked. The collector is
-    // not keyed on the alias: taking it clears the flow, and a key change would cancel the lookup that is still running.
-    LaunchedEffect(lock) {
-        lock.reminderAlias.filterNotNull().collect {
-            val alias = lock.takeReminderAlias() ?: return@collect
-            val id = routing(alias) ?: return@collect
-            if (home.select(id) != Selection.FAILED) {
-                openToday = true
-                routed += 1
-                screen = AppScreen.RECORDS
-            }
-        }
+    // The registry id the records section was opened for: random, never a name.
+    var openedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    // A restored records section can meet another person: unlock opens the first one whose records are intact. Their
+    // records must not appear under screens the app was showing for someone else, so this starts on home and says who is open.
+    var openedInstead by remember { mutableStateOf(screen == AppScreen.RECORDS && openedFor != home.state.value.activeId) }
+    val shown = if (openedInstead) AppScreen.HOME else screen
+    val show = { target: AppScreen ->
+        openedInstead = false
+        screen = target
     }
+    val open = { id: String, today: Boolean ->
+        val opened = home.select(id) != Selection.FAILED
+        if (opened) {
+            openedFor = id
+            openToday = today
+        }
+        show(if (opened) AppScreen.RECORDS else AppScreen.HOME)
+        opened
+    }
+    ReminderTaps(lock, routing) { id -> if (open(id, true)) routed += 1 }
     val state by home.state.collectAsStateWithLifecycle()
-    BackHandler(enabled = screen != AppScreen.HOME) { screen = AppScreen.HOME }
+    BackHandler(enabled = shown != AppScreen.HOME) { show(AppScreen.HOME) }
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { padding ->
         Box(Modifier.padding(padding)) {
-            when (screen) {
+            when (shown) {
                 AppScreen.HOME ->
                     HomeScreen(
                         state = state,
                         onEvent = home::onEvent,
-                        onSelect = { id ->
-                            if (home.select(id) != Selection.FAILED) {
-                                openToday = false
-                                screen = AppScreen.RECORDS
-                            }
-                        },
-                        onSettings = { screen = AppScreen.SETTINGS },
+                        onSelect = { id -> open(id, false) },
+                        onSettings = { show(AppScreen.SETTINGS) },
+                        openedInstead = openedInstead,
                     )
                 AppScreen.RECORDS -> {
-                    val active = state.people.firstOrNull { it.id == state.activeId }
-                    val name = if (active == null ||
-                        active.id == PersonRegistry.DEFAULT_ID
-                    ) {
-                        stringResource(R.string.person_me)
-                    } else {
-                        active.label
-                    }
-                    // A new key rebuilds the records section, so a tap while it is open still lands on Today.
-                    key(routed) { records(name, { screen = AppScreen.HOME }, openToday) }
+                    val name = activePersonName(state)
+                    // A new key rebuilds the records section, so a tap while it is open still lands on Today. The person is
+                    // part of the key, so a screen stack saved for one person is never restored for another.
+                    key(routed, openedFor) { records(name, { show(AppScreen.HOME) }, openToday) }
                 }
-                AppScreen.SETTINGS -> SettingsRoute(lock = lock, reminders = reminders, onClose = { screen = AppScreen.HOME })
+                AppScreen.SETTINGS -> SettingsRoute(lock = lock, reminders = reminders, onClose = { show(AppScreen.HOME) })
             }
+        }
+    }
+}
+
+/** Opens the person a reminder tap belongs to, through [open]. Content is only composed after unlock. */
+@Composable
+private fun ReminderTaps(lock: LockViewModel, routing: ReminderRouting, open: (id: String) -> Unit) {
+    // takeReminderAlias hands the alias out only while unlocked. The collector is not keyed on the alias: taking it clears
+    // the flow, and a key change would cancel the lookup that is still running.
+    val latestOpen by rememberUpdatedState(open)
+    LaunchedEffect(lock) {
+        lock.reminderAlias.filterNotNull().collect {
+            val alias = lock.takeReminderAlias() ?: return@collect
+            val id = routing(alias) ?: return@collect
+            latestOpen(id)
         }
     }
 }

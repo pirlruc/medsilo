@@ -52,6 +52,7 @@
     <string name="home_finish_delete">Concluir eliminação</string>
     <string name="home_name_rejected">Introduza um nome que ainda não esteja em uso.</string>
     <string name="home_names_unreadable">Não foi possível ler os nomes. Nada foi eliminado. Reinicie a aplicação.</string>
+    <string name="home_open_person">Registos abertos agora: %1$s</string>
     <string name="home_person_numbered">Pessoa %1$d</string>
     <string name="home_person_name">Nome</string>
     <string name="home_settings">Definições</string>

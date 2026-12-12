@@ -1,12 +1,22 @@
 package com.pirlruc.medsilo.ui
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +31,7 @@ import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.ui.home.HomeEvent
 import com.pirlruc.medsilo.ui.home.HomeScreen
+import com.pirlruc.medsilo.ui.home.HomeTags
 import com.pirlruc.medsilo.ui.home.HomeUiState
 import com.pirlruc.medsilo.ui.home.HomeViewModel
 import com.pirlruc.medsilo.ui.home.PeopleSource
@@ -57,6 +68,8 @@ class MedsiloScreensTest {
 
     private fun text(id: Int): String = application.getString(id)
 
+    private val politeAnnouncement = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+
     private val lockedRecords: RecordsSection = { name, back, _ -> RecordsHost(null, name, {}, back) }
 
     private fun lock(): LockViewModel = LockViewModel(Keyring(MemorySlots(), { LockoutSample(0L, 0L, 0) }))
@@ -88,8 +101,81 @@ class MedsiloScreensTest {
         compose.setContent { MedsiloTheme { HomeScreen(state, {}, {}, {}) } }
         compose.onNodeWithText(text(R.string.home_names_unreadable)).assertExists()
         compose.onNodeWithText("Person 1").assertExists()
+        compose.onNodeWithTag(HomeTags.NAMES_UNREADABLE).assert(politeAnnouncement)
+        compose.onNodeWithTag(HomeTags.OPENED_INSTEAD).assertDoesNotExist()
         assertTrue(compose.onAllNodesWithText(text(R.string.home_add_person)).fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithText(text(R.string.home_delete)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun anUnreadableRegistryAlsoHidesFinishDeleteForAPersonWithoutAKey() {
+        val state = HomeUiState(
+            people = listOf(PersonRecord("default", "medsilo.db", "Me"), PersonRecord("anna", "x", "Person 1")),
+            unavailable = setOf("anna"),
+            peopleUnreadable = true,
+        )
+        compose.setContent { MedsiloTheme { HomeScreen(state, {}, {}, {}) } }
+        compose.onNodeWithText(text(R.string.home_unavailable)).assertExists()
+        compose.onNodeWithText(text(R.string.home_finish_delete)).assertDoesNotExist()
+    }
+
+    // Unlock opened another person than the one whose records were showing
+
+    /** The records section, keeping one saved value as the real one keeps its screen stack. */
+    private val savedRecords: RecordsSection = { name, back, _ ->
+        var place by rememberSaveable { mutableStateOf("list") }
+        Column {
+            Text("$name at $place")
+            TextButton(onClick = { place = "detail" }) { Text("go deeper") }
+            TextButton(onClick = back) { Text("leave") }
+        }
+    }
+
+    /** Shows Anna's records, then recreates the app as after a process death, with [openAfter] opened by unlock. */
+    private fun restoredRecords(openAfter: String): FakePeople {
+        val source = FakePeople().also { it.create("Anna") }
+        val lock = lock()
+        val restoration = StateRestorationTester(compose)
+        var home = HomeViewModel(source)
+        restoration.setContent { MedsiloTheme { UnlockedApp(lock, home, { null }, savedRecords) } }
+        compose.onNodeWithText("Anna").performClick()
+        compose.onNodeWithText("go deeper").performClick()
+        compose.onNodeWithText("Anna at detail").assertExists()
+        source.switchTo(openAfter)
+        home = HomeViewModel(source)
+        restoration.emulateSavedInstanceStateRestore()
+        return source
+    }
+
+    @Test
+    fun restoredRecordsStayOpenForTheSamePerson() {
+        restoredRecords(openAfter = "anna")
+        compose.onNodeWithText("Anna at detail").assertExists()
+        compose.onNodeWithTag(HomeTags.OPENED_INSTEAD).assertDoesNotExist()
+    }
+
+    @Test
+    fun recordsOfAnotherPersonAreNeverShownUnderARestoredScreen() {
+        restoredRecords(openAfter = PersonRegistry.DEFAULT_ID)
+        val me = text(R.string.person_me)
+        val notice = compose.onNodeWithTag(HomeTags.OPENED_INSTEAD).assert(politeAnnouncement)
+        notice.assertTextContains(text(R.string.lock_open_failed))
+        notice.assertTextContains(application.getString(R.string.home_open_person, me))
+        compose.onNodeWithText("leave").assertDoesNotExist()
+        compose.onNodeWithText(me).performClick()
+        compose.onNodeWithText("$me at list").assertExists()
+        compose.onNodeWithText("leave").performClick()
+        compose.onNodeWithTag(HomeTags.OPENED_INSTEAD).assertDoesNotExist()
+    }
+
+    @Test
+    fun retryingThePersonWhoCannotBeOpenedStaysOnHomeWithTheFixedMessage() {
+        val source = restoredRecords(openAfter = PersonRegistry.DEFAULT_ID)
+        source.switchOk = false
+        compose.onNodeWithText("Anna").performClick()
+        compose.onNodeWithText(text(R.string.lock_open_failed)).assertExists()
+        compose.onNodeWithTag(HomeTags.OPENED_INSTEAD).assertDoesNotExist()
+        compose.onNodeWithText("leave").assertDoesNotExist()
     }
 
     @Test
@@ -257,7 +343,7 @@ class MedsiloScreensTest {
     private fun routedRecords(routed: Routed): RecordsSection = { _, _, today ->
         routed.openToday = today
         routed.opened += 1
-        androidx.compose.material3.Text("records open today=$today")
+        Text("records open today=$today")
     }
 
     @Test
