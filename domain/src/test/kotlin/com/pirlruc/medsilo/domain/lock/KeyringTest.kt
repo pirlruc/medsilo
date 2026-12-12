@@ -1,5 +1,8 @@
 package com.pirlruc.medsilo.domain.lock
 
+import com.pirlruc.medsilo.domain.person.PeopleCodec
+import com.pirlruc.medsilo.domain.person.PersonRecord
+import com.pirlruc.medsilo.domain.person.PersonRegistry
 import java.security.SecureRandom
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -12,6 +15,8 @@ import org.junit.jupiter.api.Test
 private class MemoryStore : SlotStore {
     val slots = LinkedHashMap<String, ByteArray>()
     var failWrites = false
+    var failSync = false
+    var syncs = 0
 
     override fun read(slot: String): ByteArray? = slots[slot]?.copyOf()
 
@@ -21,6 +26,13 @@ private class MemoryStore : SlotStore {
         if (failWrites) return false
         changes.forEach { (slot, value) -> if (value == null) slots.remove(slot) else slots[slot] = value.copyOf() }
         return true
+    }
+
+    override fun names(): Set<String> = slots.keys.toSet()
+
+    override fun sync(): Boolean {
+        syncs++
+        return !failSync
     }
 }
 
@@ -33,14 +45,23 @@ class KeyringTest {
 
     private fun provisioned(): Keyring = keyring().also { assertTrue(it.provision("2468", recovery)) }
 
+    private val anna = "0123456789abcdef"
+    private val bob = "fedcba9876543210"
+
+    private fun registry(vararg ids: String): ByteArray = PeopleCodec.encode(ids.map { PersonRecord(it, PersonRegistry.fileName(it), "Name $it") })?.toByteArray() ?: ByteArray(0)
+
+    private fun Keyring.add(id: String, vararg others: String): Boolean = addPerson(id, registry(*others, id))
+
     @Test
-    fun provisionWritesThreeSlotsInOneCommitAndStaysOpen() {
+    fun provisionWritesFourSlotsInOneCommitAndStaysOpen() {
         val keyring = keyring()
         assertFalse(keyring.isProvisioned())
         assertTrue(keyring.provision("2468", recovery))
         assertTrue(keyring.isProvisioned())
         assertTrue(keyring.isOpen())
-        assertEquals(setOf("lock.pin", "lock.recovery", "vault.default"), store.slots.keys)
+        assertEquals(setOf("lock.pin", "lock.recovery", "vault.default", "lock.people"), store.slots.keys)
+        assertEquals("medsilo.people.v1\n", store.slots.getValue("lock.people").decodeToString())
+        assertEquals(1, store.syncs)
         assertEquals(32, keyring.personKey("default")?.size)
     }
 
@@ -111,7 +132,7 @@ class KeyringTest {
     fun recoveryResetReplacesOnlyThePinAndClearsLockout() {
         val first = provisioned()
         first.setBiometricBlob(byteArrayOf(1, 2, 3))
-        assertTrue(first.addPerson("anna"))
+        assertTrue(first.add(anna))
         first.close()
         repeat(5) { keyring().unlockWithPin("0000") }
         sample = sample.copy(wallMs = sample.wallMs + 60_000L, elapsedMs = sample.elapsedMs + 60_000L)
@@ -173,7 +194,7 @@ class KeyringTest {
         val locked = keyring()
         assertFalse(locked.changePin("1357"))
         assertFalse(locked.rotateRecovery(recovery))
-        assertFalse(locked.addPerson("anna"))
+        assertFalse(locked.add(anna))
         assertNull(locked.personKey("default"))
         assertNull(locked.masterForSeal())
     }
@@ -181,34 +202,121 @@ class KeyringTest {
     @Test
     fun peopleGetRandomKeysAndOnlyNonOwnersCanBeRemoved() {
         val keyring = provisioned()
-        assertTrue(keyring.addPerson("anna"))
-        assertFalse(keyring.addPerson("anna"))
-        assertFalse(keyring.addPerson(""))
-        assertTrue(keyring.hasPerson("anna"))
-        val anna = checkNotNull(keyring.personKey("anna"))
-        assertFalse(anna.contentEquals(checkNotNull(keyring.personKey("default"))))
+        assertTrue(keyring.add(anna))
+        assertFalse(keyring.add(anna))
+        assertFalse(keyring.add(""))
+        assertFalse(keyring.add("default"))
+        assertTrue(keyring.hasPerson(anna))
+        val key = checkNotNull(keyring.personKey(anna))
+        assertFalse(key.contentEquals(checkNotNull(keyring.personKey("default"))))
         keyring.close()
         val reopened = keyring()
         reopened.unlockWithPin("2468")
-        assertArrayEquals(anna, reopened.personKey("anna"))
+        assertArrayEquals(key, reopened.personKey(anna))
         assertNull(reopened.personKey("ghost"))
         assertFalse(reopened.removePerson("default"))
-        assertTrue(reopened.removePerson("anna"))
-        assertTrue(reopened.removePerson("anna"))
-        assertFalse(reopened.hasPerson("anna"))
-        assertNull(reopened.personKey("anna"))
+        assertTrue(reopened.removePerson(anna))
+        assertTrue(reopened.removePerson(anna))
+        assertFalse(reopened.hasPerson(anna))
+        assertNull(reopened.personKey(anna))
         store.failWrites = true
-        assertFalse(reopened.addPerson("bob"))
-        assertFalse(reopened.removePerson("bob"))
+        assertFalse(reopened.add(bob))
+        assertFalse(reopened.removePerson(bob))
+    }
+
+    @Test
+    fun theSlotAndTheRegistryRowAreWrittenInOneCommitAndSynced() {
+        val keyring = provisioned()
+        val commits = mutableListOf<Set<String>>()
+        val spy = object : SlotStore by store {
+            override fun commit(changes: Map<String, ByteArray?>): Boolean {
+                commits += changes.keys
+                return store.commit(changes)
+            }
+        }
+        val spied = Keyring(spy, { sample })
+        spied.unlockWithPin("2468")
+        commits.clear()
+        val syncs = store.syncs
+        assertTrue(spied.add(anna))
+        assertEquals(listOf(setOf("vault.$anna", "lock.people")), commits)
+        assertEquals(syncs + 1, store.syncs)
+        assertEquals(registry(anna).decodeToString(), store.slots.getValue("lock.people").decodeToString())
+        assertTrue(keyring.isOpen())
+    }
+
+    @Test
+    fun aFailedCommitLeavesNoSlotAndNoRow() {
+        val keyring = provisioned()
+        val before = store.slots.mapValues { it.value.copyOf() }
+        store.failWrites = true
+        assertFalse(keyring.add(anna))
+        store.failWrites = false
+        assertFalse(keyring.hasPerson(anna))
+        assertNull(keyring.personKey(anna))
+        assertEquals(before.keys, store.slots.keys)
+        before.forEach { (slot, bytes) -> assertArrayEquals(bytes, store.slots[slot], slot) }
+    }
+
+    @Test
+    fun aFailedSyncRemovesTheNewSlotAndRestoresTheRegistry() {
+        val keyring = provisioned()
+        assertTrue(keyring.add(anna))
+        val before = store.slots.mapValues { it.value.copyOf() }
+        store.failSync = true
+        assertFalse(keyring.add(bob, anna))
+        store.failSync = false
+        assertFalse(keyring.hasPerson(bob))
+        assertNull(keyring.personKey(bob))
+        assertEquals(before.keys, store.slots.keys)
+        before.forEach { (slot, bytes) -> assertArrayEquals(bytes, store.slots[slot], slot) }
+        assertTrue(keyring.add(bob, anna))
+    }
+
+    @Test
+    fun removingAKeySyncsAndReportsAFailedSync() {
+        val keyring = provisioned()
+        keyring.add(anna)
+        val syncs = store.syncs
+        assertTrue(keyring.removePerson(anna))
+        assertEquals(syncs + 1, store.syncs)
+        keyring.add(anna)
+        store.failSync = true
+        assertFalse(keyring.removePerson(anna))
+        assertFalse(keyring.hasPerson(anna))
+        store.failSync = false
+        assertTrue(keyring.removePerson(anna))
+    }
+
+    @Test
+    fun setupIsRefusedWhileNotAllowedAndWritesNothing() {
+        var allowed = false
+        val guarded = Keyring(store, { sample }, SecureRandom()) { allowed }
+        assertFalse(guarded.provision("2468", recovery))
+        assertTrue(store.slots.isEmpty())
+        assertEquals(0, store.syncs)
+        allowed = true
+        assertTrue(guarded.provision("2468", recovery))
+    }
+
+    @Test
+    fun aFailedSyncDuringSetupRemovesWhatItWrote() {
+        store.failSync = true
+        val keyring = keyring()
+        assertFalse(keyring.provision("2468", recovery))
+        assertFalse(keyring.isOpen())
+        assertTrue(store.slots.isEmpty())
+        store.failSync = false
+        assertTrue(keyring.provision("2468", recovery))
     }
 
     @Test
     fun personKeysAreCopiesAndCloseZeroesHeldArrays() {
         val keyring = provisioned()
-        keyring.addPerson("anna")
-        val copy = checkNotNull(keyring.personKey("anna"))
+        keyring.add(anna)
+        val copy = checkNotNull(keyring.personKey(anna))
         copy.fill(0)
-        assertFalse(checkNotNull(keyring.personKey("anna")).all { it == 0.toByte() })
+        assertFalse(checkNotNull(keyring.personKey(anna)).all { it == 0.toByte() })
         val seal = checkNotNull(keyring.masterForSeal())
         seal.fill(0)
         assertFalse(checkNotNull(keyring.masterForSeal()).all { it == 0.toByte() })

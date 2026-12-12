@@ -40,7 +40,7 @@ classpath="${classpath%:}"
 test -n "${classpath}"
 
 targets=(
-  com.pirlruc.medsilo.domain.person.PersonRegistryFuzz
+  com.pirlruc.medsilo.domain.person.PeopleCodecFuzz
   com.pirlruc.medsilo.domain.lock.SlotBlobFuzz
   com.pirlruc.medsilo.domain.record.file.AttachmentFuzz
   com.pirlruc.medsilo.domain.lab.LabReportFuzz
