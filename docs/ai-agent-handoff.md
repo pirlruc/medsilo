@@ -6,7 +6,7 @@ Offline Android app for a family's medical records (`com.pirlruc.medsilo`). Two 
 
 ## Current slice
 
-Phase 3 — Trends and glucose (0.4.0), merged to `main` on the public repo [pirlruc/medsilo](https://github.com/pirlruc/medsilo) (PR #53). Earlier phases: 0.1.0 (PR #1), 0.2.0 (PR #49), 0.3.0 (PR #51). Issues are synced from `docs/issues.yml`; next is MS-040 (Phase 4, medication).
+Phase 4 — Medication (0.5.0), merged to `main` on the public repo [pirlruc/medsilo](https://github.com/pirlruc/medsilo) (PR #55). Earlier phases: 0.1.0 (PR #1), 0.2.0 (PR #49), 0.3.0 (PR #51), 0.4.0 (PR #53). Issues are synced from `docs/issues.yml`; next is MS-050 (Phase 5, calendar).
 
 | Epic | State |
 | --- | --- |
@@ -17,6 +17,8 @@ Phase 3 — Trends and glucose (0.4.0), merged to `main` on the public repo [pir
 | MS-010 Medical records and encrypted attachments | Done (#16–#19): six record types, tags, FTS4 search, MSAF v1 attachment store, list/detail/edit/viewer screens |
 | MS-020 On-device OCR and lab parsing | Done (#20–#23, #52), 0.3.0 |
 | MS-030 Lab trends, glucose log and device imports | Done (#24–#27), 0.4.0. Health Connect on Android 14+ only; no GMI/SD/CV/targets (owner decisions) |
+| MS-040 Medication reminders and refill estimates | Done (#28–#30, #56, #57), 0.5.0. Inexact `AlarmManager` fallback instead of WorkManager; Taken/Skip on Android 12+ only (owner decisions) |
+| MS-071 Random person ids and an encrypted person registry | Open (#58–#60). Person ids come from names and the registry is plaintext until then |
 
 ## How to run checks
 
@@ -112,9 +114,12 @@ All of finsilo's apply. The ones most likely to bite:
 
 ## Suggested next work
 
-1. Phase 4, MS-040 medication (branch `feature-medication-reminders`): T1a, T1b, T2 and T3 (screens, reminder settings, per-medicine switch, `.maestro/medication_today.yaml` and `.maestro/reminder_settings.yaml`) are on the branch. Next: verify, upgrade smoke from 0.4.0, PR, issues sync, 0.5.0.
-2. Open from Phase 3: confirm the CSV header aliases against real LibreView/meter header lines (no data rows); the Q8 cross-source overlap note is not implemented; the Health Connect Settings → privacy-policy entry was checked by intent resolution only.
-3. Every screen holding decrypted state wipes on `onVaultClosed`; keep that for new screens.
+1. Phase 5, MS-050 calendar: route the design to `architect`; calendar permissions and the `.ics` share path (the first `FileProvider`) go to `architect-critical` and need owner approval.
+2. MS-071 person ids: a data migration that renames database files and credential keys, so it starts with `architect-critical`.
+3. Open from Phase 4: reminder delivery on API 37 is unproven (the emulator crash-loops headless); doses of as-needed medicines cannot be logged; the "No schedule yet" race is fixed but was never reproduced on a device.
+4. Open from Phase 3: confirm the CSV header aliases against real LibreView/meter header lines (no data rows); the Q8 cross-source overlap note is not implemented.
+5. CI: Maven Central answers 429 on some runs. A Gradle cache is restored but lacks some jars the `gradle / gradle` job needs; the suspected cause is several jobs sharing one cache key (not confirmed).
+6. Every screen holding decrypted state wipes on `onVaultClosed`; keep that for new screens.
 
 ## Recent history
 
@@ -131,5 +136,6 @@ All of finsilo's apply. The ones most likely to bite:
 - MS-040-T2 (app-engineer): `feat(reminder)` engine, receivers and notifier; wiring and alias handling; manifest checks; tests; docs.
 - MS-040-T3 part 2 (ui-designer): `fix(medication): keep schedules that arrive before the medicine form`, `feat(medication): switch reminders on or off per medicine`, `feat(reminders): add the reminder settings rows and Today note`, `test(maestro): check the reminder settings rows and the medicine switch`
 - MS-040-T3 part 1 (ui-designer): `feat(data): read one medicine's dose history`, `feat(medication): add the medicine, schedule, today, history and stock screens`, `test(medication): cover the medication screens, copy rules and goldens`, `test(maestro): add the medication today flow` (branch `feature-medication-reminders`)
+- `feat: medication reminders and refill estimates (MS-040, 0.5.0)` (PR #55, `fec4dff`), including `build: raise the gradle heap to 3g`
 
-*Last updated: 2026-12-11*
+*Last updated: 2026-12-12*
