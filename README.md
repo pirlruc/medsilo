@@ -25,7 +25,9 @@ Version 0.1.0 is the foundation: app lock, recovery code, biometrics, and encryp
 
 1. Choose a **PIN** (4 to 8 digits). You can also turn on **biometrics**.
 2. Write down the **recovery code**. It resets the PIN if you forget it.
-3. Add a person for each family member. Each person's records live in a separate encrypted database.
+3. Add a person for each family member. Each person's records live in a separate encrypted database, named by a random code and not by their name.
+
+Upgrading from 0.5.0 or earlier: **uninstall MedSilo first.** Version 0.5.1 cannot open the records of earlier versions; it says so and deletes nothing. Uninstalling removes the old records.
 
 The app locks when you leave it. After 15 minutes in the background the database key is wiped from memory.
 

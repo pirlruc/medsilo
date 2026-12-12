@@ -20,7 +20,7 @@ Only what you add or import, for each person you set up:
 
 ## How it is protected
 
-- Each person has one encrypted database. Attachments are encrypted files.
+- Each person has one encrypted database. Attachments are encrypted files. Files and keys are named by a random code, never by a name; the names you give people are kept encrypted (not stored in clear from version 0.5.1).
 - The keys are protected by your PIN and by your recovery code. If you turn on fingerprint or face unlock, a key held in the Android Keystore protects them too.
 - The app locks after a short time away and wipes the open keys from memory when it locks.
 - Screens that show health data block screenshots and screen recording.

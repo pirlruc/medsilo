@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Each person now has a random 16-character id that is never reused. It names the person's database, attachment folder and key, and no name appears in any file name, preference key or plaintext file (MS-071). **Uninstall 0.5.0 or earlier first:** this version cannot open their records, shows a fixed explanation and deletes nothing.
+- The names of people are kept in the Keystore-sealed credentials file instead of a plaintext file, and are readable by the app before the PIN. They are not stored in clear from this version.
+- A name may now use any script and must be 1 to 60 characters; the same name in another case is refused.
+
+### Fixed
+
+- A missing or empty database file is never replaced by an empty one while the person has attachments, and the attachments are no longer swept after such an open.
+- A damaged or cut credentials file is no longer taken for a new install: setup is refused and nothing is overwritten.
+- Adding a person is written together with its key and synced to storage; a write that fails leaves no person in memory or on disk. Deleting a person that is interrupted stays visible as "Finish delete".
+- An unreadable list of names shows the people as "Person 1", "Person 2" and refuses add and delete instead of guessing.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

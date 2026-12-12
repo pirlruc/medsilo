@@ -13,6 +13,28 @@ medsilo holds personal health data, which GDPR Art. 9 treats as special-category
 | Screens are private | `FLAG_SECURE` on screens that show health data or the PIN (ANDROID-SEC-003) |
 | Lockout survives reboot | PIN lockout state is persisted (ANDROID-SEC-004) |
 
+## People
+
+How a person is stored since 0.5.1 (MS-071). Installs of 0.5.0 and earlier are not migrated: uninstall them first.
+
+- **Id.** One random id per person, 16 characters `0-9a-f` from 8 bytes of `SecureRandom`. It names `medsilo-<id>.db`, `attachments/<id>/`, the key slot `vault.<id>`, the attachment key derivation, the reminder rules and `person_profile.id`. It is never reused: a new id is drawn again while a row, a key slot, a database file or an attachment directory has it. The owner stays `default` and `medsilo.db`. 16 is a limit: the reminder rules codec drops a longer id, and attachment paths accept only letters and digits.
+- **Names.** Trimmed, control characters turned into spaces, 1 to 60 characters, and refused when equal to another person's name ignoring case. They are kept only in the `lock.people` slot of `medsilo_credentials` (Keystore AES-GCM, the same seal as the key slots) and in the person's own encrypted database. No file name, preference key or plaintext file holds a name; since 0.5.1 they are not stored in clear. An uninstall does not wipe flash remnants or old bug reports.
+- **Readable before the PIN.** The names are sealed by the Keystore, not by the PIN, so the app reads them before unlock. Code running as the app's uid or as root, after the device's first unlock since boot, can read them. The owner decided to accept this.
+- **Registry text.** `medsilo.people.v1`, then one `P|<id>|<label>` line per person besides the owner. Decoding is strict: one bad line, a repeated id or another header makes the whole value unreadable, and the writer refuses rows that do not read back equal.
+- **Atomic with the key.** A new person's key slot and registry row are one `SlotStore.commit`, followed by an fsync of the file and its directory. A `commit()` that returns false puts the earlier values back in memory (`KeystoreAesGcmPreferences`). Setup writes the empty registry in its own commit, so a set-up app always has `lock.people`.
+- **Delete order.** Leave the person and stop their work, remove the key slot and fsync, remove reminder state, delete attachments and database files and check they are gone, then remove the row. Any failure leaves the row visible as "Finish delete"; repeating is safe. Create leaves nothing behind on failure.
+
+### States the app refuses to guess
+
+| State | When | What the app does |
+| --- | --- | --- |
+| Registry unreadable | `lock.people` is present but does not decrypt or decode | Lists the owner and every `vault.<id>` slot as "Person 1", "Person 2", and they open normally. Add and delete are refused, the registry is never written, and there is no sweep of people, no prune and no profile row for a made-up name. |
+| Old install (`OLD_INSTALL`) | Set up, but `lock.people` is absent: made by 0.5.0 or earlier | A fixed explanation replaces the lock screen. No unlock, no biometric prompt, no sweep or prune, no write to credentials or records. Reminders already set go on until the uninstall. Uninstall MedSilo and install it again; that deletes the old records. |
+| Keys lost (`KEYS_LOST`) | Not set up, yet a `vault.*`, PIN, recovery or registry slot, a `medsilo*.db` file or an attachment `.bin` exists | A fixed explanation replaces setup. Setup is refused twice (screen and `Keyring.provision`), so a damaged credentials file is never overwritten. |
+| Records not intact | The person's database file is missing or empty while their attachment directory holds a `.bin`, or the file is missing and a non-empty `-wal` exists | Nothing is created or deleted and that person does not open. At unlock another person with a key and intact records opens instead, in memory only. After a missing or empty database opens, the sweep of that person's attachments is skipped. |
+
+A person without attachments whose database file vanishes still opens empty; telling that apart from a new person would need another stored flag.
+
 ## On-device text recognition (ML Kit)
 
 Measured in the MS-020-T2a spike on an API 36 emulator in airplane mode, with `com.google.mlkit:text-recognition:16.0.1` (bundled Latin model).
@@ -42,7 +64,7 @@ Medication reminders must fire while the app is locked and the vault is closed, 
 
 What the notification shows: a generic public version ("Reminder due"), PRIVATE visibility, `setLocalOnly(true)`, and a random per-incarnation alias as the tag. No name, medication, dose or note appears on the lock screen. Taken, Skip and Snooze buttons need the device unlocked on Android 12 (API 31) and later; on API 26-30 only Snooze is offered. Alarms are armed even when notifications are switched off, so turning them back on needs no reopen.
 
-- **R1: what the file holds.** Code running as the app's uid or as root, after the device's first unlock since boot, can decrypt `medsilo_reminders`. It holds, per person, a random alias with the person id, opaque medication and schedule ids, times of day, days of the week, refill dates, recent fired, snoozed and early-logged slots, and queued Taken/Skip outcomes until the next unlock. No medication name, dose, strength, unit or note. The file is ciphertext off the device. The person registry is plaintext, so this is not "the same class" as the registry.
+- **R1: what the file holds.** Code running as the app's uid or as root, after the device's first unlock since boot, can decrypt `medsilo_reminders`. It holds, per person, a random alias with the person id, opaque medication and schedule ids, times of day, days of the week, refill dates, recent fired, snoozed and early-logged slots, and queued Taken/Skip outcomes until the next unlock. No medication name, dose, strength, unit or note. The file is ciphertext off the device. Person ids are random and the people registry is sealed in the credentials file (see "People"), so the file holds no name.
 - **R2: a read failure never deletes.** If the file cannot be read (Keystore key invalidated by a lock-screen change or a device restore, or a transient Keystore error), the file and the armed alarm are kept. One inexact retry is armed in 15 minutes. After 3 consecutive failures across separate wake-ups the app posts the generic "Open medsilo to restore reminders" and declares the state lost; the next unlock's publish overwrites the file. The failure count sits in a plain, non-secret counter file so that it survives process death. The reminder key is shared with the credentials key, so in practice the app lock is unreadable too in this case.
 - **R3: before the first unlock after boot.** Credential-encrypted storage and the Keystore key are not available, and the receivers are not `directBootAware`. `BOOT_COMPLETED` is sent only after that unlock, so reminders resume then. The same state applies after Android's 72-hour inactivity reboot. A dose due in between is posted after the unlock if its slot is within the window.
 - **R4: the notification exists.** A lock-screen "Reminder due" at 08:00 says that a person takes some medication. A user who does not want that turns reminders off per medication or sets the channel to secret.

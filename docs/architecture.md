@@ -6,7 +6,7 @@ medsilo is an offline Android app for family medical records. Records do not lea
 
 | Module | Holds | Android APIs |
 | --- | --- | --- |
-| `:domain` | Models, use cases, lock crypto, the person-vault registry; later the lab parser, analyte catalogue, refill maths, CSV parsers and backup codec | None |
+| `:domain` | Models, use cases, lock crypto, random person ids and the people registry codec; later the lab parser, analyte catalogue, refill maths, CSV parsers and backup codec | None |
 | `:app` | Room + SQLCipher, Keystore-backed preferences, lock screens, Compose UI; later the attachment store, OCR, calendar, Health Connect and notifications | Yes |
 
 ## Actors
@@ -16,7 +16,7 @@ medsilo is an offline Android app for family medical records. Records do not lea
 | Device owner | Unlocks with a PIN or biometrics, manages family members' profiles and records, and exports files |
 | Compose UI | Shows profiles and records. It does not hold the database key after the session ends |
 | Domain | Pure logic with no Android APIs and no network client |
-| Room and SQLCipher | One encrypted database per person, listed in the vault registry |
+| Room and SQLCipher | One encrypted database per person, named by a random id; the names are in the registry slot sealed by the Keystore |
 | Android Keystore | Wraps the database key and the preference secrets. The PIN and recovery code are stored only as PBKDF2 hashes |
 
 ## External interfaces
