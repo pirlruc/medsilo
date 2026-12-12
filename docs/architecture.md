@@ -31,12 +31,27 @@ Version 0.1.0 has none: no internet permission, no server, no file import. Later
 | `CalendarContract` device calendars and `.ics` files | 5 | Out |
 | Share sheet, email, `.msl` bundle, opt-in HTTPS WebDAV | 6 | Out |
 
+## Reminder engine
+
+Reminders must fire while the vault is closed, so they do not read the SQLCipher databases. `ReminderServices` (`com.pirlruc.medsilo.reminder`) owns the `medsilo_reminders` Keystore-AEAD preferences (rules, ledger, queue) under one monitor on its own single-thread executor. The domain `ReminderReconciler` plans what to post, arm or drop from the rules, ledger and clock; the app side only executes the plan.
+
+| Piece | Role |
+| --- | --- |
+| `MedicationRepository` | After each write, publishes the person's rules; drains the queue into `dose_log` through `DoseLogWriter.merge` on open |
+| `AlarmScheduler` | Exact alarm if `canScheduleExactAlarms()`, otherwise inexact, plus an inexact backup under a separate request code |
+| `AlarmReceiver`, `DoseActionReceiver`, `SystemEventReceiver` | Not exported, no `directBootAware`, no `android:process`; the manifest allow-list is exactly five actions. Work runs under `goAsync` with an 8 s timeout |
+| `ReminderNotifier` | Generic public text, PRIVATE visibility, local only, immutable explicit PendingIntents told apart by data URI |
+| `MainActivity` | Parks a tapped alias in memory and routes only after unlock |
+
+Taken and Skip while locked are queued (a full queue refuses the append) and drained into the database after unlock. Rules carry the person id so that prune and delete can map an alias back to a person. WorkManager is not used. See [data-handling.md](data-handling.md#reminders-while-locked) for the privacy rules R1-R8.
+
 ## Planned data model
 
 `Person`, `Record` (EXAM, CONSULTATION, SICK_LEAVE, LAB_PANEL, VACCINE, OTHER), `Attachment`, `LabResult`, `Analyte`, `GlucoseReading`, `Measurement`, `Medication`, `DoseSchedule`, `DoseLog`, `StockEvent`, `Appointment`, `EmergencyInfo`. Room 2 with `@Upsert`, exported schemas and AutoMigrations (APP-SQL-001).
 
 ## Attack surface
 
+- Reminder index and notifications: an encrypted file with no names; generic lock-screen text; immutable PendingIntents; see R1-R8 in [data-handling.md](data-handling.md#reminders-while-locked).
 - A lost or stolen phone: covered by SQLCipher, the PIN with a lockout that survives reboot, and the 15-minute key wipe.
 - Shoulder-surfing and screenshots: `FLAG_SECURE`, and generic lock-screen notification text.
 - Health Connect (MS-030): the manifest requests three read permissions (blood glucose, blood pressure, weight), asked for one at a time, and no write, history or background permission. `HealthConnectReader` is the only file that imports the client, and it is never called below Android 14. The client library's exported bind service is removed from the manifest and there is no `<queries>` package. The one exported entry besides the launcher is `ViewPermissionUsageActivity`, a hardened activity (`singleInstance`, empty task affinity) that shows the same static rationale screen, guarded by `START_VIEW_PERMISSION_USAGE`, a permission only the system can hold. `scripts/check-merged-manifest.py` checks the exact set of exported components, the empty `<queries>` list and the absent service in the built APKs.

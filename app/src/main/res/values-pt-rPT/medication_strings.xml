@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ecrãs de medicação (MS-040-T3). Texto apenas informativo; MedicationStringsCopyTest rejeita as palavras proibidas. -->
+<resources>
+    <string name="med_title">Medicamentos</string>
+    <string name="med_today">Hoje</string>
+    <string name="med_add">Adicionar medicamento</string>
+    <string name="med_active">Ativos</string>
+    <string name="med_archived">Arquivados</string>
+    <string name="med_empty">Ainda não há medicamentos. Adicione um para acompanhar tomas e stock.</string>
+    <string name="med_as_needed">Quando necessário</string>
+    <string name="med_unit_line">Contado em %1$s</string>
+    <string name="med_load_failed">Não foi possível ler os medicamentos.</string>
+    <string name="med_closed">Os registos foram bloqueados. Nada deste ecrã foi mantido.</string>
+    <string name="med_disclaimer">Mostra apenas o que introduz. Apenas informativo — não é aconselhamento médico.</string>
+
+    <string name="med_add_title">Novo medicamento</string>
+    <string name="med_edit_title">Editar medicamento</string>
+    <string name="med_field_label">Nome</string>
+    <string name="med_field_unit">Unidade de stock, por exemplo comprimidos</string>
+    <string name="med_field_as_needed">Tomado quando necessário</string>
+    <string name="med_as_needed_hint">Os medicamentos tomados quando necessário não têm horário, lembretes nem estimativa de reposição.</string>
+    <string name="med_field_lead">Data de reposição, dias antes de o stock acabar</string>
+    <string name="med_lead_hint">De 1 a 30 dias.</string>
+    <string name="med_field_reminders">Lembretes deste medicamento</string>
+    <string name="med_reminders_hint">Quando desligado, não aparece nenhum lembrete de toma nem de reposição deste medicamento. Os horários e Hoje mantêm-se.</string>
+    <string name="med_field_archived">Arquivado</string>
+    <string name="med_archived_hint">Os medicamentos arquivados saem de Hoje e mantêm o histórico.</string>
+    <string name="med_schedules">Horários</string>
+    <string name="med_schedules_empty">Ainda sem horário.</string>
+    <string name="med_schedule_add">Adicionar horário</string>
+    <string name="med_stock_open">Stock e reposição</string>
+    <string name="med_history_open">Histórico</string>
+    <string name="med_delete">Eliminar medicamento</string>
+    <string name="med_delete_title">Eliminar este medicamento?</string>
+    <string name="med_delete_body">Os horários, o histórico e as entradas de stock também são eliminados. Não é possível anular.</string>
+    <string name="med_delete_confirm">Eliminar</string>
+    <string name="med_missing">Este medicamento já não existe.</string>
+    <string name="med_msg_not_found">Esta entrada já não existe. Nada foi guardado.</string>
+    <string name="med_msg_locked">Os registos foram bloqueados. Nada foi guardado.</string>
+    <string name="med_msg_failed">Não foi possível guardar. Tente novamente.</string>
+
+    <string name="med_issue_label">Introduza um nome com até 80 carateres.</string>
+    <string name="med_issue_unit">Introduza uma unidade de stock com até 24 carateres.</string>
+    <string name="med_issue_lead">Introduza um número de dias de 1 a 30.</string>
+    <string name="med_issue_times">Adicione pelo menos uma hora do dia, até 12.</string>
+    <string name="med_issue_pattern">Escolha pelo menos um dia da semana, ou um número de dias de 2 a 60.</string>
+    <string name="med_issue_dates">A data de fim é anterior à data de início.</string>
+    <string name="med_issue_dose">Introduza uma dose acima de 0 e até 1000, com no máximo 3 casas decimais.</string>
+    <string name="med_issue_units">Introduza uma quantidade com no máximo 3 casas decimais. Uma contagem é 0 ou mais, uma reposição é acima de 0 e um acerto não é 0.</string>
+    <string name="med_issue_other">Algo nesta entrada não é válido.</string>
+
+    <string name="med_schedule_add_title">Novo horário</string>
+    <string name="med_schedule_edit_title">Editar horário</string>
+    <string name="med_pattern">Dias</string>
+    <string name="med_pattern_daily">Todos os dias</string>
+    <string name="med_pattern_weekdays">Dias da semana</string>
+    <string name="med_pattern_every_n">De tantos em tantos dias</string>
+    <string name="med_field_every_n">De quantos em quantos dias, 2 a 60</string>
+    <string name="med_every_n_hint">Contado a partir da data de início.</string>
+    <string name="med_times">Horas do dia</string>
+    <string name="med_time_add">Adicionar hora</string>
+    <string name="med_time_remove">Remover %1$s</string>
+    <string name="med_field_start">Início</string>
+    <string name="med_field_end">Fim</string>
+    <string name="med_no_end">Sem fim</string>
+    <string name="med_field_dose">Dose, em unidades de stock</string>
+    <string name="med_dose_hint">Unidades de stock de cada vez. Usado apenas na estimativa de stock.</string>
+    <string name="med_schedule_remove">Remover horário</string>
+    <string name="med_schedule_remove_title">Remover este horário?</string>
+    <string name="med_schedule_remove_body">O horário termina depois de %1$s. As tomas já registadas ficam no histórico.</string>
+    <string name="med_schedule_remove_confirm">Remover</string>
+    <string name="med_schedule_missing">Este horário já não existe.</string>
+    <plurals name="med_every_n_days">
+        <item quantity="one">A cada %d dia</item>
+        <item quantity="many">A cada %d dias</item>
+        <item quantity="other">A cada %d dias</item>
+    </plurals>
+    <string name="med_amount_unit">%1$s %2$s</string>
+    <string name="med_schedule_from">Desde %1$s</string>
+    <string name="med_schedule_range">%1$s a %2$s</string>
+
+    <string name="med_today_empty">Não há tomas planeadas para hoje.</string>
+    <string name="med_today_hint">Toque em Tomada ou Saltar para registar uma toma. Toque na outra opção para mudar.</string>
+    <string name="med_today_failed">Não foi possível ler as tomas de hoje.</string>
+    <string name="med_status_taken">Tomada</string>
+    <string name="med_status_skipped">Saltada</string>
+    <string name="med_status_not_logged">Sem registo</string>
+    <string name="med_log_taken">Tomada</string>
+    <string name="med_log_skip">Saltar</string>
+    <string name="med_log_not_found">Esta toma já não está planeada. Nada foi registado.</string>
+    <string name="med_log_locked">Os registos foram bloqueados. Nada foi registado.</string>
+    <string name="med_log_failed">Não foi possível registar. Tente novamente.</string>
+
+    <string name="med_history_title">Histórico</string>
+    <string name="med_history_empty">Ainda nada registado.</string>
+    <string name="med_history_note">Só aparecem as tomas com Tomada ou Saltada registado.</string>
+    <string name="med_history_app">Registado na aplicação</string>
+    <string name="med_history_reminder">Registado a partir de um lembrete</string>
+    <string name="med_history_failed">Não foi possível ler o histórico.</string>
+
+    <string name="med_stock_title">Stock e reposição</string>
+    <string name="med_stock_kind_baseline">Contagem</string>
+    <string name="med_stock_kind_refill">Reposição</string>
+    <string name="med_stock_kind_adjustment">Acerto</string>
+    <string name="med_stock_hint_baseline">A quantidade que tem agora. Substitui as contagens anteriores.</string>
+    <string name="med_stock_hint_refill">Somado ao stock.</string>
+    <string name="med_stock_hint_adjustment">Somado ao stock. Use o sinal menos para retirar.</string>
+    <string name="med_field_amount">Quantidade, em %1$s</string>
+    <string name="med_stock_save">Adicionar ao stock</string>
+    <string name="med_stock_saved">Adicionado.</string>
+    <string name="med_stock_last_count">Última contagem: %1$s em %2$s</string>
+    <string name="med_stock_entries">Entradas</string>
+    <string name="med_stock_failed">Não foi possível ler o stock.</string>
+    <string name="med_estimate_title">Estimativa</string>
+    <string name="med_estimate_lasts">O stock dura até %1$s</string>
+    <plurals name="med_estimate_days_left">
+        <item quantity="one">%d dia a partir de hoje</item>
+        <item quantity="many">%d dias a partir de hoje</item>
+        <item quantity="other">%d dias a partir de hoje</item>
+    </plurals>
+    <string name="med_estimate_refill">Data de reposição: %1$s</string>
+    <string name="med_estimate_beyond">O stock dura mais de 10 anos com este horário.</string>
+    <string name="med_estimate_ends">Os horários terminam antes de o stock acabar.</string>
+    <string name="med_estimate_no_schedule">Não há tomas planeadas depois da última contagem.</string>
+    <string name="med_estimate_as_needed">Sem estimativa para medicamentos tomados quando necessário</string>
+    <string name="med_estimate_empty">A última contagem é inferior a uma dose.</string>
+    <string name="med_estimate_no_stock">Stock não definido. Adicione uma contagem para ver uma estimativa.</string>
+    <string name="med_estimate_disclaimer">Estimativa a partir do stock que introduziu e do seu horário. Não é aconselhamento médico.</string>
+
+    <!-- Notificações de lembrete (MS-040-T2). Genéricas de propósito: sem pessoa, medicamento, dose ou contagem. -->
+    <string name="reminder_channel_doses">Lembretes</string>
+    <string name="reminder_channel_refills">Lembretes de reposição</string>
+    <string name="reminder_title">Lembrete de toma</string>
+    <string name="reminder_text">Abra o medsilo para registar</string>
+    <string name="refill_title">Lembrete de reposição</string>
+    <string name="refill_text">Abra o medsilo para ver o stock</string>
+    <string name="reminder_restore_title">Lembretes em pausa</string>
+    <string name="reminder_restore_text">Abra o medsilo para restaurar os lembretes</string>
+    <string name="reminder_action_taken">Tomada</string>
+    <string name="reminder_action_skip">Saltar</string>
+    <string name="reminder_action_snooze">Adiar 10 min</string>
+
+    <!-- Definições de lembretes (MS-040-T3). Só permissões da app: podem ser mostradas antes de abrir uma pessoa (F20). -->
+    <string name="rem_title">Lembretes</string>
+    <string name="rem_settings_open">Definições de lembretes</string>
+    <string name="rem_notifications">Notificações</string>
+    <string name="rem_exact">Hora exata</string>
+    <string name="rem_state_on">Ligado</string>
+    <string name="rem_state_off">Desligado</string>
+    <string name="rem_notifications_allow">Permitir notificações</string>
+    <string name="rem_notifications_settings">Abrir definições de notificações</string>
+    <string name="rem_notifications_off_note">Os lembretes estão desligados: os alarmes continuam definidos, mas nada é mostrado.</string>
+    <string name="rem_exact_allow">Permitir hora exata</string>
+    <string name="rem_exact_off_note">Os lembretes podem chegar até cerca de uma hora depois da hora definida.</string>
+    <string name="rem_exact_on_note">Os lembretes estão definidos para o minuto exato.</string>
+    <string name="rem_channel">Som e estilo dos lembretes</string>
+    <string name="rem_restart_note">Depois de reiniciar, os lembretes voltam assim que o telemóvel for desbloqueado.</string>
+    <string name="rem_generic_note">Os lembretes nunca mostram um nome, um medicamento ou uma dose.</string>
+    <string name="rem_scope_note">Estas definições aplicam-se a todas as pessoas nesta app. Para desligar os lembretes de um medicamento, use o respetivo formulário.</string>
+    <string name="rem_attention">Algumas definições de lembretes estão desligadas.</string>
+</resources>

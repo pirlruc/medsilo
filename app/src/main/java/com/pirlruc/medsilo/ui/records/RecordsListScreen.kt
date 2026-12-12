@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
@@ -37,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,8 +61,7 @@ fun RecordsListScreen(
     onOpen: (String) -> Unit,
     onAdd: () -> Unit,
     onBack: () -> Unit,
-    onTrends: () -> Unit = {},
-    onReadings: () -> Unit = {},
+    onSection: (RecordsRoute) -> Unit = {},
 ) {
     var picking by rememberSaveable { mutableStateOf<RangeEnd?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -69,7 +71,7 @@ fun RecordsListScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { RecordsTopBar(stringResource(R.string.records_title, personName), onBack) }
-            item { Sections(onTrends, onReadings) }
+            item { Sections(onSection) }
             item { Filters(state, onEvent, onPick = { picking = it }) }
             content(state, onEvent, onOpen)
         }
@@ -109,18 +111,27 @@ private fun LazyListScope.content(state: RecordsListUiState, onEvent: (RecordsLi
     }
 }
 
-/** Entry points to the person's lab trends and readings. */
+/** Entry points to the person's lab trends, readings and medicines. */
 @Composable
-private fun Sections(onTrends: () -> Unit, onReadings: () -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onTrends, modifier = Modifier.heightIn(min = TouchTarget).testTag(RecordsTags.TRENDS)) {
-            Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null)
-            Text(stringResource(R.string.trends_title), modifier = Modifier.padding(start = 8.dp))
+private fun Sections(onSection: (RecordsRoute) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionButton(stringResource(R.string.trends_title), Icons.AutoMirrored.Filled.ShowChart, RecordsTags.TRENDS) {
+            onSection(RecordsRoute.Trends)
         }
-        OutlinedButton(onClick = onReadings, modifier = Modifier.heightIn(min = TouchTarget).testTag(RecordsTags.READINGS)) {
-            Icon(Icons.Filled.MonitorHeart, contentDescription = null)
-            Text(stringResource(R.string.readings_title), modifier = Modifier.padding(start = 8.dp))
+        SectionButton(stringResource(R.string.readings_title), Icons.Filled.MonitorHeart, RecordsTags.READINGS) {
+            onSection(RecordsRoute.Readings)
         }
+        SectionButton(stringResource(R.string.med_title), Icons.Filled.Medication, RecordsTags.MEDICATIONS) {
+            onSection(RecordsRoute.Medications)
+        }
+    }
+}
+
+@Composable
+private fun SectionButton(label: String, icon: ImageVector, tag: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.heightIn(min = TouchTarget).testTag(tag)) {
+        Icon(icon, contentDescription = null)
+        Text(label, modifier = Modifier.padding(start = 8.dp))
     }
 }
 

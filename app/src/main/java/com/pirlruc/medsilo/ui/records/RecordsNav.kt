@@ -34,6 +34,30 @@ sealed interface RecordsRoute {
 
     /** Import readings from a file or from Health Connect. Nothing read is ever in the route. */
     data class Import(val origin: ImportOrigin) : HealthRoute
+
+    /** A screen of the medication part of the section. Routes carry ids only, never a name, note or log. */
+    sealed interface MedicationRoute : RecordsRoute
+
+    /** Active and archived medicines. */
+    data object Medications : MedicationRoute
+
+    /** Add a medicine ([medicationId] null) or edit one. */
+    data class MedicationEdit(val medicationId: String?) : MedicationRoute
+
+    /** Add a schedule to [medicationId] ([scheduleId] null) or correct one. */
+    data class ScheduleEdit(val medicationId: String, val scheduleId: String?) : MedicationRoute
+
+    /** Today's planned doses. */
+    data object Today : MedicationRoute
+
+    /** What was recorded for one medicine. */
+    data class DoseHistory(val medicationId: String) : MedicationRoute
+
+    /** Stock entries and the refill estimate of one medicine. */
+    data class Stock(val medicationId: String) : MedicationRoute
+
+    /** The reminder permission rows; app-wide, reached from the medicine list and from Today. */
+    data object ReminderSettings : MedicationRoute
 }
 
 /** A back-stack entry. [key] is unique per push and names the entry's state-holder store. */
@@ -46,6 +70,10 @@ object RecordsNav {
     fun start(key: String): List<NavEntry> = listOf(NavEntry(key, RecordsRoute.List))
 
     fun push(stack: List<NavEntry>, route: RecordsRoute, key: String): List<NavEntry> = stack + NavEntry(key, route)
+
+    /** Swaps the top entry for [route] under a new [key], so its state holders start fresh. The root is never replaced. */
+    fun replaceTop(stack: List<NavEntry>, route: RecordsRoute, key: String): List<NavEntry> =
+        if (stack.size > 1) push(pop(stack), route, key) else push(stack, route, key)
 
     /** The stack after Back. The list is the root and is never popped; leaving it is the host's job. */
     fun pop(stack: List<NavEntry>): List<NavEntry> = if (stack.size > 1) stack.dropLast(1) else stack
@@ -78,7 +106,7 @@ object RecordsNav {
         is RecordsRoute.Edit -> route.recordId
         is RecordsRoute.Viewer -> route.recordId
         is RecordsRoute.LabReview -> route.recordId
-        is RecordsRoute.HealthRoute -> null
+        is RecordsRoute.HealthRoute, is RecordsRoute.MedicationRoute -> null
     }
 
     private fun encode(entry: NavEntry): String {
@@ -89,6 +117,7 @@ object RecordsNav {
             is RecordsRoute.Viewer -> listOf("viewer", route.recordId, route.attachmentId)
             is RecordsRoute.LabReview -> listOf("lab", route.recordId, route.attachmentId.orEmpty())
             is RecordsRoute.HealthRoute -> HealthRoutes.encode(route)
+            is RecordsRoute.MedicationRoute -> MedicationRoutes.encode(route)
         }
         return (listOf(entry.key) + parts).joinToString(SEP.toString())
     }
@@ -101,7 +130,7 @@ object RecordsNav {
             "edit" to 3 -> RecordsRoute.Edit(parts[2].ifEmpty { null })
             "viewer" to 4 -> RecordsRoute.Viewer(parts[2], parts[3])
             "lab" to 4 -> RecordsRoute.LabReview(parts[2], parts[3].ifEmpty { null })
-            else -> HealthRoutes.decode(parts)
+            else -> HealthRoutes.decode(parts) ?: MedicationRoutes.decode(parts)
         }
         return route?.let { NavEntry(parts[0], it) }
     }
@@ -128,4 +157,29 @@ private object HealthRoutes {
     }
 
     private fun kind(name: String): ReadingKind? = ReadingKind.entries.firstOrNull { it.name == name }
+}
+
+/** Encoding of the medication routes. Ids only; an empty field is a null id. */
+private object MedicationRoutes {
+    fun encode(route: RecordsRoute.MedicationRoute): List<String> = when (route) {
+        RecordsRoute.Medications -> listOf("meds")
+        is RecordsRoute.MedicationEdit -> listOf("med", route.medicationId.orEmpty())
+        is RecordsRoute.ScheduleEdit -> listOf("schedule", route.medicationId, route.scheduleId.orEmpty())
+        RecordsRoute.Today -> listOf("today")
+        is RecordsRoute.DoseHistory -> listOf("history", route.medicationId)
+        is RecordsRoute.Stock -> listOf("stock", route.medicationId)
+        RecordsRoute.ReminderSettings -> listOf("reminders")
+    }
+
+    /** The route in [parts] (entry key first), or null for anything unknown. */
+    fun decode(parts: List<String>): RecordsRoute? = when (parts.getOrNull(1) to parts.size) {
+        "meds" to 2 -> RecordsRoute.Medications
+        "med" to 3 -> RecordsRoute.MedicationEdit(parts[2].ifEmpty { null })
+        "schedule" to 4 -> RecordsRoute.ScheduleEdit(parts[2], parts[3].ifEmpty { null })
+        "today" to 2 -> RecordsRoute.Today
+        "history" to 3 -> RecordsRoute.DoseHistory(parts[2])
+        "stock" to 3 -> RecordsRoute.Stock(parts[2])
+        "reminders" to 2 -> RecordsRoute.ReminderSettings
+        else -> null
+    }
 }

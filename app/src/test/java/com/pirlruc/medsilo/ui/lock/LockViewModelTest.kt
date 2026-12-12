@@ -565,4 +565,42 @@ class LockViewModelTest {
         retry.unlockWithPin()
         assertTrue(retry.state.value.unlocked)
     }
+
+    // A reminder tap: parked in memory, handed out once and only while unlocked
+
+    @Test
+    fun onlyAnAliasOfHexCharactersIsParked() {
+        val model = unlocked()
+        listOf("", "ABCDEF", "xyz", "a".repeat(33), "abc def", "../x", "0123456789abcdef0123456789abcdeg").forEach {
+            model.offerReminderAlias(it)
+            assertNull(it, model.reminderAlias.value)
+        }
+        model.offerReminderAlias(null)
+        assertNull(model.reminderAlias.value)
+        model.offerReminderAlias("0123456789abcdef0123456789abcdef")
+        assertEquals("0123456789abcdef0123456789abcdef", model.reminderAlias.value)
+    }
+
+    @Test
+    fun theAliasIsNotHandedOutWhileLockedAndIsHandedOutOnceAfterUnlock() {
+        val model = provisioned()
+        model.offerReminderAlias("abcd")
+        assertNull(model.takeReminderAlias())
+        assertEquals("abcd", model.reminderAlias.value)
+        model.setPin("2468")
+        model.unlockWithPin()
+        assertEquals("abcd", model.takeReminderAlias())
+        assertNull(model.takeReminderAlias())
+        assertNull(model.reminderAlias.value)
+    }
+
+    @Test
+    fun evictingTheSessionForgetsAPendingAlias() {
+        val model = unlocked()
+        model.offerReminderAlias("abcd")
+        model.onAppBackgrounded()
+        dispatcher.scheduler.advanceTimeBy(5_000L)
+        assertTrue(model.state.value.sessionEvicted)
+        assertNull(model.reminderAlias.value)
+    }
 }

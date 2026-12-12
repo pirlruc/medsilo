@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Medication screens (MS-040-T3). Informational copy only: no dosing guidance, no judgement of what was recorded.
+  MedicationStringsCopyTest rejects the banned words in both locales. No string here takes a medicine name, so none
+  of them can carry one into a notification.
+-->
+<resources>
+    <string name="med_title">Medicines</string>
+    <string name="med_today">Today</string>
+    <string name="med_add">Add medicine</string>
+    <string name="med_active">Active</string>
+    <string name="med_archived">Archived</string>
+    <string name="med_empty">No medicines yet. Add one to keep track of doses and stock.</string>
+    <string name="med_as_needed">As needed</string>
+    <string name="med_unit_line">Counted in %1$s</string>
+    <string name="med_load_failed">The medicines could not be read.</string>
+    <string name="med_closed">The records locked. Nothing from this screen was kept.</string>
+    <string name="med_disclaimer">Shows only what you enter. Informational only — not medical advice.</string>
+
+    <string name="med_add_title">New medicine</string>
+    <string name="med_edit_title">Edit medicine</string>
+    <string name="med_field_label">Name</string>
+    <string name="med_field_unit">Stock unit, for example tablets</string>
+    <string name="med_field_as_needed">Taken as needed</string>
+    <string name="med_as_needed_hint">As-needed medicines have no schedule, no reminders and no refill estimate.</string>
+    <string name="med_field_lead">Refill date, days before the stock runs out</string>
+    <string name="med_lead_hint">From 1 to 30 days.</string>
+    <string name="med_field_reminders">Reminders for this medicine</string>
+    <string name="med_reminders_hint">When off, no dose or refill reminder is shown for this medicine. Its schedules and Today stay as they are.</string>
+    <string name="med_field_archived">Archived</string>
+    <string name="med_archived_hint">Archived medicines leave Today and keep their history.</string>
+    <string name="med_schedules">Schedules</string>
+    <string name="med_schedules_empty">No schedule yet.</string>
+    <string name="med_schedule_add">Add schedule</string>
+    <string name="med_stock_open">Stock and refill</string>
+    <string name="med_history_open">History</string>
+    <string name="med_delete">Delete medicine</string>
+    <string name="med_delete_title">Delete this medicine?</string>
+    <string name="med_delete_body">Its schedules, history and stock entries are deleted too. This cannot be undone.</string>
+    <string name="med_delete_confirm">Delete</string>
+    <string name="med_missing">This medicine is no longer here.</string>
+    <string name="med_msg_not_found">This entry is no longer here. Nothing was saved.</string>
+    <string name="med_msg_locked">The records locked. Nothing was saved.</string>
+    <string name="med_msg_failed">Saving did not work. Try again.</string>
+
+    <string name="med_issue_label">Enter a name of up to 80 characters.</string>
+    <string name="med_issue_unit">Enter a stock unit of up to 24 characters.</string>
+    <string name="med_issue_lead">Enter a number of days from 1 to 30.</string>
+    <string name="med_issue_times">Add at least one time of day, up to 12.</string>
+    <string name="med_issue_pattern">Choose at least one day of the week, or a number of days from 2 to 60.</string>
+    <string name="med_issue_dates">The end date is before the start date.</string>
+    <string name="med_issue_dose">Enter a dose size above 0 and up to 1000, with at most 3 decimals.</string>
+    <string name="med_issue_units">Enter an amount with at most 3 decimals. A count is 0 or more, a refill is above 0, and an adjustment is not 0.</string>
+    <string name="med_issue_other">Something in this entry is not valid.</string>
+
+    <string name="med_schedule_add_title">New schedule</string>
+    <string name="med_schedule_edit_title">Edit schedule</string>
+    <string name="med_pattern">Days</string>
+    <string name="med_pattern_daily">Every day</string>
+    <string name="med_pattern_weekdays">Days of the week</string>
+    <string name="med_pattern_every_n">Every few days</string>
+    <string name="med_field_every_n">Every how many days, 2 to 60</string>
+    <string name="med_every_n_hint">Counted from the start date.</string>
+    <string name="med_times">Times of day</string>
+    <string name="med_time_add">Add time</string>
+    <string name="med_time_remove">Remove %1$s</string>
+    <string name="med_field_start">Start</string>
+    <string name="med_field_end">End</string>
+    <string name="med_no_end">No end</string>
+    <string name="med_field_dose">Dose size, in stock units</string>
+    <string name="med_dose_hint">Stock units each time. Used for the stock estimate only.</string>
+    <string name="med_schedule_remove">Remove schedule</string>
+    <string name="med_schedule_remove_title">Remove this schedule?</string>
+    <string name="med_schedule_remove_body">The schedule stops after %1$s. Doses already recorded stay in the history.</string>
+    <string name="med_schedule_remove_confirm">Remove</string>
+    <string name="med_schedule_missing">This schedule is no longer here.</string>
+    <plurals name="med_every_n_days">
+        <item quantity="one">Every %d day</item>
+        <item quantity="other">Every %d days</item>
+    </plurals>
+    <string name="med_amount_unit">%1$s %2$s</string>
+    <string name="med_schedule_from">From %1$s</string>
+    <string name="med_schedule_range">%1$s to %2$s</string>
+
+    <string name="med_today_empty">No doses are planned for today.</string>
+    <string name="med_today_hint">Tap Taken or Skip to record a dose. Tap the other one to change it.</string>
+    <string name="med_today_failed">Today\'s doses could not be read.</string>
+    <string name="med_status_taken">Taken</string>
+    <string name="med_status_skipped">Skipped</string>
+    <string name="med_status_not_logged">Not logged</string>
+    <string name="med_log_taken">Taken</string>
+    <string name="med_log_skip">Skip</string>
+    <string name="med_log_not_found">This dose is no longer planned. Nothing was recorded.</string>
+    <string name="med_log_locked">The records locked. Nothing was recorded.</string>
+    <string name="med_log_failed">Recording did not work. Try again.</string>
+
+    <string name="med_history_title">History</string>
+    <string name="med_history_empty">Nothing recorded yet.</string>
+    <string name="med_history_note">Only doses with Taken or Skipped recorded are listed.</string>
+    <string name="med_history_app">Recorded in the app</string>
+    <string name="med_history_reminder">Recorded from a reminder</string>
+    <string name="med_history_failed">The history could not be read.</string>
+
+    <string name="med_stock_title">Stock and refill</string>
+    <string name="med_stock_kind_baseline">Count</string>
+    <string name="med_stock_kind_refill">Refill</string>
+    <string name="med_stock_kind_adjustment">Adjustment</string>
+    <string name="med_stock_hint_baseline">The amount you have now. It replaces earlier counts.</string>
+    <string name="med_stock_hint_refill">Added to the stock.</string>
+    <string name="med_stock_hint_adjustment">Added to the stock. Use a minus sign to take away.</string>
+    <string name="med_field_amount">Amount, in %1$s</string>
+    <string name="med_stock_save">Add to stock</string>
+    <string name="med_stock_saved">Added.</string>
+    <string name="med_stock_last_count">Last count: %1$s on %2$s</string>
+    <string name="med_stock_entries">Entries</string>
+    <string name="med_stock_failed">The stock could not be read.</string>
+    <string name="med_estimate_title">Estimate</string>
+    <string name="med_estimate_lasts">Stock lasts until %1$s</string>
+    <plurals name="med_estimate_days_left">
+        <item quantity="one">%d day from today</item>
+        <item quantity="other">%d days from today</item>
+    </plurals>
+    <string name="med_estimate_refill">Refill date: %1$s</string>
+    <string name="med_estimate_beyond">The stock lasts more than 10 years at this schedule.</string>
+    <string name="med_estimate_ends">The schedules end before the stock runs out.</string>
+    <string name="med_estimate_no_schedule">No scheduled doses after the last count.</string>
+    <string name="med_estimate_as_needed">No estimate for as-needed medicines</string>
+    <string name="med_estimate_empty">The last count is less than one dose.</string>
+    <string name="med_estimate_no_stock">Stock not set. Add a count to see an estimate.</string>
+    <string name="med_estimate_disclaimer">Estimate from the stock you entered and your schedule. It is not medical advice.</string>
+
+    <!-- Reminder notifications (MS-040-T2). Generic on purpose: no person, medicine, dose or count in any of them. -->
+    <string name="reminder_channel_doses">Reminders</string>
+    <string name="reminder_channel_refills">Refill reminders</string>
+    <string name="reminder_title">Reminder due</string>
+    <string name="reminder_text">Open medsilo to log it</string>
+    <string name="refill_title">Refill reminder</string>
+    <string name="refill_text">Open medsilo to check your stock</string>
+    <string name="reminder_restore_title">Reminders paused</string>
+    <string name="reminder_restore_text">Open medsilo to restore reminders</string>
+    <string name="reminder_action_taken">Taken</string>
+    <string name="reminder_action_skip">Skip</string>
+    <string name="reminder_action_snooze">Snooze 10 min</string>
+
+    <!-- Reminder settings (MS-040-T3). App-wide permission rows only: safe before a person opens (review F20). -->
+    <string name="rem_title">Reminders</string>
+    <string name="rem_settings_open">Reminder settings</string>
+    <string name="rem_notifications">Notifications</string>
+    <string name="rem_exact">Exact timing</string>
+    <string name="rem_state_on">On</string>
+    <string name="rem_state_off">Off</string>
+    <string name="rem_notifications_allow">Allow notifications</string>
+    <string name="rem_notifications_settings">Open notification settings</string>
+    <string name="rem_notifications_off_note">Reminders are off: alarms stay set but nothing is shown.</string>
+    <string name="rem_exact_allow">Allow exact timing</string>
+    <string name="rem_exact_off_note">Reminders can arrive up to about an hour after the set time.</string>
+    <string name="rem_exact_on_note">Reminders are set for the exact minute.</string>
+    <string name="rem_channel">Sound and style of reminders</string>
+    <string name="rem_restart_note">After a restart, reminders resume once the phone is unlocked.</string>
+    <string name="rem_generic_note">Reminders never show a name, a medicine or a dose.</string>
+    <string name="rem_scope_note">These settings apply to everyone in this app. To turn reminders off for one medicine, use its form.</string>
+    <string name="rem_attention">Some reminder settings are off.</string>
+</resources>

@@ -29,6 +29,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.files.PdfRendererPages
 import com.pirlruc.medsilo.domain.record.MediaType
+import com.pirlruc.medsilo.ui.medication.MedicationNav
+import com.pirlruc.medsilo.ui.medication.MedicationReminders
+import com.pirlruc.medsilo.ui.medication.MedicationRouteContent
 import com.pirlruc.medsilo.ui.records.lab.LabReviewScreen
 import com.pirlruc.medsilo.ui.records.lab.LabReviewViewModel
 import java.util.UUID
@@ -50,15 +53,18 @@ private val StackSaver = Saver<List<NavEntry>, ArrayList<String>>(
  */
 @Composable
 fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boolean) -> Unit, onExit: () -> Unit) {
+    RecordsHostAt(session, personName, externalUi, onExit, openToday = false)
+}
+
+/** [RecordsHost], opening on Today (the list stays underneath) when [openToday] is set: the target of a reminder tap. */
+@Composable
+fun RecordsHostAt(session: RecordsSession?, personName: String, externalUi: (Boolean) -> Unit, onExit: () -> Unit, openToday: Boolean) {
     if (session == null) {
-        Column(Modifier.padding(16.dp)) {
-            RecordsTopBar(personName, onExit)
-            MessageState(stringResource(R.string.records_locked), RecordsTags.ERROR)
-        }
+        LockedRecords(personName, onExit)
         return
     }
     val stores: RecordsStores = viewModel()
-    var stack by rememberSaveable(stateSaver = StackSaver) { mutableStateOf(RecordsNav.start(newKey())) }
+    var stack by rememberSaveable(stateSaver = StackSaver) { mutableStateOf(startStack(openToday)) }
     SideEffect { stores.retain(stack.map { it.key }) }
     BackHandler { if (stack.size > 1) stack = RecordsNav.pop(stack) else onExit() }
     val entry = stack.last()
@@ -96,8 +102,32 @@ fun RecordsHost(session: RecordsSession?, personName: String, externalUi: (Boole
                 externalUi,
                 HealthNav(push = { stack = RecordsNav.push(stack, it, newKey()) }, back = back),
             )
+            is RecordsRoute.MedicationRoute -> MedicationRouteContent(
+                route,
+                session.medications,
+                MedicationNav(
+                    push = { stack = RecordsNav.push(stack, it, newKey()) },
+                    replace = { stack = RecordsNav.replaceTop(stack, it, newKey()) },
+                    back = back,
+                ),
+                MedicationReminders(session.reminderAccess, externalUi),
+            )
         }
     }
+}
+
+@Composable
+private fun LockedRecords(personName: String, onExit: () -> Unit) {
+    Column(Modifier.padding(16.dp)) {
+        RecordsTopBar(personName, onExit)
+        MessageState(stringResource(R.string.records_locked), RecordsTags.ERROR)
+    }
+}
+
+/** The list; a reminder tap opens on Today with the list underneath so Back lands where it always did. */
+private fun startStack(openToday: Boolean): List<NavEntry> {
+    val start = RecordsNav.start(newKey())
+    return if (openToday) RecordsNav.push(start, RecordsRoute.Today, newKey()) else start
 }
 
 @Composable
@@ -118,8 +148,7 @@ private fun ListRoute(
         onOpen,
         onAdd,
         onBack,
-        onTrends = { onSection(RecordsRoute.Trends) },
-        onReadings = { onSection(RecordsRoute.Readings) },
+        onSection = onSection,
     )
 }
 

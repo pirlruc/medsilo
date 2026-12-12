@@ -10,6 +10,7 @@ import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.domain.lock.AppLockCrypto
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.lock.Unlock
+import com.pirlruc.medsilo.domain.reminder.Alias
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import kotlin.math.ceil
@@ -76,6 +77,27 @@ class LockViewModel(
     private val inFlight = AtomicBoolean(false)
 
     private var evictJob: Job? = null
+
+    private val _reminderAlias = MutableStateFlow<String?>(null)
+
+    /**
+     * The alias a reminder tap asked for. In memory only: not saved state, not persisted, cleared on session eviction and
+     * when consumed. It is read only through [takeReminderAlias], which hands it out after unlock.
+     */
+    val reminderAlias: StateFlow<String?> = _reminderAlias.asStateFlow()
+
+    /** Remembers the alias from a notification tap when it is 1 to 32 lower-case hex characters; anything else is ignored. */
+    fun offerReminderAlias(alias: String?) {
+        _reminderAlias.value = alias?.takeIf(Alias::isValid)
+    }
+
+    /** The pending alias, once, and only while unlocked; null (and nothing cleared) while the app is locked. */
+    fun takeReminderAlias(): String? {
+        if (!_state.value.unlocked) return null
+        val alias = _reminderAlias.value
+        _reminderAlias.value = null
+        return alias
+    }
 
     init {
         if (!_state.value.setupComplete) {
@@ -154,6 +176,7 @@ class LockViewModel(
                 delay(sessionGraceMs)
                 closeSession()
                 keyring.close()
+                _reminderAlias.value = null
                 _state.update { overlayLock(it).copy(sessionEvicted = true) }
             }
     }

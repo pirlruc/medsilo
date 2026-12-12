@@ -10,7 +10,11 @@ ALLOWED without an Epic.
 It also reads `aapt2 dump xmltree --file AndroidManifest.xml` and requires the exported
 components to equal an exact set per build type (a component with an intent-filter and no
 `exported` attribute counts as exported), the `<queries>` packages to be empty, and the Health
-Connect SDK service to be absent. `parse_xmltree` is pure and unit-tested.
+Connect SDK service to be absent. It also pins the reminder receivers (MS-040): the three must exist, not be
+exported, not be direct-boot aware, and carry exactly their intended intent-filter actions (so no
+LOCKED_BOOT_COMPLETED and no vendor QUICKBOOT_POWERON). No component or the application may set `android:process`
+(the reminder engine's one monitor needs one process), and no component or meta-data name may start with
+`androidx.work.` (WorkManager is not used). `parse_xmltree` is pure and unit-tested.
 
 Usage: check-merged-manifest.py [APK_OR_DIR ...]
 Default: every APK under app/build/outputs/apk/{debug,release}.
@@ -39,6 +43,10 @@ ALLOWED = {
     "android.permission.health.READ_BLOOD_GLUCOSE",
     "android.permission.health.READ_BLOOD_PRESSURE",
     "android.permission.health.READ_WEIGHT",
+    # Medication reminders (MS-040). USE_EXACT_ALARM stays forbidden: Play limits it to alarm and calendar apps.
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.SCHEDULE_EXACT_ALARM",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
 }
 # Permissions the app itself declares.
 ALLOWED_DECLARED = {f"{PACKAGE}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
@@ -47,8 +55,14 @@ FORBIDDEN = {
     "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND",
     "android.permission.health.READ_HEALTH_DATA_HISTORY",
+    "android.permission.USE_EXACT_ALARM",
+    "android.permission.USE_FULL_SCREEN_INTENT",
+    "android.permission.WAKE_LOCK",
+    "android.permission.SYSTEM_ALERT_WINDOW",
+    "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
 }
-FORBIDDEN_PREFIXES = ("android.permission.health.WRITE_",)
+# FOREGROUND_SERVICE and every FOREGROUND_SERVICE_<type> permission.
+FORBIDDEN_PREFIXES = ("android.permission.health.WRITE_", "android.permission.FOREGROUND_SERVICE")
 
 # Exported components (name -> guarding permission) every build must have, no more.
 EXPORTED_RELEASE = {
@@ -61,6 +75,20 @@ EXPORTED_DEBUG_EXTRA = {
     "androidx.activity.ComponentActivity": None,
     "androidx.compose.ui.tooling.PreviewActivity": None,
 }
+# Reminder receivers (name -> exact intent-filter actions). Each must be a non-exported, non-direct-boot receiver.
+REMINDER_ACTIONS = {
+    "android.intent.action.BOOT_COMPLETED",
+    "android.intent.action.MY_PACKAGE_REPLACED",
+    "android.intent.action.TIMEZONE_CHANGED",
+    "android.intent.action.TIME_SET",
+    "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+}
+REMINDER_RECEIVERS: dict[str, set[str]] = {
+    f"{PACKAGE}.reminder.AlarmReceiver": set(),
+    f"{PACKAGE}.reminder.DoseActionReceiver": set(),
+    f"{PACKAGE}.reminder.SystemEventReceiver": REMINDER_ACTIONS,
+}
+FORBIDDEN_NAME_PREFIXES = ("androidx.work.",)
 QUERY_PACKAGES: set[str] = set()
 ABSENT_COMPONENTS = {"androidx.health.platform.client.impl.sdkservice.HealthDataSdkService"}
 COMPONENT_TAGS = {"activity", "activity-alias", "service", "receiver", "provider"}
@@ -113,6 +141,10 @@ class Component:
     exported: str | None = None
     permission: str | None = None
     has_filter: bool = False
+    process: str | None = None
+    direct_boot_aware: str | None = None
+    enabled: str | None = None
+    actions: set[str] = field(default_factory=set)
 
     @property
     def is_exported(self) -> bool:
@@ -125,6 +157,8 @@ class Component:
 class Manifest:
     components: list[Component] = field(default_factory=list)
     query_packages: set[str] = field(default_factory=set)
+    application_process: str | None = None
+    meta_names: list[str] = field(default_factory=list)
 
 
 def parse_xmltree(text: str) -> Manifest:
@@ -160,6 +194,20 @@ def parse_xmltree(text: str) -> Manifest:
                     owner[2].exported = value
                 elif key == "permission":
                     owner[2].permission = value
+                elif key == "process":
+                    owner[2].process = value
+                elif key == "directBootAware":
+                    owner[2].direct_boot_aware = value
+                elif key == "enabled":
+                    owner[2].enabled = value
+            elif owner[1] == "application" and key == "process":
+                manifest.application_process = value
+            elif owner[1] == "meta-data" and key == "name":
+                manifest.meta_names.append(value)
+            elif owner[1] == "action" and key == "name":
+                owner_component = next((item[2] for item in reversed(stack) if item[2] is not None), None)
+                if owner_component is not None and any(item[1] == "intent-filter" for item in stack):
+                    owner_component.actions.add(value)
             elif owner[1] == "package" and key == "name" and len(stack) >= 2 and stack[-2][1] == "queries":
                 manifest.query_packages.add(value)
     return manifest
@@ -186,8 +234,37 @@ def check_components(manifest: Manifest, debug: bool) -> list[str]:
     for c in manifest.components:
         if c.name in ABSENT_COMPONENTS:
             problems.append(f"component must be removed: {c.name}")
+        if c.process is not None:
+            problems.append(f"component sets android:process (one process only): {c.name}")
+    if manifest.application_process is not None:
+        problems.append("application sets android:process (one process only)")
+    for name in [c.name for c in manifest.components] + manifest.meta_names:
+        if name.startswith(FORBIDDEN_NAME_PREFIXES):
+            problems.append(f"WorkManager is not used, remove: {name}")
+    problems.extend(check_reminder_receivers(manifest))
     if manifest.query_packages != QUERY_PACKAGES:
         problems.append(f"queries packages {sorted(manifest.query_packages)} != {sorted(QUERY_PACKAGES)}")
+    return problems
+
+
+def check_reminder_receivers(manifest: Manifest) -> list[str]:
+    """The reminder receivers exist and are private: not exported, not direct-boot aware, exactly the intended actions."""
+    problems: list[str] = []
+    by_name = {c.name: c for c in manifest.components}
+    for name, actions in REMINDER_RECEIVERS.items():
+        receiver = by_name.get(name)
+        if receiver is None or receiver.tag != "receiver":
+            problems.append(f"reminder receiver missing: {name}")
+            continue
+        if receiver.is_exported:
+            problems.append(f"reminder receiver must not be exported: {name}")
+        if receiver.direct_boot_aware == "true":
+            problems.append(f"reminder receiver must not be directBootAware: {name}")
+        if receiver.enabled == "false":
+            problems.append(f"reminder receiver is disabled: {name}")
+        if receiver.actions != actions:
+            extra, missing = sorted(receiver.actions - actions), sorted(actions - receiver.actions)
+            problems.append(f"reminder receiver {name} actions differ: unexpected {extra}, missing {missing}")
     return problems
 
 

@@ -4,6 +4,15 @@
 
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!--
+      Medication reminders (MS-040). POST_NOTIFICATIONS is requested from the reminder settings, never at launch.
+      SCHEDULE_EXACT_ALARM is user-granted and revocable; without it reminders use inexact alarms. USE_EXACT_ALARM is
+      forbidden (Play limits it to alarm and calendar apps). RECEIVE_BOOT_COMPLETED re-arms after a reboot.
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- Health Connect, read only (KT-SEC-001): one permission per reading kind, requested one at a time. -->
     <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE" />
     <uses-permission android:name="android.permission.health.READ_BLOOD_PRESSURE" />
@@ -76,6 +85,28 @@
         <service
             android:name="androidx.health.platform.client.impl.sdkservice.HealthDataSdkService"
             tools:node="remove" />
+
+        <!--
+          Reminder receivers (MS-040): none is exported or direct-boot aware, none reads extras. The system delivers
+          the five SystemEventReceiver actions (T0). No android:process anywhere: the engine's one monitor needs one process.
+        -->
+        <receiver
+            android:name=".reminder.AlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".reminder.DoseActionReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".reminder.SystemEventReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Not exported: the camera app gets a one-off grant for a single file under cache/capture. -->
         <provider

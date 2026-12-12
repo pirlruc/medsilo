@@ -58,7 +58,7 @@ fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (Stri
         Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.home_add_person))
         }
-        TextButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) {
+        TextButton(onClick = onSettings, modifier = Modifier.fillMaxWidth().testTag("home_settings")) {
             Text(stringResource(R.string.home_settings))
         }
     }

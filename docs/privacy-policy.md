@@ -15,7 +15,8 @@ Only what you add or import, for each person you set up:
 - records such as exams, consultations, vaccines, and the files you attach;
 - lab values read from an attachment, after you confirm them;
 - glucose, blood pressure and weight readings, entered by hand, imported from a CSV file, or imported from Health Connect after you confirm the preview;
-- the PIN and recovery settings that protect the app.
+- the PIN and recovery settings that protect the app;
+- if you set up medication reminders, a small encrypted reminder list on the phone with each person's times of day, days of the week and refill dates. It holds no medicine names or doses.
 
 ## How it is protected
 
@@ -24,6 +25,14 @@ Only what you add or import, for each person you set up:
 - The app locks after a short time away and wipes the open keys from memory when it locks.
 - Screens that show health data block screenshots and screen recording.
 - Backups to Google or to another device are turned off, so the data is not copied by Android's backup.
+
+## Notifications and reminders
+
+- Medication reminders are optional and per medicine. On the lock screen they say only "Reminder due", with no name of a person or medicine; names appear after you unlock.
+- Notifications are marked local only, so Android does not bridge them to other devices.
+- To arrive on time MedSilo asks for Android's exact-alarm permission. Without it a reminder can arrive up to about an hour late.
+- Another app that you allow to read notifications can see the generic text and press the Taken, Skip or Snooze buttons on a reminder that was shown.
+- Deleting a person removes their reminders and any notification already shown.
 
 ## Health Connect
 

@@ -1,0 +1,111 @@
+# CUI-TEST-002: add a medicine with a daily schedule, log Taken on today's 08:00 dose, see it in the history, add a
+# stock count, and see the refill date. Run with scripts/run-maestro.sh, which installs the debug build first and runs
+# every flow in this folder. Synthetic names only: no real person or medicine.
+appId: com.pirlruc.medsilo
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+- tapOn:
+    id: person_row_default
+- tapOn:
+    id: records_medications
+- assertVisible:
+    id: med_empty
+- tapOn:
+    id: med_add
+- tapOn:
+    id: med_edit_label
+- inputText: "Test tablet A"
+- tapOn:
+    id: med_edit_unit
+- inputText: "tablets"
+- hideKeyboard
+- tapOn:
+    id: med_edit_save
+# A new medicine reopens as an existing one; the default schedule is every day at 08:00 from today, one tablet.
+- extendedWaitUntil:
+    visible:
+      id: med_schedule_add
+    timeout: 10000
+- tapOn:
+    id: med_schedule_add
+- tapOn:
+    id: schedule_save
+- extendedWaitUntil:
+    visible:
+      id: "med_schedule_[0-9a-f-]{36}"
+    timeout: 10000
+- tapOn:
+    id: records_back
+- tapOn:
+    id: med_today_open
+- extendedWaitUntil:
+    visible:
+      id: "today_taken_[0-9a-f-]{36}_480"
+    timeout: 10000
+- assertVisible:
+    text: "Not logged"
+- tapOn:
+    id: "today_taken_[0-9a-f-]{36}_480"
+- extendedWaitUntil:
+    visible:
+      id: "today_status_[0-9a-f-]{36}_480"
+      text: "Taken"
+    timeout: 10000
+- tapOn:
+    id: records_back
+- tapOn:
+    id: "med_row_[0-9a-f-]{36}"
+- scrollUntilVisible:
+    element:
+      id: med_history_open
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: med_history_open
+- extendedWaitUntil:
+    visible:
+      id: "history_row_[0-9a-f-]{36}"
+    timeout: 10000
+- assertVisible:
+    text: "Recorded in the app"
+- tapOn:
+    id: records_back
+- scrollUntilVisible:
+    element:
+      id: med_stock_open
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: med_stock_open
+- assertVisible:
+    text: "Stock not set. Add a count to see an estimate."
+- tapOn:
+    id: stock_amount
+- inputText: "30"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: stock_save
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: stock_save
+- scrollUntilVisible:
+    element:
+      id: stock_refill_date
+    direction: UP
+    timeout: 10000
+- assertVisible:
+    id: stock_estimate

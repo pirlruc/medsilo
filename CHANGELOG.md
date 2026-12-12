@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- Medicines per person, with schedules (daily, weekdays or every N days at set times of day), a dose size in stock units, and a Today list to mark each dose Taken or Skipped (MS-040).
+- Dose history per medicine, stock counts and refills, and an estimated refill date with a reminder a chosen number of days before (default 7). As-needed medicines get no reminders and no estimate.
+- Dose and refill reminders that keep working while the app is locked and after a restart or time-zone change. Notifications show only "Reminder due" or "Refill reminder", never a name, and stay on the phone.
+- Taken, Skip and Snooze on the notification after the phone is unlocked (Snooze only on Android 8-11); choices made while the app is locked are saved the next time it is unlocked.
+- Reminder settings for notifications and exact timing, and a reminders switch per medicine.
+
+### Changed
+
+- The database moves to version 5 with new medicine tables; existing data is kept as it is.
+- The app now requests notification, exact-alarm and restart permissions. Without exact timing, reminders can arrive up to about an hour after the set time.
+- The privacy policy and data-handling notes describe the encrypted reminder index and what notifications show.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

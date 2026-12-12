@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ComponentInfo
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
+import com.pirlruc.medsilo.reminder.SystemEventReceiver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,6 +46,9 @@ class ManifestNetworkTest {
                 "android.permission.health.READ_BLOOD_GLUCOSE",
                 "android.permission.health.READ_BLOOD_PRESSURE",
                 "android.permission.health.READ_WEIGHT",
+                "android.permission.POST_NOTIFICATIONS",
+                "android.permission.SCHEDULE_EXACT_ALARM",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
                 "com.pirlruc.medsilo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
             )
         assertEquals(expected, requested)
@@ -77,6 +81,50 @@ class ManifestNetworkTest {
                 "androidx.compose.ui.tooling.PreviewActivity",
             )
         assertEquals(expected, exported.toSet())
+    }
+
+    @Test
+    fun forbiddenReminderPermissionsAreAbsent() {
+        val requested = packageInfo(PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toList()
+        listOf(
+            "android.permission.USE_EXACT_ALARM",
+            "android.permission.USE_FULL_SCREEN_INTENT",
+            "android.permission.WAKE_LOCK",
+            "android.permission.SYSTEM_ALERT_WINDOW",
+            "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        ).forEach { assertFalse(it, requested.contains(it)) }
+        assertFalse(requested.any { it.startsWith("android.permission.FOREGROUND_SERVICE") })
+    }
+
+    private val reminderReceivers = mapOf(
+        "com.pirlruc.medsilo.reminder.AlarmReceiver" to emptySet(),
+        "com.pirlruc.medsilo.reminder.DoseActionReceiver" to emptySet(),
+        "com.pirlruc.medsilo.reminder.SystemEventReceiver" to SystemEventReceiver.ACTIONS,
+    )
+
+    @Test
+    fun reminderReceiversAreNotExportedOrDirectBootAware() {
+        val receivers = packageInfo(PackageManager.GET_RECEIVERS).receivers.orEmpty().associateBy { it.name }
+        reminderReceivers.keys.forEach { name ->
+            val info = receivers.getValue(name)
+            assertFalse("$name exported", info.exported)
+            assertFalse("$name directBootAware", info.directBootAware)
+            assertTrue("$name enabled", info.enabled)
+            assertEquals("$name runs in the app process", context.packageName, info.processName)
+        }
+    }
+
+    @Test
+    fun theFiveSystemActionsResolveToTheSystemEventReceiverOnly() {
+        assertEquals(5, SystemEventReceiver.ACTIONS.size)
+        SystemEventReceiver.ACTIONS.forEach { action ->
+            val resolved = context.packageManager.queryBroadcastReceivers(Intent(action).setPackage(context.packageName), 0)
+            assertEquals(action, listOf("com.pirlruc.medsilo.reminder.SystemEventReceiver"), resolved.map { it.activityInfo.name })
+        }
+        val locked = context.packageManager.queryBroadcastReceivers(Intent("android.intent.action.LOCKED_BOOT_COMPLETED").setPackage(context.packageName), 0)
+        assertEquals(emptyList<String>(), locked.map { it.activityInfo.name })
+        val quick = context.packageManager.queryBroadcastReceivers(Intent("android.intent.action.QUICKBOOT_POWERON").setPackage(context.packageName), 0)
+        assertEquals(emptyList<String>(), quick.map { it.activityInfo.name })
     }
 
     @Test

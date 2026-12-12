@@ -22,6 +22,7 @@ object RecordsTags {
     const val TO = "records_filter_to"
     const val TRENDS = "records_trends"
     const val READINGS = "records_readings"
+    const val MEDICATIONS = "records_medications"
 
     fun typeChip(type: RecordType): String = "records_type_${type.code}"
 
