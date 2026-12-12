@@ -5,8 +5,6 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.data.local.PersonProfileEntity
-import com.pirlruc.medsilo.domain.person.PersonRegistry
-import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -15,9 +13,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -25,9 +21,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class PersonDataTest {
-    @get:Rule
-    val folder = TemporaryFolder()
-
     private lateinit var database: MedsiloDatabase
 
     @Before
@@ -39,41 +32,6 @@ class PersonDataTest {
     @After
     fun close() {
         database.close()
-    }
-
-    @Test
-    fun missingRegistryFileIsTheOwnerAlone() {
-        val directory = PersonDirectory(folder.root)
-        assertEquals(listOf(PersonRegistry.DEFAULT_ID), directory.read().map { it.id })
-        assertFalse(File(folder.root, PersonRegistry.REGISTRY_FILE).exists())
-    }
-
-    @Test
-    fun createPersistsAndRejectsDuplicatesAndEmptyNames() {
-        val directory = PersonDirectory(File(folder.root, "nested"))
-        val anna = directory.prepare("Anna")
-        assertEquals("medsilo-anna.db", anna?.fileName)
-        assertTrue(directory.append(checkNotNull(anna)))
-        assertNull(directory.prepare("anna"))
-        assertNull(directory.prepare("   "))
-        assertEquals(listOf("default", "anna"), PersonDirectory(File(folder.root, "nested")).read().map { it.id })
-    }
-
-    @Test
-    fun removeDropsANonOwnerRowAndRefusesTheRest() {
-        val directory = PersonDirectory(folder.root)
-        directory.append(checkNotNull(directory.prepare("Anna")))
-        assertFalse(directory.remove(PersonRegistry.DEFAULT_ID))
-        assertFalse(directory.remove("ghost"))
-        assertTrue(directory.remove("anna"))
-        assertEquals(listOf("default"), directory.read().map { it.id })
-    }
-
-    @Test
-    fun appendReportsAFailedWrite() {
-        val blocker = folder.newFile("blocked")
-        val directory = PersonDirectory(File(blocker, "sub"))
-        assertFalse(directory.append(PersonRegistry.missing().first()))
     }
 
     @Test

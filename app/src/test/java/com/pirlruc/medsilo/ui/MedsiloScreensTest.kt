@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,6 +17,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.lock.LockoutSample
+import com.pirlruc.medsilo.domain.person.InstallState
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.ui.home.HomeEvent
@@ -23,6 +25,7 @@ import com.pirlruc.medsilo.ui.home.HomeScreen
 import com.pirlruc.medsilo.ui.home.HomeUiState
 import com.pirlruc.medsilo.ui.home.HomeViewModel
 import com.pirlruc.medsilo.ui.home.PeopleSource
+import com.pirlruc.medsilo.ui.lock.BlockedOverlay
 import com.pirlruc.medsilo.ui.lock.LockViewModel
 import com.pirlruc.medsilo.ui.lock.MemorySlots
 import com.pirlruc.medsilo.ui.records.RecordsHost
@@ -41,6 +44,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+private fun fakeAdd(rows: List<PersonRecord>, name: String): PersonRecord? {
+    val id = name.lowercase().filter { it.isLetterOrDigit() }
+    return if (id.isEmpty() || rows.any { it.id == id }) null else PersonRecord(id, PersonRegistry.fileName(id), name.trim())
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class MedsiloScreensTest {
@@ -56,20 +64,46 @@ class MedsiloScreensTest {
     private fun lock(): LockViewModel = LockViewModel(Keyring(MemorySlots(), { LockoutSample(0L, 0L, 0) }))
 
     private class FakePeople(var switchOk: Boolean = true) : PeopleSource {
-        private val rows = PersonRegistry.missing().toMutableList()
+        private val rows = mutableListOf(PersonRegistry.owner())
         private var active = PersonRegistry.DEFAULT_ID
 
         override fun people(): List<PersonRecord> = rows.toList()
 
         override fun activeId(): String = active
 
-        override fun create(name: String): PersonRecord? = PersonRegistry.add(rows, name)?.also { rows += it }
+        override fun create(name: String): PersonRecord? = fakeAdd(rows, name)?.also { rows += it }
 
         override fun switchTo(id: String): Boolean = switchOk.also { if (it) active = id }
 
         override fun available(id: String): Boolean = true
 
         override fun delete(id: String): Boolean = rows.removeAll { it.id == id }
+    }
+
+    @Test
+    fun anUnreadableRegistryShowsTheNoticeAndHidesAddAndDelete() {
+        val state = HomeUiState(
+            people = listOf(PersonRecord("default", "medsilo.db", "Me"), PersonRecord("anna", "x", "Person 1")),
+            activeId = "default",
+            peopleUnreadable = true,
+        )
+        compose.setContent { MedsiloTheme { HomeScreen(state, {}, {}, {}) } }
+        compose.onNodeWithText(text(R.string.home_names_unreadable)).assertExists()
+        compose.onNodeWithText("Person 1").assertExists()
+        assertTrue(compose.onAllNodesWithText(text(R.string.home_add_person)).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText(text(R.string.home_delete)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aBlockedInstallShowsItsFixedExplanation() {
+        var reason by mutableStateOf(InstallState.OLD_INSTALL)
+        compose.setContent { MedsiloTheme { BlockedOverlay(reason) } }
+        compose.onNodeWithText(text(R.string.blocked_old_install)).assertExists()
+        compose.onNodeWithText(text(R.string.blocked_keys_lost)).assertDoesNotExist()
+        reason = InstallState.KEYS_LOST
+        compose.waitForIdle()
+        compose.onNodeWithText(text(R.string.blocked_keys_lost)).assertExists()
+        compose.onNodeWithTag("blocked_screen", useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -162,12 +196,11 @@ class MedsiloScreensTest {
     fun appShowsSetupFirstAndOpensHomeAfterUnlock() {
         val prefs = application.getSharedPreferences("app-test", android.content.Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
-        java.io.File(application.getDatabasePath("x").parentFile, PersonRegistry.REGISTRY_FILE).delete()
         val container = com.pirlruc.medsilo.AppContainer(application, prefs, { _, _ ->
             androidx.room.Room.inMemoryDatabaseBuilder(application, com.pirlruc.medsilo.data.local.MedsiloDatabase::class.java)
                 .allowMainThreadQueries()
                 .build()
-        })
+        }, credentialSync = { true })
         compose.setContent { MedsiloTheme { MedsiloApp(container) } }
         compose.onNodeWithText(text(R.string.setup_title)).assertExists()
         assertTrue(container.keyring.provision("2468", "ABCD-1234-EFGH-5678"))

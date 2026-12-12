@@ -4,6 +4,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.lock.LockoutSample
 import com.pirlruc.medsilo.domain.lock.SlotStore
+import com.pirlruc.medsilo.domain.person.InstallState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -34,6 +35,10 @@ internal class MemorySlots : SlotStore {
         changes.forEach { (slot, value) -> if (value == null) slots.remove(slot) else slots[slot] = value.copyOf() }
         return true
     }
+
+    override fun names(): Set<String> = slots.keys.toSet()
+
+    override fun sync(): Boolean = true
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,13 +63,19 @@ class LockViewModelTest {
 
     private fun keyring() = Keyring(store, { sample })
 
-    private fun model(keyring: Keyring = keyring(), withBiometrics: Boolean = true, graceMs: Long = 1_000L) = LockViewModel(
+    private fun model(
+        keyring: Keyring = keyring(),
+        withBiometrics: Boolean = true,
+        graceMs: Long = 1_000L,
+        state: InstallState = InstallState.READY,
+    ) = LockViewModel(
         keyring = keyring,
         computation = dispatcher,
         openDatabase = { opened += 1 },
         closeSession = { closed += 1 },
         sessionGraceMs = graceMs,
         biometrics = if (withBiometrics) BiometricMasterWrap(source) else null,
+        installState = { state },
     )
 
     private fun provisioned(): LockViewModel {
@@ -602,5 +613,35 @@ class LockViewModelTest {
         dispatcher.scheduler.advanceTimeBy(5_000L)
         assertTrue(model.state.value.sessionEvicted)
         assertNull(model.reminderAlias.value)
+    }
+
+    @Test
+    fun aBlockedInstallStaysBlockedAndTouchesNothing() {
+        listOf(InstallState.OLD_INSTALL, InstallState.KEYS_LOST).forEach { reason ->
+            val setUp = reason == InstallState.OLD_INSTALL
+            if (setUp) assertTrue(keyring().provision("2468", recovery))
+            val before = store.slots.mapValues { it.value.toList() }
+            val blocked = model(state = reason)
+            assertEquals(reason, blocked.state.value.blocked)
+            assertEquals("", blocked.state.value.recoveryCode)
+            blocked.setPin("2468")
+            blocked.setPinConfirm("2468")
+            blocked.setRecoveryConfirm(true)
+            blocked.unlockWithPin()
+            blocked.completeSetup()
+            blocked.recoverAndResetPin()
+            blocked.confirmSensitiveAction()
+            assertNull(blocked.prepareBiometric())
+            assertFalse(blocked.state.value.unlocked)
+            assertEquals(0, opened)
+            assertEquals(before, store.slots.mapValues { it.value.toList() })
+            store.slots.clear()
+        }
+    }
+
+    @Test
+    fun aReadyInstallIsNotBlocked() {
+        assertNull(model(state = InstallState.READY).state.value.blocked)
+        assertNull(model(state = InstallState.FRESH).state.value.blocked)
     }
 }

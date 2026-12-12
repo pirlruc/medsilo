@@ -51,6 +51,8 @@
     <string name="home_delete_title">Delete this person?</string>
     <string name="home_finish_delete">Finish delete</string>
     <string name="home_name_rejected">Enter a name that is not already in use.</string>
+    <string name="home_names_unreadable">The names could not be read. Nothing was deleted. Restart the app.</string>
+    <string name="home_person_numbered">Person %1$d</string>
     <string name="home_person_name">Name</string>
     <string name="home_settings">Settings</string>
     <string name="home_subtitle">Choose whose records to open.</string>
@@ -184,6 +186,8 @@
     <string name="lock_too_many" tools:ignore="PluralsCandidate">Too many attempts. Try again in %1$d second(s).</string>
     <string name="lock_unlock_failed">Could not unlock the records.</string>
     <string name="lock_open_failed">Could not open the records. Nothing was changed.</string>
+    <string name="blocked_old_install">The records on this phone were made by an earlier version, and this version cannot open them. Nothing was deleted. To use this version, uninstall MedSilo and install it again. That deletes the old records.</string>
+    <string name="blocked_keys_lost">MedSilo found records on this phone but cannot read the keys that open them. Nothing was deleted, but reminders may not appear. Restart the phone and try again. If this stays, the records cannot be opened. To start over, uninstall MedSilo; that deletes them.</string>
     <string name="person_me">Me</string>
     <string name="record_add_file">Add file</string>
     <string name="record_date_range">%1$s – %2$s</string>

@@ -29,12 +29,16 @@ interface PeopleSource {
     fun available(id: String): Boolean
 
     fun delete(id: String): Boolean
+
+    /** True when the registry of names cannot be read: people are listed as "Person N" and nothing can be added or deleted. */
+    fun unreadable(): Boolean = false
 }
 
 data class HomeUiState(
     val people: List<PersonRecord> = emptyList(),
     val activeId: String = "",
     val unavailable: Set<String> = emptySet(),
+    val peopleUnreadable: Boolean = false,
     val nameRejected: Boolean = false,
     val switchFailed: Boolean = false,
     val deleteFailed: Boolean = false,
@@ -81,11 +85,13 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
     }
 
     private fun delete(id: String) {
+        if (source.unreadable()) return
         val deleted = source.delete(id)
         _state.value = snapshot().copy(deleteFailed = !deleted)
     }
 
     private fun add(name: String) {
+        if (source.unreadable()) return
         val created = source.create(name.trim())
         _state.value = snapshot().copy(nameRejected = created == null)
     }
@@ -96,6 +102,7 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
             people = people,
             activeId = source.activeId(),
             unavailable = people.filterNot { source.available(it.id) }.map { it.id }.toSet(),
+            peopleUnreadable = source.unreadable(),
         )
     }
 
@@ -120,4 +127,6 @@ class ContainerPeople(private val container: AppContainer) : PeopleSource {
     override fun available(id: String): Boolean = container.isAvailable(id)
 
     override fun delete(id: String): Boolean = container.deletePerson(id)
+
+    override fun unreadable(): Boolean = container.peopleUnreadable()
 }

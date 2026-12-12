@@ -7,20 +7,30 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private fun fakeAdd(rows: List<PersonRecord>, name: String): PersonRecord? {
+    val id = name.lowercase().filter { it.isLetterOrDigit() }
+    return if (id.isEmpty() || rows.any { it.id == id }) null else PersonRecord(id, PersonRegistry.fileName(id), name.trim())
+}
+
 class HomeViewModelTest {
     private class FakePeople(var active: String = "default", var switchOk: Boolean = true) : PeopleSource {
         val missingKeys = mutableSetOf<String>()
         var open = true
         var deleteOk = true
+        var unreadable = false
+        var calls = 0
 
-        val rows = PersonRegistry.missing().toMutableList()
+        val rows = mutableListOf(PersonRegistry.owner())
 
         override fun people(): List<PersonRecord> = rows.toList()
 
         override fun activeId(): String = active
 
+        override fun unreadable(): Boolean = unreadable
+
         override fun create(name: String): PersonRecord? {
-            val created = PersonRegistry.add(rows, name) ?: return null
+            calls++
+            val created = fakeAdd(rows, name) ?: return null
             rows += created
             return created
         }
@@ -28,6 +38,7 @@ class HomeViewModelTest {
         override fun available(id: String): Boolean = id !in missingKeys
 
         override fun delete(id: String): Boolean {
+            calls++
             if (!deleteOk) return false
             rows.removeAll { it.id == id }
             return true
@@ -118,5 +129,21 @@ class HomeViewModelTest {
         model.onEvent(HomeEvent.ClearErrors)
         model.onEvent(HomeEvent.Delete("ghost"))
         assertEquals(setOf("anna"), model.state.value.unavailable)
+    }
+
+    @Test
+    fun anUnreadableRegistryShowsTheStateAndRefusesAddAndDelete() {
+        val source = FakePeople()
+        HomeViewModel(source).onEvent(HomeEvent.Add("Anna"))
+        source.unreadable = true
+        val model = HomeViewModel(source)
+        assertTrue(model.state.value.peopleUnreadable)
+        val calls = source.calls
+        model.onEvent(HomeEvent.Add("Bob"))
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(calls, source.calls)
+        assertFalse(model.state.value.nameRejected)
+        assertFalse(model.state.value.deleteFailed)
+        assertEquals(listOf("default", "anna"), model.state.value.people.map { it.id })
     }
 }

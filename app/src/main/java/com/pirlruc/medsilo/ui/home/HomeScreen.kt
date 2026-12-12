@@ -18,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +43,9 @@ fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (Stri
         if (state.switchFailed) {
             Text(stringResource(R.string.lock_open_failed), color = MaterialTheme.colorScheme.error)
         }
+        if (state.peopleUnreadable) {
+            Text(stringResource(R.string.home_names_unreadable), color = MaterialTheme.colorScheme.error)
+        }
         if (state.deleteFailed) {
             Text(stringResource(R.string.home_delete_failed), color = MaterialTheme.colorScheme.error)
         }
@@ -50,13 +54,16 @@ fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (Stri
                 PersonRow(
                     person = person,
                     available = person.id !in state.unavailable,
+                    canDelete = !state.peopleUnreadable,
                     onSelect = { onSelect(person.id) },
                     onDelete = { deleting = person.id },
                 )
             }
         }
-        Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.home_add_person))
+        if (!state.peopleUnreadable) {
+            Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.home_add_person))
+            }
         }
         TextButton(onClick = onSettings, modifier = Modifier.fillMaxWidth().testTag("home_settings")) {
             Text(stringResource(R.string.home_settings))
@@ -88,7 +95,8 @@ fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (Stri
 
 @Composable
 private fun AddPersonDialog(rejected: Boolean, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
+    // Not saved state: a typed name must not reach the saved instance state of the app.
+    var name by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
         SecureFlagPolicy.SecureOn()
         Card {
@@ -114,7 +122,7 @@ private fun AddPersonDialog(rejected: Boolean, onAdd: (String) -> Unit, onDismis
 }
 
 @Composable
-private fun PersonRow(person: PersonRecord, available: Boolean, onSelect: () -> Unit, onDelete: () -> Unit) {
+private fun PersonRow(person: PersonRecord, available: Boolean, canDelete: Boolean, onSelect: () -> Unit, onDelete: () -> Unit) {
     val owner = person.id == PersonRegistry.DEFAULT_ID
     val name = if (owner) stringResource(R.string.person_me) else person.label
     // The id is the person's registry id, never their name.
@@ -130,7 +138,7 @@ private fun PersonRow(person: PersonRecord, available: Boolean, onSelect: () -> 
                     Text(stringResource(R.string.home_unavailable), color = MaterialTheme.colorScheme.error)
                 }
             }
-            if (!owner) {
+            if (!owner && canDelete) {
                 TextButton(onClick = onDelete) {
                     Text(stringResource(if (available) R.string.home_delete else R.string.home_finish_delete))
                 }

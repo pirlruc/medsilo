@@ -7,7 +7,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.room.Room
 import com.pirlruc.medsilo.data.MedicationRepository
-import com.pirlruc.medsilo.data.PersonDirectory
 import com.pirlruc.medsilo.data.PersonProfileRepository
 import com.pirlruc.medsilo.data.ReadingRepository
 import com.pirlruc.medsilo.data.RecordRepository
@@ -25,11 +24,19 @@ import com.pirlruc.medsilo.data.health.HealthReaderPort
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.data.security.CredentialKeys
 import com.pirlruc.medsilo.data.security.KeystoreBiometricCipherSource
+import com.pirlruc.medsilo.data.security.PrefsFileSync
 import com.pirlruc.medsilo.data.security.PrefsSlotStore
 import com.pirlruc.medsilo.data.security.SecurePreferences
 import com.pirlruc.medsilo.data.security.commitObserved
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.lock.LockoutSample
+import com.pirlruc.medsilo.domain.lock.Slots
+import com.pirlruc.medsilo.domain.person.InstallState
+import com.pirlruc.medsilo.domain.person.PeopleCodec
+import com.pirlruc.medsilo.domain.person.PeopleState
+import com.pirlruc.medsilo.domain.person.PeopleStore
+import com.pirlruc.medsilo.domain.person.PersonIds
+import com.pirlruc.medsilo.domain.person.PersonNames
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.domain.person.PersonSelection
@@ -38,6 +45,7 @@ import com.pirlruc.medsilo.ui.lock.BiometricMasterWrap
 import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
 import com.pirlruc.medsilo.ui.reminders.SystemReminderAccess
 import java.io.File
+import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -76,18 +84,46 @@ internal class OpenVault(
     val medications: MedicationRepository,
 )
 
+/** Points inside creating and deleting a person where a test may stop the process, to prove every half-way state is safe. */
+internal enum class PersonStep {
+    /** Delete: the person left, their work was stopped and joined. */
+    LEFT,
+
+    /** Delete: the key slot is removed and synced. */
+    KEY_REMOVED,
+
+    /** Delete: reminder state is gone. */
+    REMINDERS_REMOVED,
+
+    /** Delete: the attachment directory is gone. */
+    ATTACHMENTS_REMOVED,
+
+    /** Delete: the database files are gone. */
+    DATABASE_REMOVED,
+
+    /** Delete: the registry row is gone. */
+    ROW_REMOVED,
+}
+
 /** Hand-written composition root. No DI framework. */
 class AppContainer internal constructor(
     val application: Application,
     private val credentials: SharedPreferences,
     private val opener: DatabaseOpener,
+    private val credentialSync: () -> Boolean,
     internal val biometrics: BiometricMasterWrap? = null,
     private val storage: StorageDirs = StorageDirs.of(application),
     private val vaultDispatcher: CoroutineDispatcher = Dispatchers.IO,
     remindersFactory: (Keyring) -> ReminderServices = { ReminderServices.production(application, it) },
+    private val afterStep: (PersonStep) -> Unit = {},
+    private val random: SecureRandom = SecureRandom(),
 ) {
     val personSelection = PersonSelection()
-    val keyring = Keyring(PrefsSlotStore(credentials), ::lockoutSample)
+    private val slots = PrefsSlotStore(credentials, credentialSync)
+    private val peopleStore = PeopleStore(slots)
+
+    /** Setup is allowed only on a phone with nothing on it, so a damaged credentials file is never written over. */
+    val keyring = Keyring(slots, ::lockoutSample, random) { installState() == InstallState.FRESH }
 
     /** The reminder engine: alarms, notifications and the Keystore file under one monitor. It outlives locks and owns no decrypted state. */
     internal val reminders: ReminderServices = remindersFactory(keyring)
@@ -172,6 +208,7 @@ class AppContainer internal constructor(
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
                 .build()
         },
+        PrefsFileSync(File(application.dataDir, "shared_prefs"), CredentialKeys.FILE)::sync,
         BiometricMasterWrap(KeystoreBiometricCipherSource()),
     )
 
@@ -179,60 +216,116 @@ class AppContainer internal constructor(
 
     fun databaseFileName(): String = PersonRegistry.fileName(personSelection.id)
 
-    fun people(): List<PersonRecord> = directory().read()
+    /**
+     * What this install is. [InstallState.OLD_INSTALL] and [InstallState.KEYS_LOST] block the app: nothing unlocks, sweeps,
+     * prunes or writes, and the person sees a fixed explanation.
+     */
+    fun installState(): InstallState {
+        val provisioned = keyring.isProvisioned()
+        return InstallState.classify(provisioned, slots.present(Slots.PEOPLE), leftovers = !provisioned && hasLeftovers())
+    }
+
+    /** Anything an earlier setup could have left: key slots, a database file, or an attachment file. Reads names only. */
+    private fun hasLeftovers(): Boolean {
+        val keyed = slots.names().any { it.startsWith(VAULT_PREFIX) || it in CREDENTIAL_SLOTS }
+        val databases = databaseDirectory().listFiles().orEmpty().any { it.name.startsWith("medsilo") && it.name.endsWith(".db") }
+        return keyed || databases || attachmentStore.hasAnyCiphertext()
+    }
+
+    /** The registry of people as stored. [PeopleState.Unreadable] makes [people] list slots and refuses add and delete. */
+    internal fun peopleState(): PeopleState = peopleStore.read()
+
+    /** True when the registry slot exists but cannot be read: names are replaced by "Person N" and nothing can be added or deleted. */
+    fun peopleUnreadable(): Boolean = peopleState() == PeopleState.Unreadable
+
+    /** The owner first, then the registered people. With an unreadable registry, one numbered row per key slot. */
+    fun people(): List<PersonRecord> = listOf(PersonRegistry.owner()) + when (val state = peopleState()) {
+        is PeopleState.Ready -> state.rows
+        PeopleState.Missing -> emptyList()
+        PeopleState.Unreadable -> peopleStore.keyedIds().mapIndexed { index, id ->
+            PersonRecord(id, PersonRegistry.fileName(id), application.getString(R.string.home_person_numbered, index + 1))
+        }
+    }
 
     /** True when the person's key slot exists. A row without one is unavailable and can only be deleted. */
     fun isAvailable(id: String): Boolean = keyring.hasPerson(id)
 
-    /** Adds a person while unlocked: key slot first, then the registry line; the slot is rolled back if that write fails. */
+    /**
+     * Adds a person while unlocked and the registry is readable: one commit holds the key slot and the row, then the file and
+     * its directory are synced. Null when any step fails; then neither the slot nor the row remains. The id is random and proven
+     * free of rows, key slots, database files and attachment directories.
+     */
     @Synchronized
     fun createPerson(name: String): PersonRecord? {
-        val record = if (keyring.isOpen()) directory().prepare(name) else null
-        if (record == null || !keyring.addPerson(record.id)) return null
-        attachmentStore.wipe(record.id)
-        if (!directory().append(record)) {
-            keyring.removePerson(record.id)
-            return null
-        }
-        return record
+        val ready = peopleState() as? PeopleState.Ready
+        val label = PersonNames.normalize(name)
+        if (ready == null || label == null || !keyring.isOpen() || installState() != InstallState.READY) return null
+        if (ready.rows.any { PersonNames.same(it.label, label) }) return null
+        val id = PersonIds.fresh(random) { taken(it, ready.rows) }
+        val record = PersonRecord(id, PersonRegistry.fileName(id), label)
+        val bytes = PeopleCodec.encode(ready.rows + record)?.toByteArray(Charsets.UTF_8) ?: return null
+        return record.takeIf { keyring.addPerson(id, bytes) }
     }
 
+    private fun taken(id: String, rows: List<PersonRecord>): Boolean =
+        rows.any { it.id == id } || keyring.hasPerson(id) || databaseFiles(id).any { it.exists() } || attachmentStore.hasDirectory(id)
+
     /**
-     * Deletes a non-owner person. Order matters so a crash leaves a visible, finishable row: leave the
-     * person, stop and join every file and database coroutine, drop the key slot, delete the files and
-     * the database, then the registry row. Safe to repeat. The join runs outside the monitor, because a
-     * coroutine may be waiting in [personKeyCopy].
+     * Deletes a non-owner person while the registry is readable. Order matters so a crash leaves a visible, finishable row:
+     * leave the person, stop and join every file and database coroutine, drop the key slot and sync, remove reminder state,
+     * delete the files and check they are gone, then the registry row. Safe to repeat. The join runs outside the monitor,
+     * because a coroutine may be waiting in [personKeyCopy].
      */
     fun deletePerson(id: String): Boolean {
         if (!leaveForDelete(id)) return false
+        afterStep(PersonStep.LEFT)
         runBlocking { retireVault().forEach { it.join() } }
         return finishDelete(id)
     }
 
     @Synchronized
     private fun leaveForDelete(id: String): Boolean {
-        if (id == PersonRegistry.DEFAULT_ID || !PersonRegistry.contains(people(), id)) return false
+        val ready = peopleState() as? PeopleState.Ready
+        if (id == PersonRegistry.DEFAULT_ID || ready == null || !PersonRegistry.contains(ready.rows, id)) return false
         return id != personSelection.id || switchPerson(PersonRegistry.DEFAULT_ID)
     }
 
+    /**
+     * Each step must succeed before the next starts, and a false answer keeps the row visible so the delete can be repeated.
+     * Reminder state goes before the registry row, so nothing of this person outlives the visible row.
+     */
     @Synchronized
-    private fun finishDelete(id: String): Boolean {
-        if (!keyring.removePerson(id)) return false
-        // Reminder state goes before the registry row, so a recreate with the same id cannot meet leftovers. False keeps
-        // the row visible and the delete retryable.
-        if (!reminders.removePerson(id)) return false
-        attachmentStore.wipe(id)
+    private fun finishDelete(id: String): Boolean = listOf<Pair<PersonStep, () -> Boolean>>(
+        PersonStep.KEY_REMOVED to { keyring.removePerson(id) },
+        PersonStep.REMINDERS_REMOVED to { reminders.removePerson(id) },
+        PersonStep.ATTACHMENTS_REMOVED to { attachmentStore.wipe(id) },
+        PersonStep.DATABASE_REMOVED to { deleteDatabaseFiles(id) },
+        PersonStep.ROW_REMOVED to { peopleStore.remove(id) },
+    ).all { (step, run) -> run().also { done -> if (done) afterStep(step) } }
+
+    /** Deletes the database and its journal files, and says whether none of them is left. */
+    private fun deleteDatabaseFiles(id: String): Boolean {
         application.deleteDatabase(PersonRegistry.fileName(id))
-        return directory().remove(id)
+        return databaseFiles(id).none { it.exists() }
+    }
+
+    private fun databaseFiles(id: String): List<File> {
+        val main = File(databaseDirectory(), PersonRegistry.fileName(id))
+        return listOf(main) + DATABASE_SUFFIXES.map { File(main.path + it) }
     }
 
     /** A copy of person [id]'s key for one file operation, or null while locked. The caller zeroes it. */
     @Synchronized
     internal fun personKeyCopy(id: String): ByteArray? = keyring.personKey(id)
 
-    /** Once per process start, without a key: remove files of unknown people, stale camera temps, and decrypted PDFs. */
+    /**
+     * Once per process start, without a key: remove files of unknown people, stale camera temps, and decrypted PDFs.
+     * Nothing runs while the app is blocked. People's files go only when the registry is readable, and reminder state is
+     * pruned under the same condition.
+     */
     fun startupSweep() {
-        val registered = directory().readOrNull()?.map { it.id }?.toSet()
+        if (installState().blocked) return
+        val registered = (peopleState() as? PeopleState.Ready)?.rows?.map { it.id }?.toSet()?.plus(PersonRegistry.DEFAULT_ID)
         bestEffort { attachmentStore.startupSweep(registered, keyring::hasPerson, System.currentTimeMillis()) }
         if (registered != null) reminders.pruneAsync(registered)
     }
@@ -266,7 +359,7 @@ class AppContainer internal constructor(
 
     /** True when the database opened. Any failure (a migration, a damaged file) ends closed instead of crashing the caller. */
     private fun openOrClose(): Boolean = try {
-        openDatabase()
+        openSelected()
         true
     } catch (_: Exception) {
         // The keyring stays open so the other people remain reachable; nothing about the failure is kept or shown.
@@ -274,24 +367,54 @@ class AppContainer internal constructor(
         false
     }
 
+    /**
+     * Opens the database of the active person. When their records cannot be opened safely (see [recordsIntact]) it falls
+     * back, in memory only, to the first person who has a key and intact records: the owner, then the others. It throws
+     * when there is none, or while locked.
+     */
     @Synchronized
     fun openDatabase() {
         if (database != null) return
-        val key = keyring.personKey(personSelection.id) ?: error("Database key is unavailable.")
+        check(!installState().blocked) { "This install is blocked." }
+        val id = (listOf(personSelection.id, PersonRegistry.DEFAULT_ID) + people().map { it.id }).distinct()
+            .firstOrNull { keyring.hasPerson(it) && recordsIntact(it) }
+        personSelection.id = id ?: error("Database key is unavailable.")
+        openSelected()
+    }
+
+    /**
+     * False when opening [id]'s database would replace records with an empty file: the file is missing or empty while
+     * attachments exist, or the file is missing while a write-ahead log still holds data. A new person has neither.
+     */
+    internal fun recordsIntact(id: String): Boolean {
+        val file = File(databaseDirectory(), PersonRegistry.fileName(id))
+        val noRecords = !file.isFile || file.length() == 0L
+        val strayLog = !file.exists() && File(file.path + "-wal").length() > 0L
+        return !(noRecords && attachmentStore.hasCiphertext(id)) && !strayLog
+    }
+
+    private fun openSelected() {
+        val id = personSelection.id
+        check(recordsIntact(id)) { "The records cannot be opened safely." }
+        val key = keyring.personKey(id) ?: error("Database key is unavailable.")
+        val file = File(databaseDirectory(), PersonRegistry.fileName(id))
+        val fresh = !file.isFile || file.length() == 0L
         val db = openChecked(key)
         passphrase = key
         database = db
         val repository = PersonProfileRepository(db.personProfileDao())
         profileRepository = repository
-        val active = people().first { it.id == personSelection.id }
-        runBlocking { repository.ensure(active.id, active.label) }
+        // With an unreadable registry the label is a made-up "Person N": never store it in a database.
+        val active = people().first { it.id == id }
+        if (!peopleUnreadable()) runBlocking { repository.ensure(active.id, active.label) }
         val vaultScope = scope()
         val vault = Vault(vaultScope)
         val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
         val personId = active.id
         val medications = MedicationRepository(db, vault, onChanged = { repository -> reminders.publish(personId, repository) })
         openVault = OpenVault(vault, vaultScope, personId, records, ReadingRepository(db, vault), medications)
-        vaultScope.launch { runCatching { records.sweep() } }
+        // A database that was missing or empty has nothing to compare with: its attachments are never taken for orphans.
+        if (!fresh) vaultScope.launch { runCatching { records.sweep() } }
         vaultScope.launch { syncReminders(personId, medications, publish = true) }
     }
 
@@ -357,8 +480,6 @@ class AppContainer internal constructor(
         passphrase = null
     }
 
-    private fun directory(): PersonDirectory = PersonDirectory(databaseDirectory())
-
     private fun lockoutSample(): LockoutSample = LockoutSample(
         wallMs = System.currentTimeMillis(),
         elapsedMs = SystemClock.elapsedRealtime(),
@@ -372,6 +493,9 @@ class AppContainer internal constructor(
 
     private companion object {
         const val ACTIVE_PERSON = "active_person"
+        const val VAULT_PREFIX = "vault."
+        val CREDENTIAL_SLOTS = setOf(Slots.PIN, Slots.RECOVERY, Slots.PEOPLE)
+        val DATABASE_SUFFIXES = listOf("-journal", "-wal", "-shm")
         const val HEIF_API = Build.VERSION_CODES.P
     }
 }

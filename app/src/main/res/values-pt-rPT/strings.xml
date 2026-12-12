@@ -51,6 +51,8 @@
     <string name="home_delete_title">Eliminar esta pessoa?</string>
     <string name="home_finish_delete">Concluir eliminação</string>
     <string name="home_name_rejected">Introduza um nome que ainda não esteja em uso.</string>
+    <string name="home_names_unreadable">Não foi possível ler os nomes. Nada foi eliminado. Reinicie a aplicação.</string>
+    <string name="home_person_numbered">Pessoa %1$d</string>
     <string name="home_person_name">Nome</string>
     <string name="home_settings">Definições</string>
     <string name="home_subtitle">Escolha de quem abrir os registos.</string>
@@ -184,6 +186,8 @@
     <string name="lock_too_many" tools:ignore="PluralsCandidate">Demasiadas tentativas. Tente de novo em %1$d segundo(s).</string>
     <string name="lock_unlock_failed">Não foi possível destrancar os registos.</string>
     <string name="lock_open_failed">Não foi possível abrir os registos. Nada foi alterado.</string>
+    <string name="blocked_old_install">Os registos neste telemóvel foram criados por uma versão anterior e esta versão não os consegue abrir. Nada foi eliminado. Para usar esta versão, desinstale o MedSilo e instale-o de novo. Isso elimina os registos antigos.</string>
+    <string name="blocked_keys_lost">O MedSilo encontrou registos neste telemóvel mas não consegue ler as chaves que os abrem. Nada foi eliminado, mas os lembretes podem não aparecer. Reinicie o telemóvel e tente de novo. Se continuar assim, os registos não podem ser abertos. Para recomeçar, desinstale o MedSilo; isso elimina-os.</string>
     <string name="person_me">Eu</string>
     <string name="record_add_file">Adicionar ficheiro</string>
     <string name="record_date_range">%1$s – %2$s</string>
