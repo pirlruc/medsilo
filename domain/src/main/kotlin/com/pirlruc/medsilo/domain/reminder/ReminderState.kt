@@ -52,7 +52,7 @@ data class RefillInstant(val medicationId: String, val instantMs: Long)
 
 /**
  * The reminder rules of one person. [alias] is the random reference used in notifications and links; [personId] is the
- * registry id (name-derived, see R1 in data-handling.md), kept only so a receiver can ask the keyring whether that
+ * person id (random, see R1 in data-handling.md), kept only so a receiver can ask the keyring whether that
  * person still exists and so a delete can find the entry. [early] are slots the person already recorded early, so no
  * reminder is due.
  */

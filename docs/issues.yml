@@ -556,37 +556,47 @@ milestones:
             title: MASVS security review and 1.0.0 private release
 
       - id: MS-071
-        status: open
+        status: done
         title: Random person ids and an encrypted person registry
         overview:
           problem: >-
             Person ids are derived from the person's name, are reused when a
             person is recreated, and appear in database file names, credential
-            key names and the plaintext person registry.
+            key names and the plaintext person registry. A missing database
+            file is replaced by an empty one, and the sweep after opening then
+            deletes that person's attachments.
           goal: >-
-            Random person ids that are never reused, and person labels kept
-            only in encrypted storage, with a migration for existing installs.
+            Random person ids that are never reused, person labels kept only in
+            encrypted storage, and no sweep or setup that can destroy records
+            the app cannot read.
         decision: >-
           In the context of a multi-person vault, facing name-derived ids in
-          file names, key names and a plaintext registry, we decided random
-          never-reused ids and a Keystore-encrypted registry migrated in place,
-          to achieve no person name outside encrypted storage, accepting a
-          one-time migration that renames database files and credential keys.
+          file names, key names and a plaintext registry, we decided on one
+          random id per person and a Keystore-encrypted registry written in the
+          same commit as the key slots, without a migration, to achieve no
+          person name outside encrypted storage, accepting that installs of
+          0.5.0 and earlier must be uninstalled first.
         acceptance_criteria:
           - No person label or name-derived value appears in any file name, preference key or plaintext file
           - Deleting and recreating a person with the same name yields a different id
-          - The migration is resumable after a crash at any step and keeps every person's data
+          - A crash or power loss while adding or deleting a person loses no other data, and a half-finished delete stays visible
+          - A missing or empty database file never leads to deleted attachments
+          - An older install, or one whose keys cannot be read, shows a fixed explanation and nothing is deleted or overwritten
         guardrail_refs:
           - ANDROID-SEC-001
           - ANDROID-SEC-004
+          - APP-PARSE-001
           - KT-TEST-002
+        out_of_scope:
+          - Migrating existing installs (owner decision 2026-12-12; nobody uses the app yet and there is no real data)
+          - Repairing a damaged registry or credentials file
         tasks:
           - id: MS-071-T1
-            status: open
-            title: Design and review the person-id migration
+            status: done
+            title: Design random person ids and the encrypted person registry
           - id: MS-071-T2
-            status: open
-            title: Migrate person ids and encrypt the registry
+            status: done
+            title: Random person ids, encrypted registry and data-loss guards
 
   - name: Deferred
     epics:

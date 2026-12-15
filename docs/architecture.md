@@ -6,7 +6,7 @@ medsilo is an offline Android app for family medical records. Records do not lea
 
 | Module | Holds | Android APIs |
 | --- | --- | --- |
-| `:domain` | Models, use cases, lock crypto, the person-vault registry; later the lab parser, analyte catalogue, refill maths, CSV parsers and backup codec | None |
+| `:domain` | Models, use cases, lock crypto, random person ids and the people registry codec; later the lab parser, analyte catalogue, refill maths, CSV parsers and backup codec | None |
 | `:app` | Room + SQLCipher, Keystore-backed preferences, lock screens, Compose UI; later the attachment store, OCR, calendar, Health Connect and notifications | Yes |
 
 ## Actors
@@ -16,7 +16,7 @@ medsilo is an offline Android app for family medical records. Records do not lea
 | Device owner | Unlocks with a PIN or biometrics, manages family members' profiles and records, and exports files |
 | Compose UI | Shows profiles and records. It does not hold the database key after the session ends |
 | Domain | Pure logic with no Android APIs and no network client |
-| Room and SQLCipher | One encrypted database per person, listed in the vault registry |
+| Room and SQLCipher | One encrypted database per person, named by a random id; the names are in the registry slot sealed by the Keystore |
 | Android Keystore | Wraps the database key and the preference secrets. The PIN and recovery code are stored only as PBKDF2 hashes |
 
 ## External interfaces
@@ -44,6 +44,10 @@ Reminders must fire while the vault is closed, so they do not read the SQLCipher
 | `MainActivity` | Parks a tapped alias in memory and routes only after unlock |
 
 Taken and Skip while locked are queued (a full queue refuses the append) and drained into the database after unlock. Rules carry the person id so that prune and delete can map an alias back to a person. WorkManager is not used. See [data-handling.md](data-handling.md#reminders-while-locked) for the privacy rules R1-R8.
+
+## Who is open
+
+The open vault (`AppContainer.openVault()`) is the single source of the person on screen. `RecordsSession` carries its `personId`, the records title is built from it (`personTitle`), the "another person is open" check compares the section's saved id with it, and `HomeViewModel` reads it again at every unlock, because that model outlives a lock and unlock may open someone else than before (the active person is damaged, or their records are missing). Unlock tries the active person, then the owner, then the others, and moves on when a database cannot be opened; the stored choice is never changed by that.
 
 ## Planned data model
 

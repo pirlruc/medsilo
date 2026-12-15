@@ -17,6 +17,8 @@ class AppLockBiometricsTest {
         assertFalse(shouldAutoPrompt(ready.copy(recovering = true)))
         assertFalse(shouldAutoPrompt(ready.copy(pinFallback = true)))
         assertFalse(shouldAutoPrompt(ready.copy(setupComplete = false)))
+        assertFalse(shouldAutoPrompt(ready.copy(blocked = com.pirlruc.medsilo.domain.person.InstallState.OLD_INSTALL)))
+        assertFalse(shouldAutoPrompt(ready.copy(blocked = com.pirlruc.medsilo.domain.person.InstallState.KEYS_LOST, pendingBiometricSeal = true)))
     }
 
     @Test

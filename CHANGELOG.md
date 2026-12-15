@@ -5,7 +5,30 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.1] - 2026-12-15
+
+> **Uninstall 0.5.0 or earlier first.** This version does not migrate older installs: it cannot open their records, shows a fixed explanation and deletes nothing. Uninstalling MedSilo deletes the old records.
+
+### Changed
+
+- Each person now has a random 16-character id that is never reused. It names the person's database, attachment folder and key, and no name appears in any file name, preference key or plaintext file (MS-071). **Uninstall 0.5.0 or earlier first:** this version cannot open their records, shows a fixed explanation and deletes nothing.
+- The names of people are kept in the Keystore-sealed credentials file instead of a plaintext file, and are readable by the app before the PIN. They are not stored in clear from this version.
+- A name may now use any script and must be 1 to 60 characters; the same name in another case, in another Unicode form, or as the owner's "Me" is refused. When a person cannot be saved because of storage, the app now says so instead of saying the name is in use.
+
+### Fixed
+
+- A missing or empty database file is never replaced by an empty one while the person has attachments, and the attachments are no longer swept after such an open.
+- A damaged or cut credentials file is no longer taken for a new install: setup is refused and nothing is overwritten.
+- Adding a person is written together with its key and synced to storage; a write that fails leaves no person in memory or on disk. Deleting a person that is interrupted stays visible as "Finish delete".
+- An unreadable list of names shows the people as "Person 1", "Person 2" and refuses add and delete instead of guessing, and a made-up "Person N" is never stored in a database, even when only one read of the names fails.
+- Records can no longer appear under another person's name after the session expires or the screen is recreated: the person is taken from the open records, and the home screen is read again at every unlock.
+- A database file that is only a header, or empty while its log is left, is no longer opened over existing attachments.
+- Deleting a person no longer ends the open person's session: attachments, readings and medicine reminders keep working. Delete still waits for the deleted person's own work.
+- One damaged database no longer locks everyone out: unlock tries the other people in turn, without changing the stored choice or writing to the damaged one. Tapping a person whose records are missing, or whose file exists but will not open, no longer closes the open person or changes the stored choice.
+- A person's name is refused when it equals the owner's label in any language of the app ("Me" or "Eu"), whatever language the phone uses when it is typed.
+- The names list stays readable if a stored name is in another Unicode form: it is read against a fixed rule, and only new names are composed to NFC.
+- Deleting a person refuses while a session of theirs that was opened and left again is still running.
+- While the app is blocked, old camera photos and decrypted PDFs are still removed; no attachment is touched.
 
 ## [0.5.0] - 2026-12-12
 

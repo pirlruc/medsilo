@@ -6,8 +6,21 @@ import com.pirlruc.medsilo.domain.lock.Aead
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 
-/** [SharedPreferences] that stores values as Keystore AES-256-GCM blobs; key names stay plaintext. */
-internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences, private val aead: Aead) : SharedPreferences {
+/** Key names exactly as stored, readable or not. [SharedPreferences.getAll] hides a value that cannot be decrypted. */
+internal interface RawKeys {
+    fun rawKeys(): Set<String>
+}
+
+/**
+ * [SharedPreferences] that stores values as Keystore AES-256-GCM blobs; key names stay plaintext.
+ *
+ * A [SharedPreferences.Editor.commit] that returns false has already changed the in-memory map of the platform
+ * implementation. The editor here puts the earlier values of every key it touched back in memory, so memory never claims
+ * more than the disk holds.
+ */
+internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences, private val aead: Aead) :
+    SharedPreferences,
+    RawKeys {
     private val listeners =
         ConcurrentHashMap<SharedPreferences.OnSharedPreferenceChangeListener, SharedPreferences.OnSharedPreferenceChangeListener>()
 
@@ -18,6 +31,8 @@ internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences
         }
         return out
     }
+
+    override fun rawKeys(): Set<String> = delegate.all.keys.toSet()
 
     override fun getString(key: String?, defValue: String?): String? = typed(key, defValue, PrefsPayload::asString)
 
@@ -75,6 +90,8 @@ internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences
 
     private inner class Editor : SharedPreferences.Editor {
         private val inner = delegate.edit()
+        private val touched = LinkedHashSet<String>()
+        private var cleared = false
 
         override fun putString(key: String?, value: String?): SharedPreferences.Editor {
             if (value == null) return remove(key)
@@ -96,16 +113,35 @@ internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences
 
         override fun remove(key: String?): SharedPreferences.Editor {
             if (key.isNullOrEmpty()) return this
+            touched += key
             inner.remove(key)
             return this
         }
 
         override fun clear(): SharedPreferences.Editor {
+            cleared = true
             inner.clear()
             return this
         }
 
-        override fun commit(): Boolean = inner.commitObserved()
+        override fun commit(): Boolean {
+            val before = delegate.all.filterValues { it is String }
+            if (inner.commitObserved()) return true
+            restore(before)
+            return false
+        }
+
+        /** Back to [before] for every key this editor changed, in memory at once; the disk write is queued behind it. */
+        private fun restore(before: Map<String, Any?>) {
+            val undo = delegate.edit()
+            val keys = if (cleared) before.keys + delegate.all.keys else touched
+            if (cleared) undo.clear()
+            for (key in keys) {
+                val raw = before[key] as? String
+                if (raw == null) undo.remove(key) else undo.putString(key, raw)
+            }
+            undo.apply()
+        }
 
         override fun apply() {
             inner.apply()
@@ -113,6 +149,7 @@ internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences
 
         private fun putEncoded(key: String?, plain: ByteArray): SharedPreferences.Editor {
             if (key.isNullOrEmpty()) return this
+            touched += key
             val sealed = aead.seal(key.toByteArray(StandardCharsets.UTF_8), plain)
             inner.putString(key, Base64.encodeToString(sealed, Base64.NO_WRAP))
             return this

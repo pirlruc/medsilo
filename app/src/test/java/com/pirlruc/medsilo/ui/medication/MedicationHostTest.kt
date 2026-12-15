@@ -62,6 +62,7 @@ class MedicationHostTest {
     private fun show(openToday: Boolean = false) {
         val session = RecordsSession(
             key = records,
+            personId = "default",
             data = records,
             importer = { ImportSource(3, null) { byteArrayOf(1, 2, 3).inputStream() } },
             capture = CaptureFiles(context, File(context.cacheDir, "capture")),

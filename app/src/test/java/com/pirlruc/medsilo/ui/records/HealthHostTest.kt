@@ -90,6 +90,7 @@ class HealthHostTest {
 
     private fun session() = RecordsSession(
         key = data,
+        personId = "default",
         data = data,
         importer = { ImportSource(3, null) { byteArrayOf(1, 2, 3).inputStream() } },
         capture = CaptureFiles(context, File(context.cacheDir, "capture")),

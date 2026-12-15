@@ -10,6 +10,7 @@ import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.domain.lock.AppLockCrypto
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.lock.Unlock
+import com.pirlruc.medsilo.domain.person.InstallState
 import com.pirlruc.medsilo.domain.reminder.Alias
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
@@ -52,6 +53,12 @@ data class LockUiState(
     val pendingBiometricSeal: Boolean = false,
     val sessionEvicted: Boolean = false,
     val externalUiActive: Boolean = false,
+    /**
+     * Not null when the app must show a fixed explanation instead of setup or unlock: [InstallState.OLD_INSTALL] (made by
+     * 0.5.0 or earlier) or [InstallState.KEYS_LOST] (records exist but the keys cannot be read). Nothing unlocks, prompts
+     * for biometrics, or writes while it is set.
+     */
+    val blocked: InstallState? = null,
 )
 
 class LockViewModel(
@@ -62,9 +69,14 @@ class LockViewModel(
     private val sessionGraceMs: Long = SESSION_GRACE_MS,
     private val biometrics: BiometricMasterWrap? = null,
     private val text: com.pirlruc.medsilo.ui.UiText = com.pirlruc.medsilo.ui.UiText(),
+    installState: () -> InstallState = { InstallState.READY },
 ) : ViewModel() {
     private val _state = MutableStateFlow(
-        LockUiState(setupComplete = keyring.isProvisioned(), biometric = keyring.biometricBlob() != null),
+        LockUiState(
+            setupComplete = keyring.isProvisioned(),
+            biometric = keyring.biometricBlob() != null,
+            blocked = installState().takeIf { it.blocked },
+        ),
     )
     val state: StateFlow<LockUiState> = _state.asStateFlow()
 
@@ -100,7 +112,7 @@ class LockViewModel(
     }
 
     init {
-        if (!_state.value.setupComplete) {
+        if (!_state.value.setupComplete && _state.value.blocked == null) {
             _state.update { it.copy(recoveryCode = AppLockCrypto.generateRecoveryCode()) }
         }
     }
@@ -203,6 +215,7 @@ class LockViewModel(
      * prompt must not start; the PIN screen then explains why.
      */
     fun prepareBiometric(): Cipher? {
+        if (_state.value.blocked != null) return null
         val bio = biometrics
         val blob = keyring.biometricBlob()
         val sealing = _state.value.pendingBiometricSeal
@@ -316,7 +329,7 @@ class LockViewModel(
     }
 
     private fun runLockAction(block: () -> Unit) {
-        if (!inFlight.compareAndSet(false, true)) return
+        if (_state.value.blocked != null || !inFlight.compareAndSet(false, true)) return
         viewModelScope.launch(computation) {
             _state.update { it.copy(working = true, error = null) }
             try {
@@ -521,6 +534,7 @@ class LockViewModel(
                     closeSession = container::closeDatabase,
                     biometrics = container.biometrics,
                     text = com.pirlruc.medsilo.ui.UiText(container.application.resources),
+                    installState = container::installState,
                 )
             }
         }

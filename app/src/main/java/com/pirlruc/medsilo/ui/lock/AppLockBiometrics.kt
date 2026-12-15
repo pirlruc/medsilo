@@ -38,7 +38,7 @@ internal fun AutoBiometricPrompt(state: LockUiState, prompt: () -> Unit) {
 }
 
 internal fun shouldAutoPrompt(state: LockUiState): Boolean {
-    if (!state.biometric || !state.biometricAvailable || state.working) return false
+    if (state.blocked != null || !state.biometric || !state.biometricAvailable || state.working) return false
     if (state.pendingBiometricSeal) return true
     return state.setupComplete && !state.unlocked && !state.recovering && !state.pinFallback
 }

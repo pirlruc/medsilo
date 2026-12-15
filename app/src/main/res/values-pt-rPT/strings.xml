@@ -48,9 +48,13 @@
     <string name="home_delete">Eliminar</string>
     <string name="home_delete_body">Os registos e a chave são removidos deste dispositivo. Não é possível anular.</string>
     <string name="home_delete_failed">Não foi possível eliminar esta pessoa.</string>
+    <string name="home_add_failed">Não foi possível guardar esta pessoa. Verifique a lista e tente novamente.</string>
     <string name="home_delete_title">Eliminar esta pessoa?</string>
     <string name="home_finish_delete">Concluir eliminação</string>
     <string name="home_name_rejected">Introduza um nome que ainda não esteja em uso.</string>
+    <string name="home_names_unreadable">Não foi possível ler os nomes. Nada foi eliminado. Reinicie a aplicação.</string>
+    <string name="home_open_person">Registos abertos agora: %1$s</string>
+    <string name="home_person_numbered">Pessoa %1$d</string>
     <string name="home_person_name">Nome</string>
     <string name="home_settings">Definições</string>
     <string name="home_subtitle">Escolha de quem abrir os registos.</string>
@@ -184,6 +188,15 @@
     <string name="lock_too_many" tools:ignore="PluralsCandidate">Demasiadas tentativas. Tente de novo em %1$d segundo(s).</string>
     <string name="lock_unlock_failed">Não foi possível destrancar os registos.</string>
     <string name="lock_open_failed">Não foi possível abrir os registos. Nada foi alterado.</string>
+    <string name="blocked_old_install_title">Registos de uma versão anterior</string>
+    <string name="blocked_old_install_cause">Os registos neste telemóvel foram criados por uma versão anterior do MedSilo e esta versão não os consegue abrir.</string>
+    <string name="blocked_old_install_kept">Nada foi eliminado.</string>
+    <string name="blocked_old_install_uninstall">Para usar esta versão, desinstale o MedSilo e volte a instalá-lo. A desinstalação elimina os registos antigos.</string>
+    <string name="blocked_keys_lost_title">O MedSilo não consegue abrir os registos</string>
+    <string name="blocked_keys_lost_cause">O MedSilo encontrou registos neste telemóvel, mas não consegue ler as chaves que os abrem.</string>
+    <string name="blocked_keys_lost_kept">Nada foi eliminado, mas os lembretes podem não aparecer.</string>
+    <string name="blocked_keys_lost_restart">Reinicie o telemóvel e volte a abrir o MedSilo. Se esta mensagem continuar a aparecer, não é possível abrir os registos.</string>
+    <string name="blocked_keys_lost_uninstall">Para recomeçar, desinstale o MedSilo. A desinstalação elimina os registos.</string>
     <string name="person_me">Eu</string>
     <string name="record_add_file">Adicionar ficheiro</string>
     <string name="record_date_range">%1$s – %2$s</string>

@@ -14,6 +14,13 @@ import com.pirlruc.medsilo.data.files.FileFixtures
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.StorageDirs
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
+import com.pirlruc.medsilo.data.security.KeystoreAesGcmPreferences
+import com.pirlruc.medsilo.data.security.PrefsSlotStore
+import com.pirlruc.medsilo.domain.lock.AesGcmAead
+import com.pirlruc.medsilo.domain.lock.Slots
+import com.pirlruc.medsilo.domain.lock.Unlock
+import com.pirlruc.medsilo.domain.person.InstallState
+import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.domain.reading.ReadingDraft
 import com.pirlruc.medsilo.domain.reading.ReadingKind
@@ -24,10 +31,14 @@ import com.pirlruc.medsilo.reminder.FakePresenter
 import com.pirlruc.medsilo.reminder.ReadResult
 import com.pirlruc.medsilo.reminder.ReminderRig
 import com.pirlruc.medsilo.reminder.ReminderStore
+import com.pirlruc.medsilo.ui.home.ContainerPeople
+import com.pirlruc.medsilo.ui.home.HomeEvent
+import com.pirlruc.medsilo.ui.home.HomeViewModel
 import com.pirlruc.medsilo.ui.records.recordsSession
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
+import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -39,8 +50,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -57,10 +70,17 @@ import org.robolectric.annotation.Config
 class AppContainerTest {
     private lateinit var application: Application
     private lateinit var prefs: SharedPreferences
+    private lateinit var credentialFile: File
+    private val aead = AesGcmAead(KeyGenerator.getInstance("AES").apply { init(256) }.generateKey())
+    private var commitFails = false
+    private var commitsToPass = 0
+    private var syncOk = true
+    private var stopAt: PersonStep? = null
     private val opened = mutableListOf<Pair<String, ByteArray>>()
     private val databases = mutableListOf<MedsiloDatabase>()
     private var failOpen = false
     private val failFiles = mutableSetOf<String>()
+    private val failAfterOpen = mutableSetOf<String>()
     private var onDisk = false
     private val recovery = "ABCD-1234-EFGH-5678"
 
@@ -71,6 +91,7 @@ class AppContainerTest {
     private val commitSeen = mutableListOf<Boolean>()
     private var engineNow = 20_000L * 86_400_000L + 8 * 3_600_000L + 60_000L
     private lateinit var keyringOf: (String) -> Boolean
+    private var watched = ""
 
     private val flakyReminderPrefs: SharedPreferences by lazy {
         object : SharedPreferences by reminderPrefs {
@@ -78,7 +99,7 @@ class AppContainerTest {
                 val inner = reminderPrefs.edit()
                 return object : SharedPreferences.Editor by inner {
                     override fun commit(): Boolean {
-                        commitSeen += keyringOf("anna")
+                        commitSeen += keyringOf(watched)
                         return !failReminderCommits && inner.commit()
                     }
                 }
@@ -97,10 +118,28 @@ class AppContainerTest {
     @Before
     fun setUp() {
         application = ApplicationProvider.getApplicationContext()
-        prefs = application.getSharedPreferences("container-test", Context.MODE_PRIVATE)
-        prefs.edit().clear().commit()
+        val raw = application.getSharedPreferences("container-test", Context.MODE_PRIVATE)
+        raw.edit().clear().commit()
+        credentialFile = File(File(application.dataDir, "shared_prefs"), "container-test.xml")
+        // Like production: sealed values, and a commit that fails after the platform changed its memory.
+        prefs = KeystoreAesGcmPreferences(failingCommits(raw), aead)
         directory.mkdirs()
-        File(directory, PersonRegistry.REGISTRY_FILE).delete()
+    }
+
+    private fun failingCommits(real: SharedPreferences): SharedPreferences = object : SharedPreferences by real {
+        override fun edit(): SharedPreferences.Editor {
+            val inner = real.edit()
+            return object : SharedPreferences.Editor by inner {
+                override fun commit(): Boolean {
+                    val written = inner.commit()
+                    if (commitFails && commitsToPass > 0) {
+                        commitsToPass--
+                        return written
+                    }
+                    return written && !commitFails
+                }
+            }
+        }
     }
 
     @After
@@ -108,7 +147,7 @@ class AppContainerTest {
         databases.forEach { runCatching { it.close() } }
     }
 
-    private fun container(dispatcher: CoroutineDispatcher = Dispatchers.IO): AppContainer = AppContainer(application, prefs, { fileName, passphrase ->
+    private fun container(dispatcher: CoroutineDispatcher = Dispatchers.IO, over: SharedPreferences = prefs, random: java.security.SecureRandom = java.security.SecureRandom(), afterStepHook: (PersonStep) -> Unit = {}): AppContainer = AppContainer(application, over, { fileName, passphrase, guard ->
         opened += fileName to passphrase
         if (failOpen || fileName in failFiles) error("not a database")
         val builder = if (onDisk) {
@@ -116,10 +155,27 @@ class AppContainerTest {
         } else {
             Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java)
         }
-        builder.allowMainThreadQueries().build().also { databases += it }
-    }, storage = storage, vaultDispatcher = dispatcher, remindersFactory = { keyring -> engine(keyring::hasPerson) })
+        if (fileName in failAfterOpen) builder.addCallback(DropProfileTable)
+        builder.addCallback(guard).allowMainThreadQueries().build().also { databases += it }
+    }, credentialSync = { syncOk }, storage = storage, vaultDispatcher = dispatcher, remindersFactory = { keyring -> engine(keyring::hasPerson) }, afterStep = { step ->
+        if (step == stopAt) throw Killed()
+        afterStepHook(step)
+    }, random = random)
+
+    private class Killed : RuntimeException()
 
     private fun unlocked(dispatcher: CoroutineDispatcher = Dispatchers.IO): AppContainer = container(dispatcher).also { assertTrue(it.keyring.provision("1234", recovery)) }
+
+    private fun AppContainer.add(name: String): PersonRecord = (createPerson(name) as PersonCreation.Created).person
+
+    /** A new process over the same files: a fresh container, unlocked with the PIN. */
+    private fun restarted(dispatcher: CoroutineDispatcher = Dispatchers.Unconfined): AppContainer = container(dispatcher).also {
+        assertEquals(com.pirlruc.medsilo.domain.lock.Unlock.Ok, it.keyring.unlockWithPin("1234"))
+    }
+
+    private fun dbFile(id: String): File = File(directory, PersonRegistry.fileName(id))
+
+    private fun attachment(id: String, name: String = "123e4567-e89b-42d3-a456-426614174000.bin"): File = File(storage.attachments, "$id/$name").also { FileFixtures.write(it, "x") }
 
     @Test
     fun startsLockedOnTheOwnerAndRefusesProfilesUntilOpen() {
@@ -164,11 +220,11 @@ class AppContainerTest {
 
     @Test
     fun unreadableDatabaseClosesTheHandleAndRethrows() {
-        val container = AppContainer(application, prefs, { _, _ ->
+        val container = AppContainer(application, prefs, { _, _, _ ->
             Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java)
                 .openHelperFactory(WrongKeyFactory)
                 .build()
-        })
+        }, credentialSync = { true })
         container.keyring.provision("1234", recovery)
         val error = runCatching { container.openDatabase() }.exceptionOrNull()
         assertEquals("file is not a database", error?.message)
@@ -176,85 +232,151 @@ class AppContainerTest {
     }
 
     @Test
-    fun createPersonNeedsAnOpenKeyringAndRollsBackWhenTheRegistryCannotBeWritten() {
+    fun createPersonNeedsAnOpenKeyringAndARandomIdThatNeverShowsTheName() {
         val locked = container()
-        assertNull(locked.createPerson("Anna"))
+        assertEquals(PersonCreation.StorageFailed, locked.createPerson("Anna"))
         val container = unlocked()
-        assertEquals("anna", container.createPerson("Anna")?.id)
-        assertTrue(container.isAvailable("anna"))
-        assertNull(container.createPerson("Anna"))
-        assertNull(container.createPerson("  "))
-        File(directory, PersonRegistry.REGISTRY_FILE).delete()
-        File(directory, PersonRegistry.REGISTRY_FILE).mkdir()
-        assertNull(container.createPerson("Bob"))
-        assertFalse(container.keyring.hasPerson("bob"))
-        File(directory, PersonRegistry.REGISTRY_FILE).deleteRecursively()
+        val anna = container.add("Anna")
+        assertEquals("Anna", anna.label)
+        assertTrue(Regex("[0-9a-f]{16}").matches(anna.id))
+        assertEquals("medsilo-${anna.id}.db", anna.fileName)
+        assertTrue(container.isAvailable(anna.id))
+        assertEquals(listOf("default", anna.id), container.people().map { it.id })
+        assertEquals(PersonCreation.NameRefused, container.createPerson("Anna"))
+        assertEquals(PersonCreation.NameRefused, container.createPerson("ANNA"))
+        assertEquals(PersonCreation.NameRefused, container.createPerson("  "))
+        assertEquals(PersonCreation.NameRefused, container.createPerson("x".repeat(61)))
+        assertEquals("Ana Maria", container.add("Ana\nMaria").label)
+        assertEquals("李雷", container.add("李雷").label)
+        assertEquals("!!!", container.add("!!!").label)
+    }
+
+    @Test
+    fun aFailedCommitLeavesNoPersonInMemoryOrOnDisk() {
+        val container = unlocked()
+        val before = container.people()
+        commitFails = true
+        assertEquals(PersonCreation.StorageFailed, container.createPerson("Bob"))
+        commitFails = false
+        assertEquals(before, container.people())
+        assertEquals(before, restarted().people())
+        assertEquals(setOf("lock.pin", "lock.recovery", "vault.default", "lock.people"), PrefsSlotStore(prefs) { true }.names())
+        assertTrue(container.createPerson("Bob") is PersonCreation.Created)
+    }
+
+    @Test
+    fun aFailedSyncLeavesNoPersonInMemoryOrOnDisk() {
+        val container = unlocked()
+        val before = container.people()
+        syncOk = false
+        assertEquals(PersonCreation.StorageFailed, container.createPerson("Bob"))
+        syncOk = true
+        assertEquals(before, container.people())
+        assertEquals(before, restarted().people())
+        assertEquals(setOf("lock.pin", "lock.recovery", "vault.default", "lock.people"), PrefsSlotStore(prefs) { true }.names())
+    }
+
+    @Test
+    fun theSameNameAfterADeleteGetsAnotherId() {
+        val container = unlocked()
+        val first = container.add("Maria")
+        assertTrue(container.deletePerson(first.id))
+        val second = container.add("Maria")
+        assertNotEquals(first.id, second.id)
+        assertFalse(restarted().isAvailable(first.id))
+    }
+
+    @Test
+    fun aDrawnIdThatIsAlreadyInUseIsDrawnAgain() {
+        val draws = ArrayDeque((1..6).map { n -> ByteArray(8) { n.toByte() } } + ByteArray(8) { 0x77 })
+        val scripted = object : java.security.SecureRandom() {
+            override fun nextBytes(bytes: ByteArray) {
+                // Only the 8 bytes of an id are scripted; keys and nonces stay random.
+                if (bytes.size == 8 && draws.isNotEmpty()) draws.removeFirst().copyInto(bytes) else super.nextBytes(bytes)
+            }
+        }
+        val container = container(random = scripted)
+        assertTrue(container.keyring.provision("1234", recovery))
+        // One id per kind of use: database file, write-ahead log, empty directory, ciphertext, key slot, key slot with a row.
+        dbFile("0101010101010101").writeText("x")
+        File(dbFile("0202020202020202").path + "-wal").writeText("x")
+        File(storage.attachments, "0303030303030303").mkdirs()
+        attachment("0404040404040404")
+        val slots = PrefsSlotStore(prefs) { true }
+        assertTrue(slots.commit(mapOf("vault.0505050505050505" to byteArrayOf(1))))
+        val row = PersonRecord("0606060606060606", PersonRegistry.fileName("0606060606060606"), "Earlier")
+        assertTrue(container.keyring.addPerson(row.id, checkNotNull(com.pirlruc.medsilo.domain.person.PeopleCodec.encode(listOf(row))).toByteArray()))
+        val created = container.add("Maria")
+        assertEquals("7777777777777777", created.id)
+        assertTrue(draws.isEmpty())
     }
 
     @Test
     fun switchingPeopleStaysUnlockedAndUsesSeparateKeysAndFiles() {
         val container = unlocked()
         container.openDatabase()
-        container.createPerson("Anna")
+        val anna = container.add("Anna")
         assertFalse(container.switchPerson("ghost"))
         assertTrue(container.switchPerson("default"))
-        assertTrue(container.switchPerson("anna"))
-        assertEquals("medsilo-anna.db", container.databaseFileName())
+        assertTrue(container.switchPerson(anna.id))
+        assertEquals("medsilo-${anna.id}.db", container.databaseFileName())
         assertTrue(container.keyring.isOpen())
         assertTrue(container.isDatabaseOpen())
-        assertEquals(listOf("medsilo.db", "medsilo-anna.db"), opened.map { it.first })
-        assertEquals("anna", runBlocking { container.profiles.ensure("anna", "x") }.id)
+        assertEquals(listOf("medsilo.db", "medsilo-${anna.id}.db"), opened.map { it.first })
+        assertEquals(anna.id, runBlocking { container.profiles.ensure(anna.id, "x") }.id)
+        assertEquals("Anna", runBlocking { container.profiles.ensure(anna.id, "x") }.displayName)
     }
 
     @Test
-    fun aPersonWhoseFileWillNotOpenEndsClosedAndTheNextSwitchOpens() {
+    fun aPersonWhoseFileWillNotOpenLeavesThePreviousPersonOpenAndTheChoiceUnchanged() {
         val container = unlocked()
         container.openDatabase()
-        container.createPerson("Anna")
-        failFiles += "medsilo-anna.db"
-        assertFalse(container.switchPerson("anna"))
-        assertFalse(container.isDatabaseOpen())
-        assertTrue(container.keyring.isOpen())
-        assertTrue(runCatching { container.records }.exceptionOrNull() is IllegalStateException)
-        assertNull(container.openVault())
-        assertNull(container.recordsSession())
-        assertTrue(opened.last().second.all { it == 0.toByte() })
+        val anna = container.add("Anna")
+        failFiles += anna.fileName
+        assertFalse(container.switchPerson(anna.id))
+        // The failed open was cleaned up (its key zeroed), and the owner is open again as before the tap.
+        assertEquals(listOf("medsilo.db", anna.fileName, "medsilo.db"), opened.map { it.first })
+        assertTrue(opened[1].second.all { it == 0.toByte() })
+        assertTrue(container.isDatabaseOpen())
+        assertEquals("default", container.openVault()?.personId)
+        assertEquals("default", container.personSelection.id)
+        assertEquals(null, prefs.getString("active_person", null))
         assertTrue(container.switchPerson("default"))
         assertTrue(container.isDatabaseOpen())
-        assertEquals("medsilo.db", opened.last().first)
     }
 
     @Test
     fun selectingTheSamePersonAgainRetriesAFailedOpen() {
         val container = unlocked()
         container.openDatabase()
-        container.createPerson("Anna")
-        failFiles += "medsilo-anna.db"
-        assertFalse(container.switchPerson("anna"))
-        assertFalse(container.switchPerson("anna"))
+        val anna = container.add("Anna")
+        failFiles += anna.fileName
+        assertFalse(container.switchPerson(anna.id))
+        assertFalse(container.switchPerson(anna.id))
         failFiles.clear()
-        assertTrue(container.switchPerson("anna"))
+        assertTrue(container.switchPerson(anna.id))
         assertTrue(container.isDatabaseOpen())
-        assertTrue(container.switchPerson("anna"))
-        assertEquals(listOf("medsilo.db", "medsilo-anna.db", "medsilo-anna.db", "medsilo-anna.db"), opened.map { it.first })
+        assertTrue(container.switchPerson(anna.id))
+        val reopened = listOf("medsilo.db", anna.fileName)
+        assertEquals(reopened + reopened + reopened, opened.map { it.first })
     }
 
     @Test
     fun switchWhileLockedOnlyRecordsTheSelection() {
         val container = unlocked()
-        container.createPerson("Anna")
+        val anna = container.add("Anna")
         container.keyring.close()
-        assertTrue(container.switchPerson("anna"))
+        assertTrue(container.switchPerson(anna.id))
         assertFalse(container.isDatabaseOpen())
-        assertEquals("anna", container.personSelection.id)
+        assertEquals(anna.id, container.personSelection.id)
     }
 
     @Test
     fun theActivePersonSurvivesAProcessRestart() {
         val first = unlocked()
-        first.createPerson("Anna")
-        first.switchPerson("anna")
-        assertEquals("anna", container().personSelection.id)
+        val anna = first.add("Anna")
+        first.switchPerson(anna.id)
+        assertEquals(anna.id, container().personSelection.id)
         prefs.edit().putString("active_person", "ghost").commit()
         assertEquals("default", container().personSelection.id)
         prefs.edit().putString("active_person", " ").commit()
@@ -265,13 +387,15 @@ class AppContainerTest {
     fun deleteRemovesTheKeyTheDatabaseFilesAndTheRowAndLeavesTheOwnerOpen() {
         onDisk = true
         val container = unlocked()
-        container.createPerson("Anna")
-        container.switchPerson("anna")
-        val files = listOf("medsilo-anna.db", "medsilo-anna.db-wal", "medsilo-anna.db-shm", "medsilo-anna.db-journal")
-        files.forEach { File(directory, it).apply { if (!exists()) writeText("x") } }
-        assertTrue(container.deletePerson("anna"))
-        assertFalse(container.keyring.hasPerson("anna"))
-        files.forEach { assertFalse(it, File(directory, it).exists()) }
+        val anna = container.add("Anna")
+        container.switchPerson(anna.id)
+        val files = listOf("", "-wal", "-shm", "-journal").map { File(directory, anna.fileName + it) }
+        files.forEach { if (!it.exists()) it.writeText("x") }
+        attachment(anna.id)
+        assertTrue(container.deletePerson(anna.id))
+        assertFalse(container.keyring.hasPerson(anna.id))
+        files.forEach { assertFalse(it.name, it.exists()) }
+        assertFalse(File(storage.attachments, anna.id).exists())
         assertEquals(listOf("default"), container.people().map { it.id })
         assertEquals("default", container.personSelection.id)
         assertTrue(container.isDatabaseOpen())
@@ -281,23 +405,25 @@ class AppContainerTest {
     @Test
     fun deleteRefusesTheOwnerAndUnknownIdsAndSurvivesAMissingKey() {
         val container = unlocked()
-        container.createPerson("Anna")
+        val anna = container.add("Anna")
         assertFalse(container.deletePerson("default"))
         assertFalse(container.deletePerson("ghost"))
-        container.keyring.removePerson("anna")
-        assertFalse(container.isAvailable("anna"))
-        assertFalse(container.switchPerson("anna"))
-        assertTrue(container.deletePerson("anna"))
+        container.keyring.removePerson(anna.id)
+        assertFalse(container.isAvailable(anna.id))
+        assertFalse(container.switchPerson(anna.id))
+        assertTrue(container.deletePerson(anna.id))
         assertEquals(listOf("default"), container.people().map { it.id })
     }
 
     @Test
     fun deleteFailsWhenTheOwnerCannotBeReopened() {
         val container = unlocked()
-        container.createPerson("Anna")
-        container.switchPerson("anna")
-        prefs.edit().clear().commit()
-        assertFalse(container.deletePerson("anna"))
+        val anna = container.add("Anna")
+        container.switchPerson(anna.id)
+        failFiles += "medsilo.db"
+        assertFalse(container.deletePerson(anna.id))
+        assertTrue(container.keyring.hasPerson(anna.id))
+        assertEquals(listOf("default", anna.id), container.people().map { it.id })
     }
 
     @Test
@@ -349,62 +475,77 @@ class AppContainerTest {
 
     @Test
     fun unlockSweepsOrphanFilesOfTheOpenedPerson() {
+        onDisk = true
         val container = unlocked(Dispatchers.Unconfined)
-        val dir = File(storage.attachments, "default").apply { mkdirs() }
-        val orphan = File(dir, "123e4567-e89b-42d3-a456-426614174000.bin").apply { writeText("x") }
+        existingDatabase(container, "default")
+        val orphan = attachment("default")
         container.openDatabase()
         runBlocking { container.joinVault() }
         assertFalse(orphan.exists())
     }
 
+    /** Gives [id] a real database with its tables, as an earlier session leaves it, and closes it again. */
+    private fun existingDatabase(container: AppContainer, id: String) {
+        assertTrue(container.switchPerson(id))
+        runBlocking { container.joinVault() }
+        container.closeDatabase()
+        assertTrue(dbFile(id).length() > 0L)
+    }
+
     @Test
     fun startupSweepWipesUnregisteredPeopleWithoutAKeySlotButNeverTheOwnerOrSlottedOnes() {
         val container = unlocked(Dispatchers.Unconfined)
-        container.createPerson("Anna")
-        com.pirlruc.medsilo.data.PersonDirectory(directory).remove("anna")
-        listOf("stranger", "anna", "default").forEach { FileFixtures.write(File(storage.attachments, "$it/a.bin"), "x") }
+        val anna = container.add("Anna")
+        // A row without its key slot is visible; a key slot without its row is kept too, only a stranger with neither goes.
+        val slotOnly = container.add("Slot only")
+        assertTrue(com.pirlruc.medsilo.domain.person.PeopleStore(PrefsSlotStore(prefs) { true }).remove(slotOnly.id))
+        listOf("stranger", anna.id, slotOnly.id, "default").forEach { attachment(it) }
         FileFixtures.write(File(storage.view, "plain.pdf"), "x")
         container.startupSweep()
         runBlocking { container.joinVault() }
         assertFalse(File(storage.attachments, "stranger").exists())
         assertFalse(File(storage.view, "plain.pdf").exists())
-        assertTrue(File(storage.attachments, "anna/a.bin").exists())
-        assertTrue(File(storage.attachments, "default/a.bin").exists())
+        assertTrue(File(storage.attachments, "${anna.id}/123e4567-e89b-42d3-a456-426614174000.bin").exists())
+        assertTrue(File(storage.attachments, "${slotOnly.id}/123e4567-e89b-42d3-a456-426614174000.bin").exists())
+        assertTrue(File(storage.attachments, "default/123e4567-e89b-42d3-a456-426614174000.bin").exists())
     }
 
     @Test
-    fun aMissingOrCorruptRegistryWipesNoPeopleButStillClearsViewScratch() {
+    fun aMissingOrUnreadableRegistryWipesNoPeopleButStillClearsViewScratch() {
         val container = unlocked(Dispatchers.Unconfined)
-        val registry = File(directory, PersonRegistry.REGISTRY_FILE)
-        listOf("missing", "blank", "unreadable").forEach { mode ->
-            registry.deleteRecursively()
+        val slots = PrefsSlotStore(prefs) { true }
+        val good = checkNotNull(slots.read(Slots.PEOPLE))
+        listOf("missing", "garbage", "cut", "empty").forEach { mode ->
             when (mode) {
-                "blank" -> registry.writeText("  \n")
-                "unreadable" -> registry.mkdir()
+                "missing" -> slots.commit(mapOf(Slots.PEOPLE to null))
+                "garbage" -> slots.commit(mapOf(Slots.PEOPLE to "not a registry".toByteArray()))
+                "cut" -> slots.commit(mapOf(Slots.PEOPLE to "medsilo.people.v1\nP|0123".toByteArray()))
+                else -> slots.commit(mapOf(Slots.PEOPLE to ByteArray(0)))
             }
-            FileFixtures.write(File(storage.attachments, "stranger/a.bin"), "x")
+            val stranger = attachment("stranger")
             FileFixtures.write(File(storage.view, "plain.pdf"), "x")
+            // The missing slot also makes this an old install, which sweeps nothing at all.
             container.startupSweep()
             runBlocking { container.joinVault() }
-            assertFalse(mode, File(storage.view, "plain.pdf").exists())
-            assertTrue(mode, File(storage.attachments, "stranger/a.bin").exists())
+            assertTrue(mode, stranger.exists())
+            if (mode != "missing") assertFalse(mode, File(storage.view, "plain.pdf").exists())
         }
-        registry.deleteRecursively()
+        slots.commit(mapOf(Slots.PEOPLE to good))
     }
 
     @Test
-    fun aNewPersonStartsWithAnEmptyDirectoryEvenIfAStaleOneExisted() {
+    fun aNewPersonNeverMeetsAStaleDirectoryBecauseTheIdIsProvenFree() {
         val container = unlocked()
-        FileFixtures.write(File(storage.attachments, "anna/stale.bin"), "x")
-        container.createPerson("Anna")
-        assertFalse(File(storage.attachments, "anna").exists())
+        val before = (1..5).map { container.add("P$it").id }
+        before.forEach { assertFalse(File(storage.attachments, it).exists()) }
+        assertEquals(before.size, before.toSet().size)
     }
 
     @Test
     fun deletingAPersonStopsTheirImportAndRemovesTheirFiles() {
         val container = unlocked()
-        container.createPerson("Anna")
-        container.switchPerson("anna")
+        val anna = container.add("Anna")
+        container.switchPerson(anna.id)
         val id = (runBlocking { container.records.save(null, RecordDraft("R", 20_000)) } as com.pirlruc.medsilo.data.SaveResult.Saved).id
         val started = CountDownLatch(1)
         val released = CountDownLatch(1)
@@ -429,9 +570,9 @@ class AppContainerTest {
             }
         }
         started.await()
-        assertTrue(container.deletePerson("anna"))
+        assertTrue(container.deletePerson(anna.id))
         assertTrue(runBlocking { call.await() }.exceptionOrNull() is CancellationException)
-        assertFalse(File(storage.attachments, "anna").exists())
+        assertFalse(File(storage.attachments, anna.id).exists())
         assertEquals(listOf("default"), container.people().map { it.id })
         assertTrue(container.isDatabaseOpen())
     }
@@ -441,13 +582,460 @@ class AppContainerTest {
         val container = unlocked()
         val source = com.pirlruc.medsilo.ui.home.ContainerPeople(container)
         assertEquals("default", source.activeId())
-        assertEquals("anna", source.create("Anna")?.id)
-        assertEquals(listOf("default", "anna"), source.people().map { it.id })
-        assertTrue(source.available("anna"))
-        assertTrue(source.switchTo("anna"))
-        assertEquals("anna", source.activeId())
-        assertTrue(source.delete("anna"))
+        val anna = (source.create("Anna") as PersonCreation.Created).person
+        assertEquals(listOf("default", anna.id), source.people().map { it.id })
+        assertTrue(source.available(anna.id))
+        assertFalse(source.unreadable())
+        assertNull(source.openId())
+        assertTrue(source.switchTo(anna.id))
+        assertEquals(anna.id, source.activeId())
+        assertEquals(anna.id, source.openId())
+        container.closeDatabase()
+        assertNull(source.openId())
+        assertTrue(source.delete(anna.id))
         assertEquals(listOf("default"), source.people().map { it.id })
+    }
+
+    // Stopping after every step of create and delete, then starting again
+
+    private fun resetWorld() {
+        prefs.edit().clear().commit()
+        directory.listFiles().orEmpty().forEach { it.deleteRecursively() }
+        storage.attachments.deleteRecursively()
+        ReminderStore.clear(reminderPrefs)
+    }
+
+    @Test
+    fun stoppingAfterEveryDeleteStepLeavesStateThatTheNextStartCanFinish() {
+        PersonStep.entries.forEach { stop ->
+            resetWorld()
+            val container = unlocked(Dispatchers.Unconfined)
+            val owner = attachment("default")
+            dbFile("default").writeText("owner")
+            val person = container.add("Maria")
+            val personFiles = listOf(dbFile(person.id), File(dbFile(person.id).path + "-wal"))
+            personFiles.forEach { it.writeText("x") }
+            val bin = attachment(person.id)
+            stopAt = stop
+            assertTrue(stop.name, runCatching { container.deletePerson(person.id) }.exceptionOrNull() is Killed)
+            stopAt = null
+
+            val next = restarted()
+            val rowStays = person.id in next.people().map { it.id }
+            val anythingLeft = bin.exists() || personFiles.any { it.exists() } || next.keyring.hasPerson(person.id)
+            // VISIBLE: whatever the person left on the phone belongs to a row the list shows, so the delete can be finished.
+            assertTrue("$stop: files of a hidden person", rowStays || !anythingLeft)
+            // GONE: once the key is removed it does not come back.
+            if (stop.ordinal >= PersonStep.KEY_REMOVED.ordinal) assertFalse(stop.name, next.keyring.hasPerson(person.id))
+            // Nothing else is touched by a start.
+            next.startupSweep()
+            runBlocking { next.joinVault() }
+            assertTrue(stop.name, owner.exists())
+            assertTrue(stop.name, dbFile("default").exists())
+            assertEquals(stop.name, stop.ordinal < PersonStep.ATTACHMENTS_REMOVED.ordinal, bin.exists())
+            if (rowStays) {
+                assertTrue(stop.name, next.deletePerson(person.id))
+            }
+            assertFalse(stop.name, bin.exists())
+            assertTrue(stop.name, personFiles.none { it.exists() })
+            assertEquals(stop.name, listOf("default"), next.people().map { it.id })
+            assertFalse(stop.name, next.keyring.hasPerson(person.id))
+            assertTrue(stop.name, next.keyring.hasPerson("default"))
+        }
+    }
+
+    @Test
+    fun aKillAfterCreateKeepsThePersonWithKeyAndRowAndNoLeftovers() {
+        val container = unlocked()
+        val person = container.add("Maria")
+        val next = restarted()
+        assertEquals(listOf("default", person.id), next.people().map { it.id })
+        assertTrue(next.isAvailable(person.id))
+        assertEquals("Maria", next.people().last().label)
+        assertFalse(File(storage.attachments, person.id).exists())
+        assertFalse(dbFile(person.id).exists())
+    }
+
+    @Test
+    fun aFailedFileDeleteKeepsTheRowAndRepeatingFinishesIt() {
+        val container = unlocked()
+        val person = container.add("Maria")
+        val bin = attachment(person.id)
+        val dir = bin.parentFile!!
+        dir.setWritable(false)
+        try {
+            assertFalse(container.deletePerson(person.id))
+        } finally {
+            dir.setWritable(true)
+        }
+        assertTrue(person.id in container.people().map { it.id })
+        assertFalse(container.isAvailable(person.id))
+        assertTrue(bin.exists())
+        assertTrue(container.deletePerson(person.id))
+        assertEquals(listOf("default"), container.people().map { it.id })
+        assertFalse(dir.exists())
+    }
+
+    @Test
+    fun aFailedFsyncAfterTheKeyRemovalKeepsEverythingElse() {
+        val container = unlocked()
+        val person = container.add("Maria")
+        val bin = attachment(person.id)
+        syncOk = false
+        assertFalse(container.deletePerson(person.id))
+        syncOk = true
+        assertTrue(bin.exists())
+        assertTrue(person.id in container.people().map { it.id })
+        assertTrue(container.deletePerson(person.id))
+        assertFalse(bin.exists())
+    }
+
+    @Test
+    fun aFailedRowRemovalLeavesAVisibleRowAndNoFiles() {
+        val container = unlocked()
+        val person = container.add("Maria")
+        val bin = attachment(person.id)
+        commitFails = true
+        commitsToPass = 1
+        assertFalse(container.deletePerson(person.id))
+        commitFails = false
+        assertTrue(person.id in container.people().map { it.id })
+        assertFalse(bin.exists())
+        assertTrue(person.id in restarted().people().map { it.id })
+        assertTrue(container.deletePerson(person.id))
+    }
+
+    // Never open an empty database over existing attachments
+
+    private val binName = "123e4567-e89b-42d3-a456-426614174000.bin"
+
+    private fun filesOf(vararg roots: File): Map<String, String> = roots.flatMap { root ->
+        root.walkTopDown().filter { it.isFile }.map { it.path to java.util.Arrays.hashCode(it.readBytes()).toString() }.toList()
+    }.toMap()
+
+    @Test
+    fun aMissingOrEmptyDatabaseWithAttachmentsIsNeverOpenedOrSwept() {
+        listOf("default", "person").forEach { who ->
+            listOf("missing", "empty").forEach { mode ->
+                resetWorld()
+                val container = unlocked(Dispatchers.Unconfined)
+                val id = if (who == "default") "default" else container.add("Maria").id
+                val bin = attachment(id)
+                if (mode == "empty") dbFile(id).writeText("")
+                val before = filesOf(storage.attachments, directory)
+                opened.clear()
+                val outcome = runCatching { container.switchPerson(id) }
+                assertEquals("$who $mode", false, outcome.getOrNull())
+                assertTrue("$who $mode", opened.isEmpty())
+                assertFalse(container.isDatabaseOpen())
+                runBlocking { container.joinVault() }
+                assertTrue("$who $mode", bin.exists())
+                assertEquals("$who $mode", before, filesOf(storage.attachments, directory))
+            }
+        }
+    }
+
+    @Test
+    fun aMissingDatabaseWithANonEmptyWriteAheadLogIsNeverOpened() {
+        val container = unlocked(Dispatchers.Unconfined)
+        File(dbFile("default").path + "-wal").writeText("pages")
+        assertFalse(container.recordsIntact("default"))
+        assertTrue(runCatching { container.openDatabase() }.isFailure)
+        assertTrue(opened.isEmpty())
+        File(dbFile("default").path + "-wal").writeText("")
+        assertTrue(container.recordsIntact("default"))
+        dbFile("default").writeText("db")
+        File(dbFile("default").path + "-wal").writeText("pages")
+        assertTrue(container.recordsIntact("default"))
+    }
+
+    @Test
+    fun aBrandNewPersonOpensAndHisLeftoverPartFileIsNotSwept() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val person = container.add("Maria")
+        val part = File(storage.attachments, "${person.id}/.123e4567-e89b-42d3-a456-426614174000.part")
+        FileFixtures.write(part, "half")
+        assertTrue(container.recordsIntact(person.id))
+        assertTrue(container.switchPerson(person.id))
+        runBlocking { container.joinVault() }
+        assertTrue(part.exists())
+        assertTrue(container.isDatabaseOpen())
+    }
+
+    @Test
+    fun anExistingDatabaseStillSweepsItsOrphans() {
+        onDisk = true
+        val container = unlocked(Dispatchers.Unconfined)
+        existingDatabase(container, "default")
+        val orphan = attachment("default", binName)
+        container.openDatabase()
+        runBlocking { container.joinVault() }
+        assertFalse(orphan.exists())
+    }
+
+    @Test
+    fun unlockFallsBackInMemoryToAnotherPersonAndNeverWritesTheChoice() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val person = container.add("Maria")
+        dbFile(person.id).writeText("db")
+        attachment("default")
+        container.keyring.close()
+        assertEquals(Unlock.Ok, container.keyring.unlockWithPin("1234"))
+        val before = filesOf(storage.attachments, directory)
+        container.openDatabase()
+        assertEquals(person.id, container.personSelection.id)
+        assertEquals(person.fileName, opened.last().first)
+        assertEquals("default", prefs.getString("active_person", "default"))
+        assertEquals(before, filesOf(storage.attachments, directory))
+        assertTrue(restarted().personSelection.id == "default")
+    }
+
+    @Test
+    fun theActivePersonIsTriedFirstThenTheOwner() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val a = container.add("A")
+        val b = container.add("B")
+        container.switchPerson(b.id)
+        container.closeDatabase()
+        attachment(b.id)
+        container.openDatabase()
+        assertEquals("default", container.personSelection.id)
+        attachment("default")
+        container.closeDatabase()
+        container.openDatabase()
+        assertEquals(a.id, container.personSelection.id)
+    }
+
+    @Test
+    fun noPersonWithIntactRecordsFailsTheUnlockAsToday() {
+        val container = unlocked(Dispatchers.Unconfined)
+        attachment("default")
+        val error = runCatching { container.openDatabase() }.exceptionOrNull()
+        assertEquals("Database key is unavailable.", error?.message)
+        assertFalse(container.isDatabaseOpen())
+        assertTrue(opened.isEmpty())
+    }
+
+    // Unreadable registry
+
+    private fun breakRegistry(bytes: ByteArray = "garbage".toByteArray()) {
+        assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PEOPLE to bytes)))
+    }
+
+    @Test
+    fun anUnreadableRegistryListsEveryKeySlotAsANumberedPersonAndTheyOpen() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val ids = listOf("Maria", "João Silva", "李雷").map { container.add(it).id }.sorted()
+        breakRegistry()
+        val again = restarted()
+        assertTrue(again.peopleUnreadable())
+        assertEquals(listOf("default") + ids, again.people().map { it.id })
+        assertEquals(listOf("Me", "Person 1", "Person 2", "Person 3"), again.people().map { it.label })
+        ids.forEach { id ->
+            assertTrue(again.isAvailable(id))
+            assertTrue(again.switchPerson(id))
+            assertTrue(again.isDatabaseOpen())
+        }
+        // Not one profile row was written for a made-up name.
+        assertEquals(0, runBlocking { databases.last().personProfileDao().count() })
+    }
+
+    @Test
+    fun anUnreadableRegistryRefusesAddAndDeleteAndWritesNothing() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val maria = container.add("Maria")
+        attachment(maria.id)
+        breakRegistry()
+        val again = restarted()
+        FileFixtures.write(File(storage.attachments, "stranger/a.bin"), "x")
+        val before = filesOf(storage.attachments, directory, credentialFile)
+        assertEquals(PersonCreation.StorageFailed, again.createPerson("Bob"))
+        assertFalse(again.deletePerson(maria.id))
+        again.startupSweep()
+        runBlocking { again.joinVault() }
+        again.reminders.awaitIdle()
+        assertTrue(File(storage.attachments, "stranger/a.bin").exists())
+        assertTrue(attachment(maria.id, binName).exists())
+        assertEquals(before, filesOf(storage.attachments, directory, credentialFile))
+        assertTrue(again.keyring.hasPerson(maria.id))
+        assertEquals(InstallState.READY, again.installState())
+    }
+
+    @Test
+    fun anUnreadableRegistryNeverPrunesReminderState() {
+        val container = unlocked(Dispatchers.Unconfined)
+        container.add("Maria")
+        val rules = com.pirlruc.medsilo.domain.reminder.ReminderRules(
+            listOf(com.pirlruc.medsilo.domain.reminder.PersonRules("0123456789abcdef0123456789abcdef", "ghost", emptyList(), emptyList(), emptySet())),
+        )
+        assertTrue(ReminderStore.write(reminderPrefs, rules = rules))
+        listOf("garbage".toByteArray(), ByteArray(0), byteArrayOf(0xC3.toByte())).forEach { bytes ->
+            breakRegistry(bytes)
+            val again = restarted()
+            again.startupSweep()
+            again.reminders.awaitIdle()
+            assertEquals(1, reminderState().rules.persons.size)
+        }
+    }
+
+    // Install states
+
+    private fun literalOldInstall(): Map<String, String> {
+        // What 0.5.0 left: the three slots and a person slot, the plaintext registry, two databases and one attachment.
+        val container = container()
+        assertTrue(container.keyring.provision("1234", recovery))
+        assertTrue(container.keyring.addPerson("anna", "medsilo.people.v1\nP|0123456789abcdef|Anna\n".toByteArray()))
+        assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PEOPLE to null)))
+        File(directory, "medsilo-people.txt").writeText("default|medsilo.db|Me\nanna|medsilo-anna.db|Anna\n")
+        dbFile("default").writeText("owner records")
+        File(directory, "medsilo-anna.db").writeText("anna records")
+        FileFixtures.write(File(storage.attachments, "anna/$binName"), "ciphertext")
+        FileFixtures.write(File(storage.attachments, "default/$binName"), "ciphertext")
+        prefs.edit().putString("active_person", "anna").commit()
+        return filesOf(storage.attachments, directory, credentialFile)
+    }
+
+    @Test
+    fun aSetUpAppWithoutTheRegistrySlotIsAnOldInstallAndNothingChanges() {
+        val before = literalOldInstall()
+        val fresh = container(Dispatchers.Unconfined)
+        assertEquals(InstallState.OLD_INSTALL, fresh.installState())
+        fresh.startupSweep()
+        runBlocking { fresh.joinVault() }
+        assertEquals(PersonCreation.StorageFailed, fresh.createPerson("Maria"))
+        assertFalse(fresh.keyring.provision("4321", recovery))
+        assertTrue(runCatching { fresh.openDatabase() }.isFailure)
+        assertTrue(opened.isEmpty())
+        assertEquals(before, filesOf(storage.attachments, directory, credentialFile))
+    }
+
+    @Test
+    fun anUnlockedKeyringStillCannotOpenADatabaseOnABlockedInstall() {
+        literalOldInstall()
+        val old = container(Dispatchers.Unconfined)
+        assertEquals(Unlock.Ok, old.keyring.unlockWithPin("1234"))
+        val error = runCatching { old.openDatabase() }.exceptionOrNull()
+        assertEquals("This install is blocked.", error?.message)
+        assertTrue(opened.isEmpty())
+        assertFalse(old.isDatabaseOpen())
+        assertFalse(old.switchPerson("default"))
+    }
+
+    @Test
+    fun theLockScreenModelIsBuiltWithTheInstallStateOfTheContainer() {
+        literalOldInstall()
+        val old = container(Dispatchers.Unconfined)
+        val model = androidx.lifecycle.ViewModelProvider(androidx.lifecycle.ViewModelStore(), com.pirlruc.medsilo.ui.lock.LockViewModel.factory(old))[com.pirlruc.medsilo.ui.lock.LockViewModel::class.java]
+        assertEquals(InstallState.OLD_INSTALL, model.state.value.blocked)
+        resetWorld()
+        assertNull(androidx.lifecycle.ViewModelProvider(androidx.lifecycle.ViewModelStore(), com.pirlruc.medsilo.ui.lock.LockViewModel.factory(container()))[com.pirlruc.medsilo.ui.lock.LockViewModel::class.java].state.value.blocked)
+    }
+
+    @Test
+    fun containersBuiltWithTheDefaultRandomDrawDifferentIds() {
+        fun idFrom(name: String): String {
+            val shared = application.getSharedPreferences("random-$name", Context.MODE_PRIVATE).also { it.edit().clear().commit() }
+            val built = AppContainer(application, KeystoreAesGcmPreferences(shared, aead), { _, _, _ -> error("never opened") }, credentialSync = { true }, storage = storage, remindersFactory = { engine(it::hasPerson) })
+            assertTrue(built.keyring.provision("1234", recovery))
+            return built.add("Maria").id
+        }
+        assertNotEquals(idFrom("one"), idFrom("two"))
+    }
+
+    @Test
+    fun aFailedDatabaseFileDeleteKeepsTheRowAndRepeatingFinishesIt() {
+        val container = unlocked()
+        val person = container.add("Maria")
+        dbFile(person.id).writeText("records")
+        directory.setWritable(false)
+        try {
+            assertFalse(container.deletePerson(person.id))
+        } finally {
+            directory.setWritable(true)
+        }
+        assertTrue(person.id in container.people().map { it.id })
+        assertTrue(dbFile(person.id).exists())
+        assertTrue(container.deletePerson(person.id))
+        assertFalse(dbFile(person.id).exists())
+        assertEquals(listOf("default"), container.people().map { it.id })
+    }
+
+    @Test
+    fun anOldInstallBlocksEvenWhenOnlyTheOwnerExists() {
+        val container = container()
+        assertTrue(container.keyring.provision("1234", recovery))
+        assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PEOPLE to null)))
+        assertEquals(InstallState.OLD_INSTALL, container().installState())
+    }
+
+    @Test
+    fun aNewInstallIsFreshThenReady() {
+        val container = container()
+        assertEquals(InstallState.FRESH, container.installState())
+        assertTrue(container.keyring.provision("1234", recovery))
+        assertEquals(InstallState.READY, container.installState())
+        assertEquals(InstallState.READY, container().installState())
+    }
+
+    @Test
+    fun onlyLockoutOrBiometricSlotsStillMeanFresh() {
+        assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.LOCKOUT to ByteArray(24), Slots.BIOMETRIC to byteArrayOf(1))))
+        assertEquals(InstallState.FRESH, container().installState())
+        assertTrue(container().keyring.provision("1234", recovery))
+    }
+
+    @Test
+    fun everyKindOfLeftoverWithoutKeysIsKeysLostAndSetupIsRefused() {
+        val leftovers = mapOf<String, () -> Unit>(
+            "vault slot" to { PrefsSlotStore(prefs) { true }.commit(mapOf("vault.default" to byteArrayOf(1))) },
+            "pin slot" to { PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PIN to byteArrayOf(1))) },
+            "recovery slot" to { PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.RECOVERY to byteArrayOf(1))) },
+            "people slot" to { PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PEOPLE to byteArrayOf(1))) },
+            "owner database" to { dbFile("default").writeText("records") },
+            "person database" to { dbFile("0123456789abcdef").writeText("records") },
+            "ciphertext" to { attachment("default") },
+        )
+        leftovers.forEach { (name, make) ->
+            resetWorld()
+            make()
+            val container = container()
+            assertEquals(name, InstallState.KEYS_LOST, container.installState())
+            val before = filesOf(storage.attachments, directory, credentialFile)
+            assertFalse(name, container.keyring.provision("1234", recovery))
+            container.startupSweep()
+            assertEquals(name, before, filesOf(storage.attachments, directory, credentialFile))
+        }
+    }
+
+    @Test
+    fun aCutOrEmptyCredentialsFileOverRecordsIsKeysLostAndTheFileIsKept() {
+        val provisioned = unlocked()
+        dbFile("default").writeText("records")
+        attachment("default")
+        provisioned.keyring.close()
+        listOf("cut", "empty").forEach { mode ->
+            val name = "damaged-$mode"
+            val file = File(File(application.dataDir, "shared_prefs"), "$name.xml")
+            file.parentFile!!.mkdirs()
+            val text = if (mode == "cut") credentialFile.readText().take(120) else ""
+            file.writeText(text)
+            val damaged = application.getSharedPreferences(name, Context.MODE_PRIVATE)
+            val container = container(over = KeystoreAesGcmPreferences(damaged, aead))
+            assertEquals(mode, InstallState.KEYS_LOST, container.installState())
+            assertFalse(mode, container.keyring.provision("4321", recovery))
+            container.startupSweep()
+            assertEquals(mode, text, file.readText())
+            assertTrue(mode, dbFile("default").exists())
+        }
+    }
+
+    @Test
+    fun aMissingCredentialsFileOverRecordsIsKeysLost() {
+        dbFile("default").writeText("records")
+        assertEquals(InstallState.KEYS_LOST, container().installState())
+        val before = filesOf(directory)
+        assertFalse(container().keyring.provision("1234", recovery))
+        assertEquals(before, filesOf(directory))
     }
 
     // Reminders: publish and drain on open, drain after an append, delete order, prune
@@ -531,18 +1119,19 @@ class AppContainerTest {
     @Test
     fun deleteCleansReminderStateAfterTheKeyAndBeforeTheRegistryRowAndAFailureKeepsTheRow() {
         val container = unlocked(Dispatchers.Unconfined)
-        container.createPerson("Anna")
+        val anna = container.add("Anna")
+        watched = anna.id
         val rules = com.pirlruc.medsilo.domain.reminder.ReminderRules(
-            listOf(com.pirlruc.medsilo.domain.reminder.PersonRules("0123456789abcdef0123456789abcdef", "anna", emptyList(), emptyList(), emptySet())),
+            listOf(com.pirlruc.medsilo.domain.reminder.PersonRules("0123456789abcdef0123456789abcdef", anna.id, emptyList(), emptyList(), emptySet())),
         )
         assertTrue(ReminderStore.write(reminderPrefs, rules = rules))
         failReminderCommits = true
-        assertFalse(container.deletePerson("anna"))
+        assertFalse(container.deletePerson(anna.id))
         assertEquals(listOf(false), commitSeen.distinct())
-        assertEquals(listOf("default", "anna"), container.people().map { it.id })
-        assertFalse(container.isAvailable("anna"))
+        assertEquals(listOf("default", anna.id), container.people().map { it.id })
+        assertFalse(container.isAvailable(anna.id))
         failReminderCommits = false
-        assertTrue(container.deletePerson("anna"))
+        assertTrue(container.deletePerson(anna.id))
         assertEquals(listOf("default"), container.people().map { it.id })
         assertTrue(reminderState().rules.persons.isEmpty())
         assertEquals(listOf("0123456789abcdef0123456789abcdef"), presenter.cancelledAll)
@@ -551,25 +1140,452 @@ class AppContainerTest {
     @Test
     fun startupSweepPrunesReminderStateOfPeopleWhoAreGoneButNeverOnAnUnreadableRegistry() {
         val container = unlocked(Dispatchers.Unconfined)
-        container.createPerson("Anna")
+        container.add("Anna")
         val rules = com.pirlruc.medsilo.domain.reminder.ReminderRules(
             listOf(
                 com.pirlruc.medsilo.domain.reminder.PersonRules("0123456789abcdef0123456789abcdef", "default", emptyList(), emptyList(), emptySet()),
                 com.pirlruc.medsilo.domain.reminder.PersonRules("fedcba9876543210fedcba9876543210", "ghost", emptyList(), emptyList(), emptySet()),
             ),
         )
-        val registry = File(directory, PersonRegistry.REGISTRY_FILE)
+        val slots = PrefsSlotStore(prefs) { true }
+        val good = checkNotNull(slots.read(Slots.PEOPLE))
         ReminderStore.write(reminderPrefs, rules = rules)
-        registry.renameTo(File(directory, "saved-registry"))
-        registry.mkdir()
+        slots.commit(mapOf(Slots.PEOPLE to "not a registry".toByteArray()))
         container.startupSweep()
         container.reminders.awaitIdle()
         assertEquals(2, reminderState().rules.persons.size)
-        registry.deleteRecursively()
-        File(directory, "saved-registry").renameTo(registry)
+        slots.commit(mapOf(Slots.PEOPLE to good))
         container.startupSweep()
         container.reminders.awaitIdle()
         assertEquals(listOf("default"), reminderState().rules.persons.map { it.personId })
+    }
+
+    // Review fixes (MS-071): header-only databases, the single registry read, the temp-file sweep while blocked, delete scope,
+    // and the fallback over damaged databases
+
+    /** A database that is only a header: Room finds no schema in it, as when its write-ahead log was lost. */
+    private fun headerOnlyDatabase(id: String) {
+        val file = dbFile(id)
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.enableWriteAheadLogging()
+            db.execSQL("PRAGMA user_version = 0")
+        }
+        File(file.path + "-wal").delete()
+        File(file.path + "-shm").delete()
+        assertTrue("the file must hold a header", file.length() > 0L)
+    }
+
+    @Test
+    fun aHeaderOnlyDatabaseWithoutItsLogIsNeverOpenedOverAttachmentsOrSwept() {
+        listOf("default", "person").forEach { who ->
+            resetWorld()
+            onDisk = true
+            val container = unlocked(Dispatchers.Unconfined)
+            val id = if (who == "default") "default" else container.add("Maria").id
+            headerOnlyDatabase(id)
+            val bin = attachment(id)
+            val before = filesOf(storage.attachments)
+            val outcome = runCatching { container.switchPerson(id) }
+            assertEquals(who, false, outcome.getOrNull())
+            assertFalse(who, container.isDatabaseOpen())
+            if (who == "default") assertTrue(runCatching { container.openDatabase() }.isFailure)
+            runBlocking { container.joinVault() }
+            assertTrue(who, bin.exists())
+            assertEquals(who, before, filesOf(storage.attachments))
+        }
+    }
+
+    @Test
+    fun aHeaderOnlyDatabaseWithoutAttachmentsOpensAndItsLeftoverPartFileIsNotSwept() {
+        onDisk = true
+        val container = unlocked(Dispatchers.Unconfined)
+        headerOnlyDatabase("default")
+        val part = File(storage.attachments, "default/.123e4567-e89b-42d3-a456-426614174000.part")
+        FileFixtures.write(part, "half")
+        container.openDatabase()
+        runBlocking { container.joinVault() }
+        assertTrue(container.isDatabaseOpen())
+        assertTrue(part.exists())
+    }
+
+    @Test
+    fun anEmptyDatabaseFileWithALiveLogIsNeverOpenedEvenWithoutAttachments() {
+        val container = unlocked(Dispatchers.Unconfined)
+        dbFile("default").writeText("")
+        File(dbFile("default").path + "-wal").writeText("pages")
+        assertFalse(container.recordsIntact("default"))
+        assertTrue(runCatching { container.openDatabase() }.isFailure)
+        assertTrue(opened.isEmpty())
+        assertEquals("pages", File(dbFile("default").path + "-wal").readText())
+        assertEquals(0L, dbFile("default").length())
+    }
+
+    @Test
+    fun theFirstOpenAfterSetupAndAfterAKillBeforeItBothWork() {
+        onDisk = true
+        val first = unlocked(Dispatchers.Unconfined)
+        // Killed between setup and the first open: nothing on disk but the credentials.
+        assertFalse(dbFile("default").exists())
+        val again = restarted()
+        again.openDatabase()
+        assertTrue(again.isDatabaseOpen())
+        assertTrue(again.createPerson("Maria") is PersonCreation.Created)
+        again.closeDatabase()
+        val person = again.people().last()
+        // Killed between creating a person and opening them.
+        assertFalse(dbFile(person.id).exists())
+        val third = restarted()
+        assertTrue(third.switchPerson(person.id))
+        assertTrue(third.isDatabaseOpen())
+        assertNotNull(first)
+    }
+
+    /** A preferences view whose [armed] registry read fails on its [failingRead]th call after arming: one read, not all. */
+    private class FlakyRegistry(private val real: SharedPreferences) : SharedPreferences by real {
+        var failingRead = 0
+        var reads = 0
+
+        override fun getString(key: String?, defValue: String?): String? {
+            if (key == Slots.PEOPLE && failingRead > 0 && ++reads == failingRead) throw IllegalStateException("read failed once")
+            return real.getString(key, defValue)
+        }
+    }
+
+    @Test
+    fun aMadeUpPersonNLabelIsNeverStoredWhenOnlyOneRegistryReadFails() {
+        val flaky = FlakyRegistry(prefs)
+        val container = container(Dispatchers.Unconfined, over = flaky)
+        assertTrue(container.keyring.provision("1234", recovery))
+        val maria = container.add("Maria")
+        container.closeDatabase()
+        // The 2nd read is the one that opens Maria's records: the contains check is the 1st.
+        flaky.failingRead = 2
+        assertTrue(container.switchPerson(maria.id))
+        assertEquals(2, flaky.reads)
+        assertEquals(0, runBlocking { databases.last().personProfileDao().count() })
+        container.switchPerson("default")
+        assertEquals(1, runBlocking { databases.last().personProfileDao().count() })
+    }
+
+    @Test
+    fun whileBlockedOnlyTemporaryFilesAreSweptAndNoAttachmentIsTouched() {
+        val old = System.currentTimeMillis() - 16 * 60 * 1000L
+        val blocked = mapOf<String, () -> Unit>(
+            "old install" to {
+                literalOldInstall()
+            },
+            "keys lost with a readable registry" to {
+                dbFile("default").writeText("records")
+                val registry = checkNotNull(com.pirlruc.medsilo.domain.person.PeopleCodec.encode(emptyList()))
+                assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PEOPLE to registry.toByteArray())))
+            },
+        )
+        blocked.forEach { (name, make) ->
+            resetWorld()
+            make()
+            val stranger = File(storage.attachments, "stranger/$binName").also { FileFixtures.write(it, "x") }
+            val owner = attachment("default")
+            val oldPhoto = File(storage.capture, "old.jpg").also {
+                FileFixtures.write(it, "photo")
+                it.setLastModified(old)
+            }
+            val newPhoto = File(storage.capture, "new.jpg").also { FileFixtures.write(it, "photo") }
+            val decrypted = File(storage.view, "doc.pdf").also { FileFixtures.write(it, "plain") }
+            val container = container()
+            assertTrue(name, container.installState().blocked)
+            val before = filesOf(storage.attachments, directory, credentialFile)
+            container.startupSweep()
+            runBlocking { container.joinVault() }
+            assertFalse(name, oldPhoto.exists())
+            assertFalse(name, decrypted.exists())
+            assertTrue(name, newPhoto.exists())
+            assertTrue(name, stranger.exists())
+            assertTrue(name, owner.exists())
+            assertEquals(name, before, filesOf(storage.attachments, directory, credentialFile))
+        }
+    }
+
+    @Test
+    fun deletingAnotherPersonLeavesTheOpenPersonsSessionAlive() {
+        val container = unlocked(Dispatchers.Unconfined)
+        container.openDatabase()
+        val anna = container.add("Anna")
+        val before = checkNotNull(container.openVault())
+        assertTrue(container.deletePerson(anna.id))
+        val after = checkNotNull(container.openVault())
+        assertSame(before, after)
+        assertTrue(after.scope.coroutineContext[kotlinx.coroutines.Job]!!.isActive)
+        // Records, attachments and reminders still work for the person who stayed open.
+        val record = (runBlocking { container.records.save(null, RecordDraft("R", 20_000)) } as com.pirlruc.medsilo.data.SaveResult.Saved).id
+        val source = ImportSource(null, null) { FileFixtures.pdf(500).inputStream() }
+        assertTrue(runBlocking { container.records.attach(record, source) } is com.pirlruc.medsilo.data.AttachResult.Added)
+        saveSchedule(container)
+        assertEquals(listOf("default"), reminderState().rules.persons.map { it.personId })
+    }
+
+    @Test
+    fun deleteStillWaitsForWorkOfADeletedPersonWhoseSessionEndedEarlier() {
+        val container = unlocked()
+        val anna = container.add("Anna")
+        container.switchPerson(anna.id)
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val running = CountDownLatch(1)
+        // Her work: when cancelled it still needs a moment to wind down, as a blocked file read does.
+        CoroutineScope(container.vaultJob + Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                running.countDown()
+                awaitCancellation()
+            } finally {
+                val end = System.nanoTime() + 300_000_000L
+                while (System.nanoTime() < end) Thread.onSpinWait()
+                finished.set(true)
+            }
+        }
+        running.await()
+        // Her session ends first, because the owner is chosen; the job is retired, not finished.
+        assertTrue(container.switchPerson("default"))
+        assertFalse(finished.get())
+        assertTrue(container.deletePerson(anna.id))
+        assertTrue("delete returned before her work ended", finished.get())
+        assertFalse(File(storage.attachments, anna.id).exists())
+        assertTrue(container.isDatabaseOpen())
+    }
+
+    @Test
+    fun aPersonReopenedBetweenLeavingAndTheKeyRemovalIsNotDeleted() {
+        var anna: PersonRecord? = null
+        var container: AppContainer? = null
+        stopAt = null
+        val racing = container(afterStepHook = { step ->
+            if (step == PersonStep.LEFT) checkNotNull(container).switchPerson(checkNotNull(anna).id)
+        })
+        container = racing
+        assertTrue(racing.keyring.provision("1234", recovery))
+        anna = racing.add("Anna")
+        racing.openDatabase()
+        assertFalse(racing.deletePerson(anna.id))
+        assertTrue(racing.keyring.hasPerson(anna.id))
+        assertTrue(racing.isDatabaseOpen())
+        assertEquals(listOf("default", anna.id), racing.people().map { it.id })
+    }
+
+    @Test
+    fun aTapOnAPersonWhoseRecordsAreMissingChangesNothing() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val maria = container.add("Maria")
+        container.openDatabase()
+        attachment(maria.id)
+        val open = checkNotNull(container.openVault())
+        assertFalse(container.switchPerson(maria.id))
+        assertSame(open, container.openVault())
+        assertEquals("default", container.personSelection.id)
+        assertEquals("default", prefs.getString("active_person", "default"))
+    }
+
+    @Test
+    fun oneDamagedDatabaseDoesNotLockTheOthersOutAndNothingIsWrittenForIt() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val a = container.add("A")
+        val b = container.add("B")
+        container.switchPerson(a.id)
+        container.closeDatabase()
+        container.keyring.close()
+        assertEquals(Unlock.Ok, container.keyring.unlockWithPin("1234"))
+        failFiles += a.fileName
+        failFiles += "medsilo.db"
+        val before = filesOf(storage.attachments, directory)
+        opened.clear()
+        container.openDatabase()
+        assertEquals(b.id, container.personSelection.id)
+        assertEquals(listOf(a.fileName, "medsilo.db", b.fileName), opened.map { it.first })
+        assertTrue(container.isDatabaseOpen())
+        // The stored choice is still the damaged person; the fallback is in memory only.
+        assertEquals(a.id, prefs.getString("active_person", null))
+        assertEquals(before, filesOf(storage.attachments, directory))
+        container.reminders.awaitIdle()
+        assertTrue(reminderState().rules.persons.none { it.personId == a.id })
+        // Every failed attempt zeroed its own key.
+        assertTrue(opened.take(2).all { (_, key) -> key.all { it == 0.toByte() } })
+    }
+
+    @Test
+    fun whenEveryDatabaseIsDamagedTheUnlockFailsWithTheLastErrorAndTheSelectionIsKept() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val a = container.add("A")
+        container.switchPerson(a.id)
+        container.closeDatabase()
+        failOpen = true
+        val error = runCatching { container.openDatabase() }.exceptionOrNull()
+        assertEquals("not a database", error?.message)
+        assertFalse(container.isDatabaseOpen())
+        assertEquals(a.id, container.personSelection.id)
+        failOpen = false
+        container.openDatabase()
+        assertEquals(a.id, container.personSelection.id)
+    }
+
+    @Test
+    fun deleteRefusesWhenThePersonWasOpenedAndLeftAgainWhileItWaited() {
+        val container = unlocked()
+        val anna = container.add("Anna")
+        assertTrue(container.switchPerson(anna.id))
+        val release1 = CountDownLatch(1)
+        CoroutineScope(container.vaultJob + Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                release1.await()
+            }
+        }
+        assertTrue(container.switchPerson("default"))
+        var deleted: Boolean? = null
+        val thread = Thread { deleted = container.deletePerson(anna.id) }.apply { start() }
+        // Wait until delete is parked in the join of her first session, polling the state with a deadline.
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (thread.state != Thread.State.WAITING && thread.state != Thread.State.TIMED_WAITING) {
+            assertTrue("delete never blocked in the join", System.nanoTime() < deadline && thread.isAlive)
+            Thread.yield()
+        }
+        assertTrue("delete should still wait for her first session", thread.isAlive)
+        // Another caller opens her again and leaves her while delete waits: that second session is not joined.
+        assertTrue(container.switchPerson(anna.id))
+        val release2 = CountDownLatch(1)
+        val wrote = CountDownLatch(1)
+        val late = File(storage.attachments, "${anna.id}/123e4567-e89b-42d3-a456-426614174001.bin")
+        CoroutineScope(container.vaultJob + Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                release2.await()
+                FileFixtures.write(late, "ciphertext")
+                wrote.countDown()
+            }
+        }
+        assertTrue(container.switchPerson("default"))
+        release1.countDown()
+        thread.join(10_000)
+        assertEquals("delete must refuse while her second session still runs", false, deleted)
+        assertTrue(container.keyring.hasPerson(anna.id))
+        assertEquals(listOf("default", anna.id), container.people().map { it.id })
+        release2.countDown()
+        wrote.await()
+        // Repeating is safe, and now nothing is left behind.
+        assertTrue(container.deletePerson(anna.id))
+        assertFalse(late.exists())
+        assertFalse(container.keyring.hasPerson(anna.id))
+    }
+
+    @Test
+    fun whenTheUndoFailsTooTheAnswerIsStorageFailedAndTheHomeScreenDoesNotSayNameInUse() {
+        val container = unlocked(Dispatchers.Unconfined)
+        container.openDatabase()
+        val home = HomeViewModel(ContainerPeople(container))
+        syncOk = false
+        commitFails = true
+        commitsToPass = 1
+        home.onEvent(HomeEvent.Add("Maria"))
+        syncOk = true
+        commitFails = false
+        val state = home.state.value
+        // The person stayed (the undo could not be written) and the screen shows her, with the storage message.
+        assertEquals(listOf("Me", "Maria"), state.people.map { it.label })
+        assertTrue(state.addFailed)
+        assertFalse(state.nameRejected)
+        assertEquals(PersonCreation.NameRefused, container.createPerson("maria"))
+    }
+
+    @Test
+    fun theHomeScreenSaysNameInUseOnlyForARefusedName() {
+        val container = unlocked(Dispatchers.Unconfined)
+        container.openDatabase()
+        val home = HomeViewModel(ContainerPeople(container))
+        home.onEvent(HomeEvent.Add("Me"))
+        assertTrue(home.state.value.nameRejected)
+        assertFalse(home.state.value.addFailed)
+        home.onEvent(HomeEvent.ClearErrors)
+        syncOk = false
+        home.onEvent(HomeEvent.Add("Bob"))
+        syncOk = true
+        assertTrue(home.state.value.addFailed)
+        assertFalse(home.state.value.nameRejected)
+        assertEquals(listOf("Me"), home.state.value.people.map { it.label })
+    }
+
+    @Test
+    fun theOwnersLabelInEveryLanguageIsRefusedWhateverTheCurrentOne() {
+        val container = unlocked()
+        listOf("Me", "me", "Eu", " EU ").forEach { assertEquals(it, PersonCreation.NameRefused, container.createPerson(it)) }
+        assertEquals(1, container.people().size)
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rPT")
+    fun theOwnersLabelInEveryLanguageIsRefusedInPortugueseToo() {
+        val container = unlocked()
+        listOf("Me", "Eu").forEach { assertEquals(it, PersonCreation.NameRefused, container.createPerson(it)) }
+        assertEquals(1, container.people().size)
+    }
+
+    @Test
+    fun aTapOnAPersonWhoseFileExistsButWillNotOpenChangesNothing() {
+        onDisk = true
+        val container = unlocked(Dispatchers.Unconfined)
+        val maria = container.add("Maria")
+        container.openDatabase()
+        // Let the owner's start-up work finish, so closing and reopening her file cannot meet a busy connection.
+        runBlocking { container.joinVault() }
+        headerOnlyDatabase(maria.id)
+        val bin = attachment(maria.id)
+        val before = filesOf(storage.attachments)
+        val mariaBytes = dbFile(maria.id).readBytes()
+        assertEquals(null, prefs.getString("active_person", null))
+        assertFalse(container.switchPerson(maria.id))
+        runBlocking { container.joinVault() }
+        assertTrue("the open person stays open", container.isDatabaseOpen())
+        assertEquals("default", container.openVault()?.personId)
+        assertEquals("default", container.personSelection.id)
+        assertEquals(null, prefs.getString("active_person", null))
+        assertTrue(bin.exists())
+        assertEquals(before, filesOf(storage.attachments))
+        assertArrayEquals(mariaBytes, dbFile(maria.id).readBytes())
+    }
+
+    @Test
+    fun aFallbackCandidateThatFailsAfterItsHandleIsSetIsClosedAndItsKeyZeroedBeforeTheNextOpens() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val maria = container.add("Maria")
+        container.switchPerson(maria.id)
+        container.closeDatabase()
+        failAfterOpen += maria.fileName
+        opened.clear()
+        container.openDatabase()
+        // Her file opened, then her profile row could not be written: the handle was already set when it failed.
+        assertEquals(listOf(maria.fileName, "medsilo.db"), opened.map { it.first })
+        assertEquals("default", container.openVault()?.personId)
+        assertEquals("default", container.personSelection.id)
+        // Opened in order: her first session (closed), her failed attempt, then the owner.
+        assertEquals(3, databases.size)
+        assertFalse("her database must be closed", databases[1].isOpen)
+        assertTrue("her key must be zeroed", opened.first().second.all { it == 0.toByte() })
+        assertEquals(maria.id, prefs.getString("active_person", null))
+    }
+
+    @Test
+    fun anotherPersonMayNotBeNamedLikeTheOwnerOrWriteTheSameNameInAnotherUnicodeForm() {
+        val container = unlocked()
+        assertEquals(PersonCreation.NameRefused, container.createPerson("Me"))
+        assertEquals(PersonCreation.NameRefused, container.createPerson(" me "))
+        val composed = container.add("João")
+        assertEquals("João", composed.label)
+        assertEquals(PersonCreation.NameRefused, container.createPerson("João"))
+        assertEquals(2, container.people().size)
+    }
+}
+
+/** Drops the profile table right after Room validated the schema, so the first write after the open fails. */
+private object DropProfileTable : androidx.room.RoomDatabase.Callback() {
+    override fun onOpen(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TABLE person_profile")
     }
 }
 

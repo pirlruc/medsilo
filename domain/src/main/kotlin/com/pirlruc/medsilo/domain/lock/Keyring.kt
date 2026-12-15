@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.domain.lock
 
+import com.pirlruc.medsilo.domain.person.PeopleCodec
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import java.nio.ByteBuffer
 import java.security.SecureRandom
@@ -27,7 +28,12 @@ sealed interface Unlock {
  * derived from the PIN. PIN and recovery attempts share one persisted lockout that is charged
  * before any key derivation and cleared on success.
  */
-class Keyring(private val store: SlotStore, private val clock: () -> LockoutSample, private val random: SecureRandom = SecureRandom()) {
+class Keyring(
+    private val store: SlotStore,
+    private val clock: () -> LockoutSample,
+    private val random: SecureRandom = SecureRandom(),
+    private val setupAllowed: () -> Boolean = { true },
+) {
     private var master: ByteArray? = null
     private val personKeys = HashMap<String, ByteArray>()
 
@@ -45,10 +51,15 @@ class Keyring(private val store: SlotStore, private val clock: () -> LockoutSamp
         return PinLockoutPolicy.remainingMs(now.wallMs, state.wallUntil, now.elapsedMs, state.elapsedUntil, now.bootCount, state.boot)
     }
 
-    /** First-run setup: generates K_m and the owner's K_p and writes all three slots in one commit. */
+    /**
+     * First-run setup: generates K_m and the owner's K_p and writes the PIN, recovery, owner and empty registry slots in one
+     * commit, then syncs it. Refused while [setupAllowed] says no, so a damaged credentials file is never overwritten. When
+     * the sync fails the new slots are removed again. If that removal also fails to be written, setup still answers false and
+     * the slots stay, in memory and on disk alike: memory is never ahead of the file, and a later start sees an app that is set up.
+     */
     fun provision(pin: String, recovery: String): Boolean {
         val code = AppLockCrypto.normalizeRecovery(recovery)
-        if (isProvisioned() || !AppLockCrypto.pinOk(pin) || code.isEmpty()) return false
+        if (isProvisioned() || !AppLockCrypto.pinOk(pin) || code.isEmpty() || !setupAllowed()) return false
         val newMaster = randomKey()
         val owner = randomKey()
         val written = store.commit(
@@ -56,8 +67,10 @@ class Keyring(private val store: SlotStore, private val clock: () -> LockoutSamp
                 Slots.PIN to SecretWrap.seal(pin, Purpose.PIN, newMaster, random),
                 Slots.RECOVERY to SecretWrap.seal(code, Purpose.RECOVERY, newMaster, random),
                 Slots.vault(PersonRegistry.DEFAULT_ID) to VaultKeyWrap.seal(newMaster, PersonRegistry.DEFAULT_ID, owner, random),
+                Slots.PEOPLE to EMPTY_PEOPLE,
             ),
-        )
+        ) &&
+            (store.sync() || undo(provisionedSlots()))
         if (!written) {
             newMaster.fill(0)
             owner.fill(0)
@@ -99,12 +112,21 @@ class Keyring(private val store: SlotStore, private val clock: () -> LockoutSamp
     /** True when a key slot exists for person [id]. */
     fun hasPerson(id: String): Boolean = store.present(Slots.vault(id))
 
-    /** Create a random key for a new person. Only while open; false when the person exists or the write fails. */
-    fun addPerson(id: String): Boolean {
+    /**
+     * Create a random key for a new person and write it together with the whole new registry [people] in one commit, then
+     * sync. Only while open; false when the id is empty or `default`, the person exists, or a step fails. A failed step removes
+     * the slot and the new row again. If that removal cannot be written either, the answer is still false but the person stays,
+     * in memory and on disk alike (memory is never ahead of the file); nothing is lost, and they show at the next start.
+     */
+    fun addPerson(id: String, people: ByteArray): Boolean {
         val key = master ?: return false
-        if (id.isEmpty() || hasPerson(id)) return false
+        if (id.isEmpty() || id == PersonRegistry.DEFAULT_ID || hasPerson(id)) return false
+        val before = store.read(Slots.PEOPLE)
         val fresh = randomKey()
-        if (!store.commit(mapOf(Slots.vault(id) to VaultKeyWrap.seal(key, id, fresh, random)))) {
+        val slot = Slots.vault(id)
+        val written = store.commit(mapOf(slot to VaultKeyWrap.seal(key, id, fresh, random), Slots.PEOPLE to people)) &&
+            (store.sync() || undo(mapOf(slot to null, Slots.PEOPLE to before)))
+        if (!written) {
             fresh.fill(0)
             return false
         }
@@ -112,12 +134,12 @@ class Keyring(private val store: SlotStore, private val clock: () -> LockoutSamp
         return true
     }
 
-    /** Remove a person's key slot. The owner can never be removed. Safe to repeat. */
+    /** Remove a person's key slot and sync. The owner can never be removed. Safe to repeat. */
     fun removePerson(id: String): Boolean {
         if (id == PersonRegistry.DEFAULT_ID) return false
         if (!store.commit(mapOf(Slots.vault(id) to null))) return false
         personKeys.remove(id)?.fill(0)
-        return true
+        return store.sync()
     }
 
     /** Reseal only the PIN slot. The caller re-verified the current PIN first. */
@@ -194,7 +216,21 @@ class Keyring(private val store: SlotStore, private val clock: () -> LockoutSamp
         master = key
     }
 
+    /** Put [slots] back after a sync failed. Always false, so the caller reports the failure. */
+    private fun undo(slots: Map<String, ByteArray?>): Boolean {
+        store.commit(slots)
+        return false
+    }
+
+    private fun provisionedSlots(): Map<String, ByteArray?> =
+        listOf(Slots.PIN, Slots.RECOVERY, Slots.vault(PersonRegistry.DEFAULT_ID), Slots.PEOPLE).associateWith { null }
+
     private fun randomKey(): ByteArray = ByteArray(SecretWrap.KEY_BYTES).also { random.nextBytes(it) }
+
+    private companion object {
+        /** An empty registry in [com.pirlruc.medsilo.domain.person.PeopleCodec] form: the header line only. */
+        val EMPTY_PEOPLE: ByteArray = (PeopleCodec.HEADER + "\n").toByteArray(Charsets.UTF_8)
+    }
 
     private class Lockout(val attempts: Int, val wallUntil: Long, val elapsedUntil: Long, val boot: Int) {
         fun encode(): ByteArray = ByteBuffer.allocate(SIZE).putInt(attempts).putLong(wallUntil).putLong(elapsedUntil).putInt(boot).array()

@@ -177,9 +177,25 @@ class AttachmentStore(
         dirs.view.deleteRecursively()
     }
 
-    /** Remove everything stored for [personId]. Call only when nothing can be writing for that person. */
-    fun wipe(personId: String) {
-        paths.personDir(personId).deleteRecursively()
+    /**
+     * Remove everything stored for [personId]. Call only when nothing can be writing for that person. True only when the
+     * directory is gone afterwards.
+     */
+    fun wipe(personId: String): Boolean {
+        val dir = paths.personDir(personId)
+        return dir.deleteRecursively() || !dir.exists()
+    }
+
+    /** True when [personId] has a directory, empty or not. Used to prove a new id is free. */
+    fun hasDirectory(personId: String): Boolean = paths.personDir(personId).exists()
+
+    /** True when [personId]'s directory holds a ciphertext file. */
+    fun hasCiphertext(personId: String): Boolean =
+        paths.personDir(personId).listFiles().orEmpty().any { it.name.endsWith(AttachmentPaths.BIN) }
+
+    /** True when any person's directory holds a ciphertext file. */
+    fun hasAnyCiphertext(): Boolean = dirs.attachments.listFiles().orEmpty().any { dir ->
+        dir.isDirectory && dir.listFiles().orEmpty().any { it.name.endsWith(AttachmentPaths.BIN) }
     }
 
     private companion object {

@@ -9,8 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -18,12 +22,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -32,8 +40,18 @@ import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.ui.lock.SecureFlagPolicy
 
+/**
+ * The people on this phone. [openedInstead] is set when unlock could not open the person whose records were showing and
+ * opened [HomeUiState.activeId] instead: a notice then names the person who is open.
+ */
 @Composable
-fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (String) -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(
+    state: HomeUiState,
+    onEvent: (HomeEvent) -> Unit,
+    onSelect: (String) -> Unit,
+    onSettings: () -> Unit,
+    openedInstead: Boolean = false,
+) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -45,18 +63,34 @@ fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (Stri
         if (state.deleteFailed) {
             Text(stringResource(R.string.home_delete_failed), color = MaterialTheme.colorScheme.error)
         }
+        if (state.addFailed) {
+            Text(stringResource(R.string.home_add_failed), color = MaterialTheme.colorScheme.error)
+        }
+        // The notices scroll with the list, so people stay reachable at a large font size.
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (openedInstead) {
+                item {
+                    val open = stringResource(R.string.home_open_person, activePersonName(state))
+                    HomeNotice(listOf(stringResource(R.string.lock_open_failed), open), HomeTags.OPENED_INSTEAD)
+                }
+            }
+            if (state.peopleUnreadable) {
+                item { HomeNotice(listOf(stringResource(R.string.home_names_unreadable)), HomeTags.NAMES_UNREADABLE) }
+            }
             items(state.people, key = { it.id }) { person ->
                 PersonRow(
                     person = person,
                     available = person.id !in state.unavailable,
+                    canDelete = !state.peopleUnreadable,
                     onSelect = { onSelect(person.id) },
                     onDelete = { deleting = person.id },
                 )
             }
         }
-        Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.home_add_person))
+        if (!state.peopleUnreadable) {
+            Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.home_add_person))
+            }
         }
         TextButton(onClick = onSettings, modifier = Modifier.fillMaxWidth().testTag("home_settings")) {
             Text(stringResource(R.string.home_settings))
@@ -86,9 +120,42 @@ fun HomeScreen(state: HomeUiState, onEvent: (HomeEvent) -> Unit, onSelect: (Stri
     }
 }
 
+/** The name shown for the person whose records are open. */
+@Composable
+internal fun activePersonName(state: HomeUiState): String {
+    val active = state.people.firstOrNull { it.id == (state.openId ?: state.activeId) }
+    return if (active == null) stringResource(R.string.person_me) else personName(active)
+}
+
+@Composable
+private fun personName(person: PersonRecord): String = if (person.id ==
+    PersonRegistry.DEFAULT_ID
+) {
+    stringResource(R.string.person_me)
+} else {
+    person.label
+}
+
+/** A neutral message above the people. TalkBack reads it as one item and announces it when it appears. */
+@Composable
+private fun HomeNotice(lines: List<String>, tag: String) {
+    Card(
+        Modifier.fillMaxWidth().testTag(tag).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.Info, contentDescription = null)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AddPersonDialog(rejected: Boolean, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
+    // Not saved state: a typed name must not reach the saved instance state of the app.
+    var name by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
         SecureFlagPolicy.SecureOn()
         Card {
@@ -114,9 +181,8 @@ private fun AddPersonDialog(rejected: Boolean, onAdd: (String) -> Unit, onDismis
 }
 
 @Composable
-private fun PersonRow(person: PersonRecord, available: Boolean, onSelect: () -> Unit, onDelete: () -> Unit) {
+private fun PersonRow(person: PersonRecord, available: Boolean, canDelete: Boolean, onSelect: () -> Unit, onDelete: () -> Unit) {
     val owner = person.id == PersonRegistry.DEFAULT_ID
-    val name = if (owner) stringResource(R.string.person_me) else person.label
     // The id is the person's registry id, never their name.
     Card(Modifier.fillMaxWidth().clickable(enabled = available, onClick = onSelect).testTag("person_row_${person.id}")) {
         Row(
@@ -125,12 +191,12 @@ private fun PersonRow(person: PersonRecord, available: Boolean, onSelect: () -> 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column {
-                Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(personName(person), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (!available) {
                     Text(stringResource(R.string.home_unavailable), color = MaterialTheme.colorScheme.error)
                 }
             }
-            if (!owner) {
+            if (!owner && canDelete) {
                 TextButton(onClick = onDelete) {
                     Text(stringResource(if (available) R.string.home_delete else R.string.home_finish_delete))
                 }
