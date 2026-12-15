@@ -5,7 +5,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.1] - 2026-12-15
+
+> **Uninstall 0.5.0 or earlier first.** This version does not migrate older installs: it cannot open their records, shows a fixed explanation and deletes nothing. Uninstalling MedSilo deletes the old records.
 
 ### Changed
 
@@ -22,7 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Records can no longer appear under another person's name after the session expires or the screen is recreated: the person is taken from the open records, and the home screen is read again at every unlock.
 - A database file that is only a header, or empty while its log is left, is no longer opened over existing attachments.
 - Deleting a person no longer ends the open person's session: attachments, readings and medicine reminders keep working. Delete still waits for the deleted person's own work.
-- One damaged database no longer locks everyone out: unlock tries the other people in turn, without changing the stored choice or writing to the damaged one. Tapping a person whose records are missing no longer closes the open person.
+- One damaged database no longer locks everyone out: unlock tries the other people in turn, without changing the stored choice or writing to the damaged one. Tapping a person whose records are missing, or whose file exists but will not open, no longer closes the open person or changes the stored choice.
+- A person's name is refused when it equals the owner's label in any language of the app ("Me" or "Eu"), whatever language the phone uses when it is typed.
+- The names list stays readable if a stored name is in another Unicode form: it is read against a fixed rule, and only new names are composed to NFC.
+- Deleting a person refuses while a session of theirs that was opened and left again is still running.
 - While the app is blocked, old camera photos and decrypted PDFs are still removed; no attachment is touched.
 
 ## [0.5.0] - 2026-12-12

@@ -556,7 +556,7 @@ milestones:
             title: MASVS security review and 1.0.0 private release
 
       - id: MS-071
-        status: open
+        status: done
         title: Random person ids and an encrypted person registry
         overview:
           problem: >-
@@ -595,7 +595,7 @@ milestones:
             status: done
             title: Design random person ids and the encrypted person registry
           - id: MS-071-T2
-            status: open
+            status: done
             title: Random person ids, encrypted registry and data-loss guards
 
   - name: Deferred

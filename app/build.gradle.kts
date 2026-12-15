@@ -26,8 +26,8 @@ android {
         applicationId = "com.pirlruc.medsilo"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // ML Kit ships one native OCR library per ABI; x86 is dropped to bound APK size.
         ndk {
