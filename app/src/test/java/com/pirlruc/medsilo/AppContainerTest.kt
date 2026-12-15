@@ -1440,7 +1440,12 @@ class AppContainerTest {
         assertTrue(container.switchPerson("default"))
         var deleted: Boolean? = null
         val thread = Thread { deleted = container.deletePerson(anna.id) }.apply { start() }
-        Thread.sleep(300)
+        // Wait until delete is parked in the join of her first session, polling the state with a deadline.
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (thread.state != Thread.State.WAITING && thread.state != Thread.State.TIMED_WAITING) {
+            assertTrue("delete never blocked in the join", System.nanoTime() < deadline && thread.isAlive)
+            Thread.yield()
+        }
         assertTrue("delete should still wait for her first session", thread.isAlive)
         // Another caller opens her again and leaves her while delete waits: that second session is not joined.
         assertTrue(container.switchPerson(anna.id))
