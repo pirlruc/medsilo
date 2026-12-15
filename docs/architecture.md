@@ -38,6 +38,7 @@ Reminders must fire while the vault is closed, so they do not read the SQLCipher
 | Piece | Role |
 | --- | --- |
 | `MedicationRepository` | After each write, publishes the person's rules; drains the queue into `dose_log` through `DoseLogWriter.merge` on open |
+| `AppointmentRepository` | Appointments of the open person (MS-050, schema v6): create, update by revision, cancel, delete, search, and upcoming/past buckets. `AppointmentEventDao` and `CalendarSettingDao` are for the calendar writer that comes in T2 |
 | `AlarmScheduler` | Exact alarm if `canScheduleExactAlarms()`, otherwise inexact, plus an inexact backup under a separate request code |
 | `AlarmReceiver`, `DoseActionReceiver`, `SystemEventReceiver` | Not exported, no `directBootAware`, no `android:process`; the manifest allow-list is exactly five actions. Work runs under `goAsync` with an 8 s timeout |
 | `ReminderNotifier` | Generic public text, PRIVATE visibility, local only, immutable explicit PendingIntents told apart by data URI |
@@ -51,7 +52,7 @@ The open vault (`AppContainer.openVault()`) is the single source of the person o
 
 ## Planned data model
 
-`Person`, `Record` (EXAM, CONSULTATION, SICK_LEAVE, LAB_PANEL, VACCINE, OTHER), `Attachment`, `LabResult`, `Analyte`, `GlucoseReading`, `Measurement`, `Medication`, `DoseSchedule`, `DoseLog`, `StockEvent`, `Appointment`, `EmergencyInfo`. Room 2 with `@Upsert`, exported schemas and AutoMigrations (APP-SQL-001).
+`Person`, `Record` (EXAM, CONSULTATION, SICK_LEAVE, LAB_PANEL, VACCINE, OTHER), `Attachment`, `LabResult`, `Analyte`, `GlucoseReading`, `Measurement`, `Medication`, `DoseSchedule`, `DoseLog`, `StockEvent`, `Appointment`, `EmergencyInfo`. Appointments (v6) are stored as wall time plus zone; the instant is resolved at read time and `starts_at_ms` only sorts. `appointment` is written with insert-or-update by revision, never `@Upsert`, because `ics_uid` has a unique index that is not the key. Room 2 with `@Upsert`, exported schemas and AutoMigrations (APP-SQL-001).
 
 ## Attack surface
 
