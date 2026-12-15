@@ -450,6 +450,11 @@ class AppContainerTest {
         assertSame(open.records, session.key)
         val draft = ReadingDraft(ReadingKind.WEIGHT, Instant.now().minusSeconds(60), 0, "70", null, "kg", null, null)
         assertTrue(session.readings.saveManual(null, draft) is ReadingSaveResult.Saved)
+        val appointmentDraft = com.pirlruc.medsilo.domain.appointment.AppointmentDraft(
+            com.pirlruc.medsilo.domain.appointment.AppointmentTime.AllDay(java.time.LocalDate.of(2026, 5, 4), java.time.ZoneId.of("UTC")),
+        )
+        assertTrue(open.appointments.create(appointmentDraft) is com.pirlruc.medsilo.data.AppointmentSaveResult.Saved)
+        assertEquals(1, open.appointments.observeList().first().size)
         assertEquals(1, session.readings.observeWindow(ReadingKind.WEIGHT, 0, Long.MAX_VALUE).first().readings.size)
         var closed = 0
         session.readings.onVaultClosed { closed++ }
@@ -457,6 +462,7 @@ class AppContainerTest {
         assertNull(container.openVault())
         assertNull(container.recordsSession())
         assertEquals(ReadingSaveResult.Locked, open.readings.saveManual(null, draft))
+        assertEquals(com.pirlruc.medsilo.data.AppointmentSaveResult.Locked, open.appointments.create(appointmentDraft))
         assertEquals(ImportResult.Locked, open.readings.saveImport(ReadingImport(ReadingSource.CSV_METER, emptyList())))
         container.openDatabase()
         assertNotSame(open, container.openVault())

@@ -93,26 +93,43 @@ fun RecordsHostAt(session: RecordsSession?, personName: String, externalUi: (Boo
                 onSaved = { stack = RecordsNav.saved(stack, it, newKey()) },
                 onBack = back,
             )
-            is RecordsRoute.Viewer -> ViewerRoute(session, route, back)
-            is RecordsRoute.LabReview -> LabReviewRoute(session, route, back)
-            is RecordsRoute.HealthRoute -> HealthRouteContent(
+            else -> SectionRoute(
                 route,
                 session,
                 personName,
                 externalUi,
-                HealthNav(push = { stack = RecordsNav.push(stack, it, newKey()) }, back = back),
-            )
-            is RecordsRoute.MedicationRoute -> MedicationRouteContent(
-                route,
-                session.medications,
-                MedicationNav(
-                    push = { stack = RecordsNav.push(stack, it, newKey()) },
-                    replace = { stack = RecordsNav.replaceTop(stack, it, newKey()) },
-                    back = back,
-                ),
-                MedicationReminders(session.reminderAccess, externalUi),
+                push = { stack = RecordsNav.push(stack, it, newKey()) },
+                replace = { stack = RecordsNav.replaceTop(stack, it, newKey()) },
+                back = back,
             )
         }
+    }
+}
+
+/** The routes that do not belong to one record: viewer, lab review, health, medication and appointments. */
+@Composable
+private fun SectionRoute(
+    route: RecordsRoute,
+    session: RecordsSession,
+    personName: String,
+    externalUi: (Boolean) -> Unit,
+    push: (RecordsRoute) -> Unit,
+    replace: (RecordsRoute) -> Unit,
+    back: () -> Unit,
+) {
+    when (route) {
+        is RecordsRoute.Viewer -> ViewerRoute(session, route, back)
+        is RecordsRoute.LabReview -> LabReviewRoute(session, route, back)
+        is RecordsRoute.HealthRoute -> HealthRouteContent(route, session, personName, externalUi, HealthNav(push = push, back = back))
+        is RecordsRoute.MedicationRoute -> MedicationRouteContent(
+            route,
+            session.medications,
+            MedicationNav(push = push, replace = replace, back = back),
+            MedicationReminders(session.reminderAccess, externalUi),
+        )
+        // The appointment screens arrive with MS-050-T1b. Nothing pushes these routes yet; a restored one leaves at once.
+        is RecordsRoute.AppointmentRoute -> LaunchedEffect(route) { back() }
+        RecordsRoute.List, is RecordsRoute.Detail, is RecordsRoute.Edit -> Unit
     }
 }
 

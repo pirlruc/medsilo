@@ -42,6 +42,9 @@ class MedicationMigrationTest {
         listOf("BEFORE_UPDATE", "BEFORE_DELETE", "AFTER_UPDATE", "AFTER_INSERT").map { "room_fts_content_sync_${table}_$it" }
     }.sorted()
 
+    /** After a real Room open of any older file: v6 also creates the appointment index's triggers. */
+    private val openedTriggers = (syncTriggers + listOf("BEFORE_UPDATE", "BEFORE_DELETE", "AFTER_UPDATE", "AFTER_INSERT").map { "room_fts_content_sync_appointment_fts_$it" }).sorted()
+
     private val tablesWithRowids = listOf("record", "attachment", "lab_result", "reading", "person_profile")
 
     private fun SupportSQLiteDatabase.strings(sql: String): List<String> = query(sql).use { cursor ->
@@ -115,9 +118,9 @@ class MedicationMigrationTest {
         val database = Room.databaseBuilder(context, MedsiloDatabase::class.java, "v4-opened").allowMainThreadQueries().build()
         try {
             val raw = database.openHelper.writableDatabase
-            assertEquals(8, syncTriggers.size)
-            assertEquals(syncTriggers, raw.strings("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'room_fts_content_sync_%' ORDER BY name"))
-            assertEquals(5, raw.version)
+            assertEquals(12, openedTriggers.size)
+            assertEquals(openedTriggers, raw.strings("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'room_fts_content_sync_%' ORDER BY name"))
+            assertEquals(6, raw.version)
             assertEquals(1, raw.count("SELECT COUNT(*) FROM record_fts WHERE record_fts MATCH '\"hemograma*\"'"))
             raw.execSQL("UPDATE record SET title = 'Perfil lipidico' WHERE id = 'r1'")
             assertEquals(1, raw.count("SELECT COUNT(*) FROM record_fts WHERE record_fts MATCH '\"lipidico*\"'"))

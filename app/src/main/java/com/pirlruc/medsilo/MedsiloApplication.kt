@@ -10,6 +10,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import com.pirlruc.medsilo.data.AppointmentRepository
 import com.pirlruc.medsilo.data.MedicationRepository
 import com.pirlruc.medsilo.data.PersonProfileRepository
 import com.pirlruc.medsilo.data.ReadingRepository
@@ -130,6 +131,7 @@ internal class OpenVault(
     val records: RecordRepository,
     val readings: ReadingRepository,
     val medications: MedicationRepository,
+    val appointments: AppointmentRepository,
 )
 
 /** Points inside creating and deleting a person where a test may stop the process, to prove every half-way state is safe. */
@@ -515,7 +517,8 @@ class AppContainer internal constructor(
         val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
         val personId = active.id
         val medications = MedicationRepository(db, vault, onChanged = { repository -> reminders.publish(personId, repository) })
-        openVault = OpenVault(vault, vaultScope, personId, records, ReadingRepository(db, vault), medications)
+        openVault =
+            OpenVault(vault, vaultScope, personId, records, ReadingRepository(db, vault), medications, AppointmentRepository(db, vault))
         // A database that was missing, empty or just created has nothing to compare with: its attachments are never taken for orphans.
         if (!fresh && !guard.created) vaultScope.launch { runCatching { records.sweep() } }
         vaultScope.launch { syncReminders(personId, medications, publish = true) }

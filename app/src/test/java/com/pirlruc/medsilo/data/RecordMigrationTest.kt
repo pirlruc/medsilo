@@ -56,6 +56,9 @@ class RecordMigrationTest {
         listOf("BEFORE_UPDATE", "BEFORE_DELETE", "AFTER_UPDATE", "AFTER_INSERT").map { "room_fts_content_sync_${table}_$it" }
     }.sorted()
 
+    /** After a real Room open of any older file: v6 also creates the appointment index's triggers. */
+    private val openedTriggers = (syncTriggers + listOf("BEFORE_UPDATE", "BEFORE_DELETE", "AFTER_UPDATE", "AFTER_INSERT").map { "room_fts_content_sync_appointment_fts_$it" }).sorted()
+
     private fun SupportSQLiteDatabase.strings(sql: String): List<String> = query(sql).use { cursor ->
         buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
     }
@@ -141,7 +144,7 @@ class RecordMigrationTest {
         val database = Room.databaseBuilder(context, MedsiloDatabase::class.java, "v2-opened").allowMainThreadQueries().build()
         try {
             val raw = database.openHelper.writableDatabase
-            assertEquals(syncTriggers, raw.strings("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'room_fts_content_sync_%' ORDER BY name"))
+            assertEquals(openedTriggers, raw.strings("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'room_fts_content_sync_%' ORDER BY name"))
             assertEquals(listOf("r1"), matches(database, "hemoglobina"))
             assertEquals(listOf("r1"), matches(database, "hemograma"))
             runBlocking {
@@ -209,8 +212,8 @@ class RecordMigrationTest {
         val database = Room.databaseBuilder(context, MedsiloDatabase::class.java, "v3-opened").allowMainThreadQueries().build()
         try {
             val raw = database.openHelper.writableDatabase
-            assertEquals(syncTriggers, raw.strings("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'room_fts_content_sync_%' ORDER BY name"))
-            assertEquals(8, syncTriggers.size)
+            assertEquals(openedTriggers, raw.strings("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'room_fts_content_sync_%' ORDER BY name"))
+            assertEquals(12, openedTriggers.size)
             assertEquals(listOf("r1"), matches(database, "hemograma"))
             runBlocking {
                 database.recordDao().upsert(RecordEntity("r1", "lab_panel", "Perfil lipidico", 20000, "Lab A", "n1", 1, 3, null, null, null, null, null, null))
@@ -237,7 +240,7 @@ class RecordMigrationTest {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val database = Room.databaseBuilder(context, MedsiloDatabase::class.java, "opened-by-room").allowMainThreadQueries().build()
         try {
-            assertEquals(syncTriggers, database.openHelper.writableDatabase.strings("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'room_fts_content_sync_%' ORDER BY name"))
+            assertEquals(openedTriggers, database.openHelper.writableDatabase.strings("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'room_fts_content_sync_%' ORDER BY name"))
             runBlocking {
                 database.recordDao().upsert(RecordEntity("r1", "other", "Cardiology visit", 1, null, null, 1, 1, null, null, null, null, null, null))
                 database.attachmentDao().insert(attachment("a1", "r1", "Glicemia em jejum"))
