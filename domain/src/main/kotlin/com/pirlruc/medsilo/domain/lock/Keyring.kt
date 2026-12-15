@@ -54,7 +54,8 @@ class Keyring(
     /**
      * First-run setup: generates K_m and the owner's K_p and writes the PIN, recovery, owner and empty registry slots in one
      * commit, then syncs it. Refused while [setupAllowed] says no, so a damaged credentials file is never overwritten. When
-     * the sync fails the new slots are removed again.
+     * the sync fails the new slots are removed again. If that removal also fails to be written, setup still answers false and
+     * the slots stay, in memory and on disk alike: memory is never ahead of the file, and a later start sees an app that is set up.
      */
     fun provision(pin: String, recovery: String): Boolean {
         val code = AppLockCrypto.normalizeRecovery(recovery)
@@ -113,8 +114,9 @@ class Keyring(
 
     /**
      * Create a random key for a new person and write it together with the whole new registry [people] in one commit, then
-     * sync. Only while open; false when the id is empty or `default`, the person exists, or a step fails. A failure leaves
-     * neither the slot nor the new row, in memory or on disk.
+     * sync. Only while open; false when the id is empty or `default`, the person exists, or a step fails. A failed step removes
+     * the slot and the new row again. If that removal cannot be written either, the answer is still false but the person stays,
+     * in memory and on disk alike (memory is never ahead of the file); nothing is lost, and they show at the next start.
      */
     fun addPerson(id: String, people: ByteArray): Boolean {
         val key = master ?: return false

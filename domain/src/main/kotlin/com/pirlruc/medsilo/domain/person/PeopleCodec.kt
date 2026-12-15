@@ -1,12 +1,18 @@
 package com.pirlruc.medsilo.domain.person
 
+import java.text.Normalizer
+
 /** Rules for a person's display name. */
 object PersonNames {
     const val MAX_LENGTH: Int = 60
 
-    /** [raw] trimmed with control characters turned into spaces, or null when empty or longer than [MAX_LENGTH]. */
+    /**
+     * [raw] in Unicode composed form (NFC), trimmed, with control characters turned into spaces, or null when empty or longer
+     * than [MAX_LENGTH]. One letter written two ways is one name.
+     */
     fun normalize(raw: String): String? {
-        val text = raw.map { if (Character.isISOControl(it)) ' ' else it }.joinToString("").trim()
+        val composed = Normalizer.normalize(raw, Normalizer.Form.NFC)
+        val text = composed.map { if (Character.isISOControl(it)) ' ' else it }.joinToString("").trim()
         return text.takeIf { it.isNotEmpty() && it.length <= MAX_LENGTH }
     }
 

@@ -15,6 +15,13 @@ class PeopleCodecTest {
     private val header = PeopleCodec.HEADER
 
     @Test
+    fun aLabelInDecomposedFormIsNotReadAsWrittenByTheApp() {
+        // The app only writes composed labels, so a decomposed one is not its own and the whole value is unreadable.
+        assertNull(PeopleCodec.decode("$header\nP|$a|Joa\u0303o\n"))
+        assertEquals("Jo\u00E3o", PeopleCodec.decode("$header\nP|$a|Jo\u00E3o\n")?.single()?.label)
+    }
+
+    @Test
     fun anEmptyRegistryIsTheHeaderLineOnly() {
         assertEquals("medsilo.people.v1\n", PeopleCodec.encode(emptyList()))
         assertEquals(emptyList<PersonRecord>(), PeopleCodec.decode("medsilo.people.v1\n"))
@@ -72,6 +79,9 @@ class PeopleCodecTest {
         assertEquals("Maria", PersonNames.normalize("  Maria\t"))
         assertEquals("Ana Maria", PersonNames.normalize("Ana\nMaria"))
         assertEquals("李雷", PersonNames.normalize("李雷"))
+        // One letter written two ways is one name.
+        assertEquals("Jo\u00E3o", PersonNames.normalize("Joa\u0303o"))
+        assertTrue(PersonNames.same(PersonNames.normalize("Joa\u0303o")!!, PersonNames.normalize("Jo\u00E3o")!!))
         assertEquals("!!!", PersonNames.normalize("!!!"))
         assertNull(PersonNames.normalize("   "))
         assertNull(PersonNames.normalize("\u0000\n"))
