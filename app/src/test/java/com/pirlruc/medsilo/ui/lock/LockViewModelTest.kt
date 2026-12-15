@@ -640,6 +640,21 @@ class LockViewModelTest {
     }
 
     @Test
+    fun aBlockedInstallNeverStartsTheBiometricPromptEvenWithAnEnrolledFingerprint() {
+        val first = unlocked()
+        first.requestToggleBiometric()
+        first.setPin("2468")
+        first.confirmSensitiveAction()
+        first.onBiometricSuccess(checkNotNull(first.prepareBiometric()))
+        val cold = model(state = InstallState.OLD_INSTALL)
+        assertTrue(cold.state.value.biometric)
+        assertNull(cold.prepareBiometric())
+        assertFalse(cold.state.value.unlocked)
+        // The same enrolled phone on a ready install does start it.
+        assertNotNull(model(state = InstallState.READY).prepareBiometric())
+    }
+
+    @Test
     fun aReadyInstallIsNotBlocked() {
         assertNull(model(state = InstallState.READY).state.value.blocked)
         assertNull(model(state = InstallState.FRESH).state.value.blocked)

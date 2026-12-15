@@ -17,7 +17,13 @@ interface PeopleSource {
 
     fun activeId(): String
 
+    /** The person whose records are open right now, or null while none are. The open vault decides, never an earlier read. */
+    fun openId(): String? = if (isOpen()) activeId() else null
+
     fun create(name: String): PersonRecord?
+
+    /** True when [name] itself is why [create] says no: empty, too long, or already in use. Otherwise a null answer is storage. */
+    fun nameRefused(name: String): Boolean = true
 
     /** Opens [id]'s records. False when they could not be opened; selecting the same person again retries. */
     fun switchTo(id: String): Boolean
@@ -37,9 +43,13 @@ interface PeopleSource {
 data class HomeUiState(
     val people: List<PersonRecord> = emptyList(),
     val activeId: String = "",
+    /** The person whose records are open, or null while none are. Titles and the "another person is open" check use it. */
+    val openId: String? = null,
     val unavailable: Set<String> = emptySet(),
     val peopleUnreadable: Boolean = false,
     val nameRejected: Boolean = false,
+    /** The name was fine but the person could not be saved; nothing was added. */
+    val addFailed: Boolean = false,
     val switchFailed: Boolean = false,
     val deleteFailed: Boolean = false,
 )
@@ -70,8 +80,15 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
         when (event) {
             is HomeEvent.Add -> add(event.name)
             is HomeEvent.Delete -> delete(event.id)
-            HomeEvent.ClearErrors -> _state.update { it.copy(nameRejected = false, switchFailed = false, deleteFailed = false) }
+            HomeEvent.ClearErrors -> _state.update {
+                it.copy(nameRejected = false, addFailed = false, switchFailed = false, deleteFailed = false)
+            }
         }
+    }
+
+    /** Reads everything again. Unlock calls it: this model outlives a lock, and unlock may open another person than before. */
+    fun refresh() {
+        _state.value = snapshot()
     }
 
     fun select(id: String): Selection {
@@ -93,7 +110,8 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
     private fun add(name: String) {
         if (source.unreadable()) return
         val created = source.create(name.trim())
-        _state.value = snapshot().copy(nameRejected = created == null)
+        val refused = created == null && source.nameRefused(name)
+        _state.value = snapshot().copy(nameRejected = refused, addFailed = created == null && !refused)
     }
 
     private fun snapshot(): HomeUiState {
@@ -101,6 +119,7 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
         return HomeUiState(
             people = people,
             activeId = source.activeId(),
+            openId = source.openId(),
             unavailable = people.filterNot { source.available(it.id) }.map { it.id }.toSet(),
             peopleUnreadable = source.unreadable(),
         )
@@ -120,9 +139,13 @@ class ContainerPeople(private val container: AppContainer) : PeopleSource {
 
     override fun create(name: String): PersonRecord? = container.createPerson(name)
 
+    override fun nameRefused(name: String): Boolean = container.nameRefused(name)
+
     override fun switchTo(id: String): Boolean = container.switchPerson(id)
 
     override fun isOpen(): Boolean = container.isDatabaseOpen()
+
+    override fun openId(): String? = container.openVault()?.personId
 
     override fun available(id: String): Boolean = container.isAvailable(id)
 

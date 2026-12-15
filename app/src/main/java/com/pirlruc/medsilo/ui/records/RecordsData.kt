@@ -3,6 +3,7 @@ package com.pirlruc.medsilo.ui.records
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.pirlruc.medsilo.AppContainer
+import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.AttachResult
 import com.pirlruc.medsilo.data.LabReviewSave
 import com.pirlruc.medsilo.data.LabSaveResult
@@ -20,6 +21,7 @@ import com.pirlruc.medsilo.data.ocr.MlKitTextRecognizer
 import com.pirlruc.medsilo.data.ocr.PageRasterizer
 import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.lab.trend.Trend
+import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordDraft
@@ -113,6 +115,8 @@ class RepositoryRecords(private val repository: RecordRepository) : RecordsData 
  */
 class RecordsSession(
     val key: Any,
+    /** The person whose database is open, from the same [AppContainer.openVault] read as [data]. Titles come from it. */
+    val personId: String,
     val data: RecordsData,
     val importer: (Uri) -> ImportSource,
     val capture: CaptureFiles,
@@ -139,10 +143,16 @@ fun AppContainer.recordsSession(): RecordsSession? {
     val rasterizer = PageRasterizer(data, Dispatchers.IO) { PdfRendererPages.open(it, Dispatchers.IO.limitedParallelism(1)) }
     val scanner = LabScanner(data, rasterizer, MlKitTextRecognizer(), ocrPermit)
     return RecordsSession(
-        repository, data, contentImporter::fromUri, captureFiles, thumbnails, scanner,
+        repository, open.personId, data, contentImporter::fromUri, captureFiles, thumbnails, scanner,
         RepositoryReadings(
             open.readings,
         ),
         healthReader, csvFiles, RepositoryMedication(open.medications), reminderAccess,
     )
+}
+
+/** The title for [personId]: the owner is "Me", the others use their label. Unknown ids read as the owner, as the home list does. */
+fun AppContainer.personTitle(personId: String): String {
+    val label = people().firstOrNull { it.id == personId && it.id != PersonRegistry.DEFAULT_ID }?.label
+    return label ?: application.getString(R.string.person_me)
 }

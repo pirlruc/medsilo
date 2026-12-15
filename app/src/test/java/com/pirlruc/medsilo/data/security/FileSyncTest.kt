@@ -54,4 +54,20 @@ class FileSyncTest {
         assertTrue(PosixSync.directory(folder.root))
         assertFalse(PosixSync.directory(File(folder.root, "missing")))
     }
+
+    @Test
+    fun onlyADirectoryThatRefusedAsInvalidCountsAsDone() {
+        val directory = folder.root
+        val file = folder.newFile("b.xml")
+        assertTrue(PosixSync.countsAsDone(directory, java.io.IOException("fsync failed: Invalid argument")))
+        assertTrue(PosixSync.countsAsDone(directory, java.io.IOException("EINVAL (Invalid argument)")))
+        // Anything else is a failure: no access, no space, an I/O error, no message.
+        assertFalse(PosixSync.countsAsDone(directory, java.io.IOException("Permission denied")))
+        assertFalse(PosixSync.countsAsDone(directory, java.io.IOException("No space left on device")))
+        assertFalse(PosixSync.countsAsDone(directory, java.io.IOException()))
+        assertFalse(PosixSync.countsAsDone(directory, java.nio.file.NoSuchFileException("gone")))
+        // A file that refuses with the same words is still a failure, and so is a path that is not there.
+        assertFalse(PosixSync.countsAsDone(file, java.io.IOException("Invalid argument")))
+        assertFalse(PosixSync.countsAsDone(File(directory, "missing"), java.io.IOException("Invalid argument")))
+    }
 }

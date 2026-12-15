@@ -18,6 +18,7 @@ class HomeViewModelTest {
         var open = true
         var deleteOk = true
         var unreadable = false
+        var refused = true
         var calls = 0
 
         val rows = mutableListOf(PersonRegistry.owner())
@@ -34,6 +35,8 @@ class HomeViewModelTest {
             rows += created
             return created
         }
+
+        override fun nameRefused(name: String): Boolean = refused
 
         override fun available(id: String): Boolean = id !in missingKeys
 
@@ -52,6 +55,50 @@ class HomeViewModelTest {
         }
 
         override fun isOpen(): Boolean = open
+    }
+
+    @Test
+    fun theOpenIdIsTheActivePersonWhileOpenAndNullWhileClosed() {
+        val source = FakePeople(active = "anna")
+        val model = HomeViewModel(source)
+        assertEquals("anna", model.state.value.openId)
+        source.open = false
+        model.refresh()
+        assertEquals(null, model.state.value.openId)
+        assertEquals("anna", model.state.value.activeId)
+    }
+
+    @Test
+    fun refreshReadsPeopleAndWhoIsOpenAgainAndDropsOldErrors() {
+        val source = FakePeople()
+        val model = HomeViewModel(source)
+        source.switchOk = false
+        model.select("anna")
+        assertTrue(model.state.value.switchFailed)
+        source.rows += PersonRecord("anna", PersonRegistry.fileName("anna"), "Anna")
+        source.active = "anna"
+        model.refresh()
+        assertEquals(listOf("default", "anna"), model.state.value.people.map { it.id })
+        assertEquals("anna", model.state.value.openId)
+        assertFalse(model.state.value.switchFailed)
+    }
+
+    @Test
+    fun aGoodNameThatCouldNotBeStoredIsAStorageFailureAndNotAnUsedName() {
+        val source = FakePeople()
+        val model = HomeViewModel(source)
+        source.refused = false
+        model.onEvent(HomeEvent.Add(" "))
+        assertTrue(model.state.value.addFailed)
+        assertFalse(model.state.value.nameRejected)
+        model.onEvent(HomeEvent.ClearErrors)
+        assertFalse(model.state.value.addFailed)
+        source.refused = true
+        model.onEvent(HomeEvent.Add(" "))
+        assertTrue(model.state.value.nameRejected)
+        assertFalse(model.state.value.addFailed)
+        model.onEvent(HomeEvent.Add("Anna"))
+        assertFalse(model.state.value.addFailed)
     }
 
     @Test

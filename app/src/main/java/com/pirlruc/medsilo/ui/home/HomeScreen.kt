@@ -63,6 +63,9 @@ fun HomeScreen(
         if (state.deleteFailed) {
             Text(stringResource(R.string.home_delete_failed), color = MaterialTheme.colorScheme.error)
         }
+        if (state.addFailed) {
+            Text(stringResource(R.string.home_add_failed), color = MaterialTheme.colorScheme.error)
+        }
         // The notices scroll with the list, so people stay reachable at a large font size.
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (openedInstead) {
@@ -120,7 +123,7 @@ fun HomeScreen(
 /** The name shown for the person whose records are open. */
 @Composable
 internal fun activePersonName(state: HomeUiState): String {
-    val active = state.people.firstOrNull { it.id == state.activeId }
+    val active = state.people.firstOrNull { it.id == (state.openId ?: state.activeId) }
     return if (active == null) stringResource(R.string.person_me) else personName(active)
 }
 

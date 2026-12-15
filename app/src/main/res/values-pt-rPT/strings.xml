@@ -48,6 +48,7 @@
     <string name="home_delete">Eliminar</string>
     <string name="home_delete_body">Os registos e a chave são removidos deste dispositivo. Não é possível anular.</string>
     <string name="home_delete_failed">Não foi possível eliminar esta pessoa.</string>
+    <string name="home_add_failed">Não foi possível guardar esta pessoa. Nada foi adicionado. Tente novamente.</string>
     <string name="home_delete_title">Eliminar esta pessoa?</string>
     <string name="home_finish_delete">Concluir eliminação</string>
     <string name="home_name_rejected">Introduza um nome que ainda não esteja em uso.</string>

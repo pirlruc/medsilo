@@ -208,6 +208,27 @@ class MedsiloScreensTest {
     }
 
     @Test
+    fun aTypedNameIsNotKeptInTheSavedState() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { MedsiloTheme { HomeScreen(HomeUiState(people = listOf(PersonRegistry.owner())), {}, {}, {}) } }
+        compose.onNodeWithText(text(R.string.home_add_person)).performClick()
+        compose.onNodeWithText(text(R.string.home_person_name)).performTextInput("Bob")
+        compose.onNodeWithText("Bob").assertExists()
+        restoration.emulateSavedInstanceStateRestore()
+        // The dialog is still open, and the field is empty again.
+        compose.onNodeWithText(text(R.string.home_person_name)).assertExists()
+        compose.onNodeWithText("Bob").assertDoesNotExist()
+    }
+
+    @Test
+    fun aFailedAddShowsTheStorageMessageAndNotTheUsedNameMessage() {
+        val state = HomeUiState(people = listOf(PersonRegistry.owner()), addFailed = true)
+        compose.setContent { MedsiloTheme { HomeScreen(state, {}, {}, {}) } }
+        compose.onNodeWithText(text(R.string.home_add_failed)).assertExists()
+        compose.onNodeWithText(text(R.string.home_name_rejected)).assertDoesNotExist()
+    }
+
+    @Test
     fun deleteAsksForConfirmationAndUnavailableRowsOfferFinishDelete() {
         val calls = mutableListOf<HomeEvent>()
         val state = HomeUiState(
@@ -268,7 +289,7 @@ class MedsiloScreensTest {
     fun appShowsSetupFirstAndOpensHomeAfterUnlock() {
         val prefs = application.getSharedPreferences("app-test", android.content.Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
-        val container = com.pirlruc.medsilo.AppContainer(application, prefs, { _, _ ->
+        val container = com.pirlruc.medsilo.AppContainer(application, prefs, { _, _, _ ->
             androidx.room.Room.inMemoryDatabaseBuilder(application, com.pirlruc.medsilo.data.local.MedsiloDatabase::class.java)
                 .allowMainThreadQueries()
                 .build()

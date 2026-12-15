@@ -29,12 +29,15 @@ import com.pirlruc.medsilo.ui.home.activePersonName
 import com.pirlruc.medsilo.ui.lock.AppLockGate
 import com.pirlruc.medsilo.ui.lock.LockViewModel
 import com.pirlruc.medsilo.ui.records.RecordsHostAt
+import com.pirlruc.medsilo.ui.records.personTitle
 import com.pirlruc.medsilo.ui.records.recordsSession
 import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
 import com.pirlruc.medsilo.ui.settings.SettingsRoute
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun MedsiloApp(container: AppContainer, reminderTaps: Flow<String> = emptyFlow()) {
@@ -48,12 +51,29 @@ fun MedsiloApp(container: AppContainer, reminderTaps: Flow<String> = emptyFlow()
                 viewModel(factory = HomeViewModel.factory(container)),
                 container.reminders::personFor,
                 records = { name, back, today ->
-                    RecordsHostAt(container.recordsSession(), name, { active -> lock.setExternalUiActive(active) }, back, today)
+                    OpenPersonRecords(container, name, { active -> lock.setExternalUiActive(active) }, back, today)
                 },
                 reminders = container.reminderAccess,
             )
         }
     }
+}
+
+/**
+ * The records of the person whose database is open now. Their name comes from the open session's own person id, never from a
+ * list read earlier; [fallbackName] is shown only while the records are locked and there is no session.
+ */
+@Composable
+internal fun OpenPersonRecords(
+    container: AppContainer,
+    fallbackName: String,
+    externalUi: (Boolean) -> Unit,
+    onBack: () -> Unit,
+    openToday: Boolean,
+) {
+    val session = container.recordsSession()
+    val title = if (session == null) fallbackName else remember(session.key) { container.personTitle(session.personId) }
+    RecordsHostAt(session, title, externalUi, onBack, openToday)
 }
 
 /** The records section for the person named [personName]; [onBack] returns home. */
@@ -70,6 +90,13 @@ internal fun UnlockedApp(
     records: RecordsSection,
     reminders: ReminderAccessPort? = null,
 ) {
+    // Unlock may open another person than before, and this model outlives a lock: read it again at every unlock, before use.
+    val unlockedFlow = remember(lock) { lock.state.map { it.unlocked }.distinctUntilChanged() }
+    val unlocked by unlockedFlow.collectAsStateWithLifecycle(remember(lock) { lock.state.value.unlocked })
+    val readAt = remember(unlocked) {
+        home.refresh()
+        unlocked
+    }
     var screen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
     var openToday by rememberSaveable { mutableStateOf(false) }
     var routed by rememberSaveable { mutableIntStateOf(0) }
@@ -77,7 +104,11 @@ internal fun UnlockedApp(
     var openedFor by rememberSaveable { mutableStateOf<String?>(null) }
     // A restored records section can meet another person: unlock opens the first one whose records are intact. Their
     // records must not appear under screens the app was showing for someone else, so this starts on home and says who is open.
-    var openedInstead by remember { mutableStateOf(screen == AppScreen.RECORDS && openedFor != home.state.value.activeId) }
+    // The open vault decides who is open: null (nothing open) is not "another person".
+    var openedInstead by remember(readAt) {
+        val openId = home.state.value.openId
+        mutableStateOf(screen == AppScreen.RECORDS && openId != null && openedFor != openId)
+    }
     val shown = if (openedInstead) AppScreen.HOME else screen
     val show = { target: AppScreen ->
         openedInstead = false

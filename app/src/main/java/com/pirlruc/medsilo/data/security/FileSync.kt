@@ -25,8 +25,11 @@ internal object PosixSync : StorageSync {
         FileChannel.open(path.toPath(), StandardOpenOption.READ).use { it.force(true) }
         true
     } catch (error: IOException) {
-        path.isDirectory && refusedAsInvalid(error)
+        countsAsDone(path, error)
     }
+
+    /** True only for a directory that refused fsync as an invalid argument. A missing, unreadable or failing path is a failure. */
+    internal fun countsAsDone(path: File, error: IOException): Boolean = path.isDirectory && refusedAsInvalid(error)
 
     private fun refusedAsInvalid(error: IOException): Boolean = error.message.orEmpty().let { "EINVAL" in it || "Invalid argument" in it }
 }
