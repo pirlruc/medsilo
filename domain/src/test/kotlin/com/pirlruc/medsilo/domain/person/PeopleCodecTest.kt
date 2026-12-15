@@ -15,10 +15,18 @@ class PeopleCodecTest {
     private val header = PeopleCodec.HEADER
 
     @Test
-    fun aLabelInDecomposedFormIsNotReadAsWrittenByTheApp() {
-        // The app only writes composed labels, so a decomposed one is not its own and the whole value is unreadable.
-        assertNull(PeopleCodec.decode("$header\nP|$a|Joa\u0303o\n"))
-        assertEquals("Jo\u00E3o", PeopleCodec.decode("$header\nP|$a|Jo\u00E3o\n")?.single()?.label)
+    fun aLabelInAnotherUnicodeFormStillDecodesAsStored() {
+        // Reading follows the frozen v1 rule, not the input normalizer: a decomposed label does not spoil the whole registry.
+        val rows = PeopleCodec.decode("$header\nP|$a|Joa\u0303o\nP|$b|Jo\u00E3o\n")
+        assertEquals(listOf("Joa\u0303o", "Jo\u00E3o"), rows?.map { it.label })
+    }
+
+    @Test
+    fun aGoldenRegistryDecodesInEveryFutureVersion() {
+        val golden = "medsilo.people.v1\nP|0123456789abcdef|Maria\nP|fedcba9876543210|Jo\u00E3o | Silva\nP|00ff00ff00ff00ff|\u674E\u96F7\n"
+        val rows = PeopleCodec.decode(golden)
+        assertEquals(listOf("Maria", "Jo\u00E3o | Silva", "\u674E\u96F7"), rows?.map { it.label })
+        assertEquals(golden, PeopleCodec.encode(rows!!))
     }
 
     @Test

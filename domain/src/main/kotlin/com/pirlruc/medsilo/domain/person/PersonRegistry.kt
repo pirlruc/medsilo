@@ -14,6 +14,13 @@ object PersonRegistry {
     /** Label of the owner row. The screens show their own localized "Me". */
     const val OWNER_LABEL: String = "Me"
 
+    /**
+     * What the owner is called in every language the app is translated into ("Me" in English, "Eu" in European Portuguese).
+     * No other person may take any of them, whatever the language is when the name is typed. A test keeps this set equal to
+     * the `person_me` string of every translation.
+     */
+    val OWNER_LABELS: Set<String> = setOf(OWNER_LABEL, "Eu")
+
     /** The owner, who is never listed in the encoded registry. */
     fun owner(): PersonRecord = PersonRecord(DEFAULT_ID, DEFAULT_FILE, OWNER_LABEL)
 

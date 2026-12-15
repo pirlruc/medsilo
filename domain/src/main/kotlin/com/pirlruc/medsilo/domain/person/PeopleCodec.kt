@@ -23,7 +23,7 @@ object PersonNames {
 /**
  * Text form of the registry of people, sealed in the `lock.people` slot:
  * a header line, then one `P|<id>|<label>` line per person. The owner is not listed, and the label is the last field, so it
- * may hold `|`. Decoding is strict: one bad line, a repeated id or another header makes the whole value unreadable.
+ * may hold `|`. Decoding is strict, against a frozen label rule that does not follow the input normalizer: one bad line, a repeated id or another header makes the whole value unreadable.
  */
 object PeopleCodec {
     const val HEADER: String = "medsilo.people.v1"
@@ -53,7 +53,15 @@ object PeopleCodec {
         if (parts.size != 3 || parts[0] != ROW) return null
         val id = parts[1]
         val label = parts[2]
-        if (!PersonIds.isValid(id) || PersonNames.normalize(label) != label) return null
+        if (!PersonIds.isValid(id) || !validLabel(label)) return null
         return PersonRecord(id, PersonRegistry.fileName(id), label)
     }
+
+    /**
+     * The label rule of format v1, frozen: trimmed, no control characters, 1 to [PersonNames.MAX_LENGTH] UTF-16 units. It does
+     * not depend on [PersonNames.normalize], so a later change to the input rules (or a label in another Unicode form) cannot
+     * make a stored registry unreadable. Composing to NFC happens when a name is created, never when one is read.
+     */
+    private fun validLabel(label: String): Boolean =
+        label.isNotEmpty() && label.length <= PersonNames.MAX_LENGTH && label == label.trim() && label.none { Character.isISOControl(it) }
 }
