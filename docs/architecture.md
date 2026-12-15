@@ -45,6 +45,10 @@ Reminders must fire while the vault is closed, so they do not read the SQLCipher
 
 Taken and Skip while locked are queued (a full queue refuses the append) and drained into the database after unlock. Rules carry the person id so that prune and delete can map an alias back to a person. WorkManager is not used. See [data-handling.md](data-handling.md#reminders-while-locked) for the privacy rules R1-R8.
 
+## Who is open
+
+The open vault (`AppContainer.openVault()`) is the single source of the person on screen. `RecordsSession` carries its `personId`, the records title is built from it (`personTitle`), the "another person is open" check compares the section's saved id with it, and `HomeViewModel` reads it again at every unlock, because that model outlives a lock and unlock may open someone else than before (the active person is damaged, or their records are missing). Unlock tries the active person, then the owner, then the others, and moves on when a database cannot be opened; the stored choice is never changed by that.
+
 ## Planned data model
 
 `Person`, `Record` (EXAM, CONSULTATION, SICK_LEAVE, LAB_PANEL, VACCINE, OTHER), `Attachment`, `LabResult`, `Analyte`, `GlucoseReading`, `Measurement`, `Medication`, `DoseSchedule`, `DoseLog`, `StockEvent`, `Appointment`, `EmergencyInfo`. Room 2 with `@Upsert`, exported schemas and AutoMigrations (APP-SQL-001).

@@ -20,7 +20,7 @@ Only what you add or import, for each person you set up:
 
 ## How it is protected
 
-- Each person has one encrypted database. Attachments are encrypted files. Files and keys are named by a random code, never by a name; the names you give people are kept encrypted (not stored in clear from version 0.5.1).
+- Each person has one encrypted database. Attachments are encrypted files. Files and keys are named by a random code, never by a name; the names you give people are kept encrypted (not stored in clear from version 0.5.1). Versions 0.5.0 and earlier kept the names in a plain file; if you install a newer version over them, the app refuses to open that data, leaves the file as it is and shows an explanation, and the file stays until you uninstall MedSilo.
 - The keys are protected by your PIN and by your recovery code. If you turn on fingerprint or face unlock, a key held in the Android Keystore protects them too.
 - The app locks after a short time away and wipes the open keys from memory when it locks.
 - Screens that show health data block screenshots and screen recording.
@@ -64,4 +64,4 @@ The privacy-policy link in MedSilo opens this page in your browser. That is your
 
 If this policy changes, the new text replaces this page and the date below changes. Questions and reports go to the [issue tracker](https://github.com/pirlruc/medsilo/issues). Do not put health data in an issue.
 
-Last updated: 2026-12-11.
+Last updated: 2026-12-12.
