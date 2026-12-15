@@ -64,4 +64,4 @@ The privacy-policy link in MedSilo opens this page in your browser. That is your
 
 If this policy changes, the new text replaces this page and the date below changes. Questions and reports go to the [issue tracker](https://github.com/pirlruc/medsilo/issues). Do not put health data in an issue.
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-15.
