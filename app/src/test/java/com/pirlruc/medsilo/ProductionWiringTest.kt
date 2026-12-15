@@ -1,12 +1,14 @@
 package com.pirlruc.medsilo
 
 import android.app.Application
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.pirlruc.medsilo.data.security.CredentialKeys
 import com.pirlruc.medsilo.data.security.FakeAndroidKeyStore
 import com.pirlruc.medsilo.data.security.StorageSync
 import java.io.File
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,5 +68,25 @@ class ProductionWiringTest {
         val container = AppContainer(application)
         assertTrue(container.keyring.provision("1234", "ABCD-1234-EFGH-5678"))
         assertTrue(container.keyring.isProvisioned())
+    }
+
+    @Test
+    fun theProductionBuilderRefusesToCreateTablesOverAttachmentsAndChangesNothing() {
+        val file = application.getDatabasePath("medsilo-0123456789abcdef.db").also { checkNotNull(it.parentFile).mkdirs() }
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { it.execSQL("PRAGMA user_version = 0") }
+        val bin = File(application.noBackupFilesDir, "attachments/0123456789abcdef/123e4567-e89b-42d3-a456-426614174000.bin")
+        checkNotNull(bin.parentFile).mkdirs()
+        bin.writeText("ciphertext")
+        val bytes = file.readBytes()
+        assertTrue("the file must hold a header", bytes.isNotEmpty())
+        val guard = CreateGuard { bin.exists() }
+        val database = medsiloDatabase(application, file.name, FrameworkSQLiteOpenHelperFactory(), guard)
+        val outcome = runCatching { database.openHelper.writableDatabase }
+        database.close()
+        assertTrue("the open must throw", outcome.isFailure)
+        assertTrue("the guard must have been called by Room", guard.created)
+        assertArrayEquals(bytes, file.readBytes())
+        assertEquals("ciphertext", bin.readText())
+        assertFalse(File(file.path + "-wal").exists())
     }
 }

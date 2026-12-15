@@ -1,6 +1,7 @@
 package com.pirlruc.medsilo
 
 import android.app.Application
+import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.SystemClock
@@ -8,6 +9,7 @@ import android.provider.Settings
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
 import com.pirlruc.medsilo.data.MedicationRepository
 import com.pirlruc.medsilo.data.PersonProfileRepository
 import com.pirlruc.medsilo.data.ReadingRepository
@@ -93,6 +95,32 @@ internal class CreateGuard(private val hasAttachments: () -> Boolean) : RoomData
         check(!hasAttachments()) { "A new database cannot own existing attachments." }
     }
 }
+
+/** Why [AppContainer.createPerson] did or did not add a person. */
+sealed interface PersonCreation {
+    /** The person was added: key slot and registry row are written and synced. */
+    data class Created(val person: PersonRecord) : PersonCreation
+
+    /** The name is empty, too long, or the same as another person's or the owner's, in any language of the app. */
+    data object NameRefused : PersonCreation
+
+    /** The name was fine but storage failed. The step was undone; only when the undo failed too does the person stay in the list. */
+    data object StorageFailed : PersonCreation
+}
+
+/**
+ * The production Room builder for one person's database. [helperFactory] is SQLCipher's in the app; [guard] is registered as a
+ * Room callback, which is what stops a header-only database from being filled with tables over existing attachments.
+ */
+internal fun medsiloDatabase(
+    context: Context,
+    fileName: String,
+    helperFactory: SupportSQLiteOpenHelper.Factory,
+    guard: RoomDatabase.Callback,
+): MedsiloDatabase = Room.databaseBuilder(context, MedsiloDatabase::class.java, fileName)
+    .openHelperFactory(helperFactory)
+    .addCallback(guard)
+    .build()
 
 /** One opened database's vault and the repositories built on it. They share the vault, so one lock cancels them all. */
 internal class OpenVault(
@@ -229,12 +257,7 @@ class AppContainer internal constructor(
     internal constructor(application: Application, storageSync: StorageSync) : this(
         application,
         SecurePreferences.open(application, CredentialKeys.FILE),
-        { fileName, passphrase, guard ->
-            Room.databaseBuilder(application, MedsiloDatabase::class.java, fileName)
-                .openHelperFactory(SupportOpenHelperFactory(passphrase))
-                .addCallback(guard)
-                .build()
-        },
+        { fileName, passphrase, guard -> medsiloDatabase(application, fileName, SupportOpenHelperFactory(passphrase), guard) },
         PrefsFileSync(File(application.dataDir, "shared_prefs"), CredentialKeys.FILE, storageSync)::sync,
         BiometricMasterWrap(KeystoreBiometricCipherSource()),
     )
@@ -282,34 +305,25 @@ class AppContainer internal constructor(
 
     /**
      * Adds a person while unlocked and the registry is readable: one commit holds the key slot and the row, then the file and
-     * its directory are synced. Null when the name is refused or a step fails; a failed step is undone, and only when that undo
-     * cannot be written either does the person stay (see [Keyring.addPerson]). The id is random and proven
-     * free of rows, key slots, database files and attachment directories.
+     * its directory are synced. The answer says why nothing was created: [PersonCreation.NameRefused] for the name alone,
+     * [PersonCreation.StorageFailed] for anything else. A failed step is undone, and only when that undo cannot be written
+     * either does the person stay (see [Keyring.addPerson]); the answer is still [PersonCreation.StorageFailed] then. The id is
+     * random and proven free of rows, key slots, database files and attachment directories.
      */
     @Synchronized
-    fun createPerson(name: String): PersonRecord? {
+    fun createPerson(name: String): PersonCreation {
         val ready = peopleState() as? PeopleState.Ready
         val label = PersonNames.normalize(name)
-        if (ready == null || label == null || !keyring.isOpen() || installState() != InstallState.READY) return null
-        if (nameTaken(label, ready.rows)) return null
+        if (label == null || ready != null && nameTaken(label, ready.rows)) return PersonCreation.NameRefused
+        if (ready == null || !keyring.isOpen() || installState() != InstallState.READY) return PersonCreation.StorageFailed
         val id = PersonIds.fresh(random) { taken(it, ready.rows) }
         val record = PersonRecord(id, PersonRegistry.fileName(id), label)
-        val bytes = PeopleCodec.encode(ready.rows + record)?.toByteArray(Charsets.UTF_8) ?: return null
-        return record.takeIf { keyring.addPerson(id, bytes) }
+        val bytes = PeopleCodec.encode(ready.rows + record)?.toByteArray(Charsets.UTF_8) ?: return PersonCreation.StorageFailed
+        return if (keyring.addPerson(id, bytes)) PersonCreation.Created(record) else PersonCreation.StorageFailed
     }
 
-    /**
-     * True when [name] is empty, too long, or the same as another person's name or the owner's ("Me", in the app's language
-     * too). When [createPerson] then says no, the cause is the name and not the storage.
-     */
-    fun nameRefused(name: String): Boolean {
-        val label = PersonNames.normalize(name)
-        val rows = (peopleState() as? PeopleState.Ready)?.rows.orEmpty()
-        return label == null || nameTaken(label, rows)
-    }
-
-    private fun nameTaken(label: String, rows: List<PersonRecord>): Boolean = rows.any { PersonNames.same(it.label, label) } ||
-        listOf(PersonRegistry.OWNER_LABEL, application.getString(R.string.person_me)).any { PersonNames.same(it, label) }
+    private fun nameTaken(label: String, rows: List<PersonRecord>): Boolean =
+        rows.any { PersonNames.same(it.label, label) } || PersonRegistry.OWNER_LABELS.any { PersonNames.same(it, label) }
 
     private fun taken(id: String, rows: List<PersonRecord>): Boolean =
         rows.any { it.id == id } || keyring.hasPerson(id) || databaseFiles(id).any { it.exists() } || attachmentStore.hasDirectory(id)
@@ -341,6 +355,7 @@ class AppContainer internal constructor(
      */
     @Synchronized
     private fun finishDelete(id: String): Boolean = !isInUse(id) &&
+        retiredFor(id).all { it.isCompleted } &&
         listOf<Pair<PersonStep, () -> Boolean>>(
             PersonStep.KEY_REMOVED to { keyring.removePerson(id) },
             PersonStep.REMINDERS_REMOVED to { reminders.removePerson(id) },
@@ -351,7 +366,8 @@ class AppContainer internal constructor(
 
     /**
      * True when [id] was opened again between leaving them and the key removal. Their files must not go from under a
-     * session; the delete is then repeated.
+     * session; the delete is then repeated. A session that was opened and left again meanwhile is caught by the check on
+     * [retiredFor] in [finishDelete]: its work is not finished, so nothing may still write for this person.
      */
     private fun isInUse(id: String): Boolean = personSelection.id == id || openVault?.personId == id
 
@@ -396,18 +412,34 @@ class AppContainer internal constructor(
     private fun scope(): CoroutineScope = CoroutineScope(vaultJob + vaultDispatcher)
 
     /**
-     * Makes [id] the active person and opens their database when unlocked. The lock stays as it is. False when the
-     * person is unknown, or when the database could not be opened: then it is closed and selecting the same person again retries.
+     * Makes [id] the active person and opens their database when unlocked. The lock stays as it is. The stored choice is
+     * written only after the open succeeded. False when the person is unknown, their records are not intact, or the open or
+     * the write failed: then nothing has changed, the person who was open is open again and selecting [id] again retries.
      */
     @Synchronized
     fun switchPerson(id: String): Boolean {
         if (!PersonRegistry.contains(people(), id) || !keyring.hasPerson(id) || !recordsIntact(id)) return false
         if (id == personSelection.id) return database != null || !keyring.isOpen() || openOrClose()
+        val previous = personSelection.id
         val wasOpen = database != null
+        val switched = changePerson(id, wasOpen)
+        if (!switched) restoreAfterFailedSwitch(previous, wasOpen)
+        return switched
+    }
+
+    /** Closes the open person, selects [id], opens them when unlocked, and only then stores the choice. */
+    private fun changePerson(id: String, wasOpen: Boolean): Boolean {
         closeDatabaseHandle()
         personSelection.id = id
-        if (!credentials.edit().putString(ACTIVE_PERSON, id).commitObserved()) return false
-        return !(wasOpen || keyring.isOpen()) || openOrClose()
+        val opened = !(wasOpen || keyring.isOpen()) || openOrClose()
+        return opened && credentials.edit().putString(ACTIVE_PERSON, id).commitObserved()
+    }
+
+    /** Puts the selection back and reopens the person who was open, so a refused tap leaves the screen as it was. */
+    private fun restoreAfterFailedSwitch(previous: String, wasOpen: Boolean) {
+        closeDatabaseHandle()
+        personSelection.id = previous
+        if (wasOpen) openOrClose()
     }
 
     /** True when the database opened. Any failure (a migration, a damaged file) ends closed instead of crashing the caller. */

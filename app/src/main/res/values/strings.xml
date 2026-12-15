@@ -48,7 +48,7 @@
     <string name="home_delete">Delete</string>
     <string name="home_delete_body">Their records and key are removed from this device. This cannot be undone.</string>
     <string name="home_delete_failed">Could not delete this person.</string>
-    <string name="home_add_failed">Could not save this person. Nothing was added. Try again.</string>
+    <string name="home_add_failed">Could not save this person. Check the list, then try again.</string>
     <string name="home_delete_title">Delete this person?</string>
     <string name="home_finish_delete">Finish delete</string>
     <string name="home_name_rejected">Enter a name that is not already in use.</string>

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.pirlruc.medsilo.AppContainer
+import com.pirlruc.medsilo.PersonCreation
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.domain.person.PersonRecord
@@ -82,7 +83,7 @@ class OpenPersonTest {
     @Test
     fun anExpiredSessionAndARecreatedActivityNeverShowOwnersRecordsUnderAnotherName() {
         setUpApp()
-        val maria = checkNotNull(container.createPerson("Maria"))
+        val maria = (container.createPerson("Maria") as PersonCreation.Created).person
         val home = HomeViewModel(ContainerPeople(container)) // kept over the recreation, as a view model is
         val tester = StateRestorationTester(compose)
         showApp(tester, home)
@@ -103,7 +104,7 @@ class OpenPersonTest {
     @Test
     fun anotherPersonOpenedAtAnUnlockThatKeepsTheScreenComposedIsNeverShownUnderTheOldName() {
         setUpApp()
-        val maria = checkNotNull(container.createPerson("Maria"))
+        val maria = (container.createPerson("Maria") as PersonCreation.Created).person
         val tester = StateRestorationTester(compose)
         showApp(tester, HomeViewModel(ContainerPeople(container)))
         compose.onNodeWithText("Maria").performClick()
@@ -124,7 +125,7 @@ class OpenPersonTest {
     @Test
     fun theTitleComesFromTheSessionsOwnPersonAndNotFromTheNameItWasGiven() {
         setUpApp()
-        checkNotNull(container.createPerson("Maria"))
+        (container.createPerson("Maria") as PersonCreation.Created).person
         tester().setContent { MedsiloTheme { OpenPersonRecords(container, "Maria", {}, {}, false) } }
         // The owner's database is open; a stale caller still says "Maria".
         compose.onNodeWithText(recordsTitle(application.getString(R.string.person_me))).assertExists()
@@ -134,7 +135,7 @@ class OpenPersonTest {
     @Test
     fun theSessionNamesTheOpenPersonAndTheTitleUsesTheirLabel() {
         setUpApp()
-        val maria = checkNotNull(container.createPerson("Maria"))
+        val maria = (container.createPerson("Maria") as PersonCreation.Created).person
         assertEquals("default", checkNotNull(container.recordsSession()).personId)
         assertTrue(container.switchPerson(maria.id))
         val session = checkNotNull(container.recordsSession())

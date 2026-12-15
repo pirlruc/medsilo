@@ -31,6 +31,9 @@ import com.pirlruc.medsilo.reminder.FakePresenter
 import com.pirlruc.medsilo.reminder.ReadResult
 import com.pirlruc.medsilo.reminder.ReminderRig
 import com.pirlruc.medsilo.reminder.ReminderStore
+import com.pirlruc.medsilo.ui.home.ContainerPeople
+import com.pirlruc.medsilo.ui.home.HomeEvent
+import com.pirlruc.medsilo.ui.home.HomeViewModel
 import com.pirlruc.medsilo.ui.records.recordsSession
 import java.io.File
 import java.time.Instant
@@ -47,6 +50,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -76,6 +80,7 @@ class AppContainerTest {
     private val databases = mutableListOf<MedsiloDatabase>()
     private var failOpen = false
     private val failFiles = mutableSetOf<String>()
+    private val failAfterOpen = mutableSetOf<String>()
     private var onDisk = false
     private val recovery = "ABCD-1234-EFGH-5678"
 
@@ -150,6 +155,7 @@ class AppContainerTest {
         } else {
             Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java)
         }
+        if (fileName in failAfterOpen) builder.addCallback(DropProfileTable)
         builder.addCallback(guard).allowMainThreadQueries().build().also { databases += it }
     }, credentialSync = { syncOk }, storage = storage, vaultDispatcher = dispatcher, remindersFactory = { keyring -> engine(keyring::hasPerson) }, afterStep = { step ->
         if (step == stopAt) throw Killed()
@@ -160,7 +166,7 @@ class AppContainerTest {
 
     private fun unlocked(dispatcher: CoroutineDispatcher = Dispatchers.IO): AppContainer = container(dispatcher).also { assertTrue(it.keyring.provision("1234", recovery)) }
 
-    private fun AppContainer.add(name: String): PersonRecord = checkNotNull(createPerson(name))
+    private fun AppContainer.add(name: String): PersonRecord = (createPerson(name) as PersonCreation.Created).person
 
     /** A new process over the same files: a fresh container, unlocked with the PIN. */
     private fun restarted(dispatcher: CoroutineDispatcher = Dispatchers.Unconfined): AppContainer = container(dispatcher).also {
@@ -228,7 +234,7 @@ class AppContainerTest {
     @Test
     fun createPersonNeedsAnOpenKeyringAndARandomIdThatNeverShowsTheName() {
         val locked = container()
-        assertNull(locked.createPerson("Anna"))
+        assertEquals(PersonCreation.StorageFailed, locked.createPerson("Anna"))
         val container = unlocked()
         val anna = container.add("Anna")
         assertEquals("Anna", anna.label)
@@ -236,10 +242,10 @@ class AppContainerTest {
         assertEquals("medsilo-${anna.id}.db", anna.fileName)
         assertTrue(container.isAvailable(anna.id))
         assertEquals(listOf("default", anna.id), container.people().map { it.id })
-        assertNull(container.createPerson("Anna"))
-        assertNull(container.createPerson("ANNA"))
-        assertNull(container.createPerson("  "))
-        assertNull(container.createPerson("x".repeat(61)))
+        assertEquals(PersonCreation.NameRefused, container.createPerson("Anna"))
+        assertEquals(PersonCreation.NameRefused, container.createPerson("ANNA"))
+        assertEquals(PersonCreation.NameRefused, container.createPerson("  "))
+        assertEquals(PersonCreation.NameRefused, container.createPerson("x".repeat(61)))
         assertEquals("Ana Maria", container.add("Ana\nMaria").label)
         assertEquals("李雷", container.add("李雷").label)
         assertEquals("!!!", container.add("!!!").label)
@@ -250,12 +256,12 @@ class AppContainerTest {
         val container = unlocked()
         val before = container.people()
         commitFails = true
-        assertNull(container.createPerson("Bob"))
+        assertEquals(PersonCreation.StorageFailed, container.createPerson("Bob"))
         commitFails = false
         assertEquals(before, container.people())
         assertEquals(before, restarted().people())
         assertEquals(setOf("lock.pin", "lock.recovery", "vault.default", "lock.people"), PrefsSlotStore(prefs) { true }.names())
-        assertTrue(container.createPerson("Bob") != null)
+        assertTrue(container.createPerson("Bob") is PersonCreation.Created)
     }
 
     @Test
@@ -263,7 +269,7 @@ class AppContainerTest {
         val container = unlocked()
         val before = container.people()
         syncOk = false
-        assertNull(container.createPerson("Bob"))
+        assertEquals(PersonCreation.StorageFailed, container.createPerson("Bob"))
         syncOk = true
         assertEquals(before, container.people())
         assertEquals(before, restarted().people())
@@ -322,21 +328,21 @@ class AppContainerTest {
     }
 
     @Test
-    fun aPersonWhoseFileWillNotOpenEndsClosedAndTheNextSwitchOpens() {
+    fun aPersonWhoseFileWillNotOpenLeavesThePreviousPersonOpenAndTheChoiceUnchanged() {
         val container = unlocked()
         container.openDatabase()
         val anna = container.add("Anna")
         failFiles += anna.fileName
         assertFalse(container.switchPerson(anna.id))
-        assertFalse(container.isDatabaseOpen())
-        assertTrue(container.keyring.isOpen())
-        assertTrue(runCatching { container.records }.exceptionOrNull() is IllegalStateException)
-        assertNull(container.openVault())
-        assertNull(container.recordsSession())
-        assertTrue(opened.last().second.all { it == 0.toByte() })
+        // The failed open was cleaned up (its key zeroed), and the owner is open again as before the tap.
+        assertEquals(listOf("medsilo.db", anna.fileName, "medsilo.db"), opened.map { it.first })
+        assertTrue(opened[1].second.all { it == 0.toByte() })
+        assertTrue(container.isDatabaseOpen())
+        assertEquals("default", container.openVault()?.personId)
+        assertEquals("default", container.personSelection.id)
+        assertEquals(null, prefs.getString("active_person", null))
         assertTrue(container.switchPerson("default"))
         assertTrue(container.isDatabaseOpen())
-        assertEquals("medsilo.db", opened.last().first)
     }
 
     @Test
@@ -351,7 +357,8 @@ class AppContainerTest {
         assertTrue(container.switchPerson(anna.id))
         assertTrue(container.isDatabaseOpen())
         assertTrue(container.switchPerson(anna.id))
-        assertEquals(listOf("medsilo.db", anna.fileName, anna.fileName, anna.fileName), opened.map { it.first })
+        val reopened = listOf("medsilo.db", anna.fileName)
+        assertEquals(reopened + reopened + reopened, opened.map { it.first })
     }
 
     @Test
@@ -575,7 +582,7 @@ class AppContainerTest {
         val container = unlocked()
         val source = com.pirlruc.medsilo.ui.home.ContainerPeople(container)
         assertEquals("default", source.activeId())
-        val anna = checkNotNull(source.create("Anna"))
+        val anna = (source.create("Anna") as PersonCreation.Created).person
         assertEquals(listOf("default", anna.id), source.people().map { it.id })
         assertTrue(source.available(anna.id))
         assertFalse(source.unreadable())
@@ -842,7 +849,7 @@ class AppContainerTest {
         val again = restarted()
         FileFixtures.write(File(storage.attachments, "stranger/a.bin"), "x")
         val before = filesOf(storage.attachments, directory, credentialFile)
-        assertNull(again.createPerson("Bob"))
+        assertEquals(PersonCreation.StorageFailed, again.createPerson("Bob"))
         assertFalse(again.deletePerson(maria.id))
         again.startupSweep()
         runBlocking { again.joinVault() }
@@ -895,7 +902,7 @@ class AppContainerTest {
         assertEquals(InstallState.OLD_INSTALL, fresh.installState())
         fresh.startupSweep()
         runBlocking { fresh.joinVault() }
-        assertNull(fresh.createPerson("Maria"))
+        assertEquals(PersonCreation.StorageFailed, fresh.createPerson("Maria"))
         assertFalse(fresh.keyring.provision("4321", recovery))
         assertTrue(runCatching { fresh.openDatabase() }.isFailure)
         assertTrue(opened.isEmpty())
@@ -1222,7 +1229,7 @@ class AppContainerTest {
         val again = restarted()
         again.openDatabase()
         assertTrue(again.isDatabaseOpen())
-        assertTrue(again.createPerson("Maria") != null)
+        assertTrue(again.createPerson("Maria") is PersonCreation.Created)
         again.closeDatabase()
         val person = again.people().last()
         // Killed between creating a person and opening them.
@@ -1418,14 +1425,162 @@ class AppContainerTest {
     }
 
     @Test
+    fun deleteRefusesWhenThePersonWasOpenedAndLeftAgainWhileItWaited() {
+        val container = unlocked()
+        val anna = container.add("Anna")
+        assertTrue(container.switchPerson(anna.id))
+        val release1 = CountDownLatch(1)
+        CoroutineScope(container.vaultJob + Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                release1.await()
+            }
+        }
+        assertTrue(container.switchPerson("default"))
+        var deleted: Boolean? = null
+        val thread = Thread { deleted = container.deletePerson(anna.id) }.apply { start() }
+        Thread.sleep(300)
+        assertTrue("delete should still wait for her first session", thread.isAlive)
+        // Another caller opens her again and leaves her while delete waits: that second session is not joined.
+        assertTrue(container.switchPerson(anna.id))
+        val release2 = CountDownLatch(1)
+        val wrote = CountDownLatch(1)
+        val late = File(storage.attachments, "${anna.id}/123e4567-e89b-42d3-a456-426614174001.bin")
+        CoroutineScope(container.vaultJob + Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                release2.await()
+                FileFixtures.write(late, "ciphertext")
+                wrote.countDown()
+            }
+        }
+        assertTrue(container.switchPerson("default"))
+        release1.countDown()
+        thread.join(10_000)
+        assertEquals("delete must refuse while her second session still runs", false, deleted)
+        assertTrue(container.keyring.hasPerson(anna.id))
+        assertEquals(listOf("default", anna.id), container.people().map { it.id })
+        release2.countDown()
+        wrote.await()
+        // Repeating is safe, and now nothing is left behind.
+        assertTrue(container.deletePerson(anna.id))
+        assertFalse(late.exists())
+        assertFalse(container.keyring.hasPerson(anna.id))
+    }
+
+    @Test
+    fun whenTheUndoFailsTooTheAnswerIsStorageFailedAndTheHomeScreenDoesNotSayNameInUse() {
+        val container = unlocked(Dispatchers.Unconfined)
+        container.openDatabase()
+        val home = HomeViewModel(ContainerPeople(container))
+        syncOk = false
+        commitFails = true
+        commitsToPass = 1
+        home.onEvent(HomeEvent.Add("Maria"))
+        syncOk = true
+        commitFails = false
+        val state = home.state.value
+        // The person stayed (the undo could not be written) and the screen shows her, with the storage message.
+        assertEquals(listOf("Me", "Maria"), state.people.map { it.label })
+        assertTrue(state.addFailed)
+        assertFalse(state.nameRejected)
+        assertEquals(PersonCreation.NameRefused, container.createPerson("maria"))
+    }
+
+    @Test
+    fun theHomeScreenSaysNameInUseOnlyForARefusedName() {
+        val container = unlocked(Dispatchers.Unconfined)
+        container.openDatabase()
+        val home = HomeViewModel(ContainerPeople(container))
+        home.onEvent(HomeEvent.Add("Me"))
+        assertTrue(home.state.value.nameRejected)
+        assertFalse(home.state.value.addFailed)
+        home.onEvent(HomeEvent.ClearErrors)
+        syncOk = false
+        home.onEvent(HomeEvent.Add("Bob"))
+        syncOk = true
+        assertTrue(home.state.value.addFailed)
+        assertFalse(home.state.value.nameRejected)
+        assertEquals(listOf("Me"), home.state.value.people.map { it.label })
+    }
+
+    @Test
+    fun theOwnersLabelInEveryLanguageIsRefusedWhateverTheCurrentOne() {
+        val container = unlocked()
+        listOf("Me", "me", "Eu", " EU ").forEach { assertEquals(it, PersonCreation.NameRefused, container.createPerson(it)) }
+        assertEquals(1, container.people().size)
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rPT")
+    fun theOwnersLabelInEveryLanguageIsRefusedInPortugueseToo() {
+        val container = unlocked()
+        listOf("Me", "Eu").forEach { assertEquals(it, PersonCreation.NameRefused, container.createPerson(it)) }
+        assertEquals(1, container.people().size)
+    }
+
+    @Test
+    fun aTapOnAPersonWhoseFileExistsButWillNotOpenChangesNothing() {
+        onDisk = true
+        val container = unlocked(Dispatchers.Unconfined)
+        val maria = container.add("Maria")
+        container.openDatabase()
+        // Let the owner's start-up work finish, so closing and reopening her file cannot meet a busy connection.
+        runBlocking { container.joinVault() }
+        headerOnlyDatabase(maria.id)
+        val bin = attachment(maria.id)
+        val before = filesOf(storage.attachments)
+        val mariaBytes = dbFile(maria.id).readBytes()
+        assertEquals(null, prefs.getString("active_person", null))
+        assertFalse(container.switchPerson(maria.id))
+        runBlocking { container.joinVault() }
+        assertTrue("the open person stays open", container.isDatabaseOpen())
+        assertEquals("default", container.openVault()?.personId)
+        assertEquals("default", container.personSelection.id)
+        assertEquals(null, prefs.getString("active_person", null))
+        assertTrue(bin.exists())
+        assertEquals(before, filesOf(storage.attachments))
+        assertArrayEquals(mariaBytes, dbFile(maria.id).readBytes())
+    }
+
+    @Test
+    fun aFallbackCandidateThatFailsAfterItsHandleIsSetIsClosedAndItsKeyZeroedBeforeTheNextOpens() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val maria = container.add("Maria")
+        container.switchPerson(maria.id)
+        container.closeDatabase()
+        failAfterOpen += maria.fileName
+        opened.clear()
+        container.openDatabase()
+        // Her file opened, then her profile row could not be written: the handle was already set when it failed.
+        assertEquals(listOf(maria.fileName, "medsilo.db"), opened.map { it.first })
+        assertEquals("default", container.openVault()?.personId)
+        assertEquals("default", container.personSelection.id)
+        // Opened in order: her first session (closed), her failed attempt, then the owner.
+        assertEquals(3, databases.size)
+        assertFalse("her database must be closed", databases[1].isOpen)
+        assertTrue("her key must be zeroed", opened.first().second.all { it == 0.toByte() })
+        assertEquals(maria.id, prefs.getString("active_person", null))
+    }
+
+    @Test
     fun anotherPersonMayNotBeNamedLikeTheOwnerOrWriteTheSameNameInAnotherUnicodeForm() {
         val container = unlocked()
-        assertNull(container.createPerson("Me"))
-        assertNull(container.createPerson(" me "))
+        assertEquals(PersonCreation.NameRefused, container.createPerson("Me"))
+        assertEquals(PersonCreation.NameRefused, container.createPerson(" me "))
         val composed = container.add("João")
         assertEquals("João", composed.label)
-        assertNull(container.createPerson("João"))
+        assertEquals(PersonCreation.NameRefused, container.createPerson("João"))
         assertEquals(2, container.people().size)
+    }
+}
+
+/** Drops the profile table right after Room validated the schema, so the first write after the open fails. */
+private object DropProfileTable : androidx.room.RoomDatabase.Callback() {
+    override fun onOpen(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TABLE person_profile")
     }
 }
 

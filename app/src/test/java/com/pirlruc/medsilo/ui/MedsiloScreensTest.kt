@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import com.pirlruc.medsilo.PersonCreation
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.lock.LockoutSample
@@ -82,7 +83,7 @@ class MedsiloScreensTest {
 
         override fun activeId(): String = active
 
-        override fun create(name: String): PersonRecord? = fakeAdd(rows, name)?.also { rows += it }
+        override fun create(name: String): PersonCreation = fakeAdd(rows, name)?.also { rows += it }?.let { PersonCreation.Created(it) } ?: PersonCreation.NameRefused
 
         override fun switchTo(id: String): Boolean = switchOk.also { if (it) active = id }
 

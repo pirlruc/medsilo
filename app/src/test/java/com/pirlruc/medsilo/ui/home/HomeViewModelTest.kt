@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.ui.home
 
+import com.pirlruc.medsilo.PersonCreation
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import org.junit.Assert.assertEquals
@@ -29,14 +30,12 @@ class HomeViewModelTest {
 
         override fun unreadable(): Boolean = unreadable
 
-        override fun create(name: String): PersonRecord? {
+        override fun create(name: String): PersonCreation {
             calls++
-            val created = fakeAdd(rows, name) ?: return null
+            val created = fakeAdd(rows, name) ?: return if (refused) PersonCreation.NameRefused else PersonCreation.StorageFailed
             rows += created
-            return created
+            return PersonCreation.Created(created)
         }
-
-        override fun nameRefused(name: String): Boolean = refused
 
         override fun available(id: String): Boolean = id !in missingKeys
 
