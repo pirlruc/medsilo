@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -36,9 +37,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.pirlruc.medsilo.R
+import com.pirlruc.medsilo.calendar.CleanupReport
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.ui.lock.SecureFlagPolicy
+
+/** The error lines at the top of the people list, and the calendar report of the last delete. */
+@Composable
+private fun HomeErrors(state: HomeUiState) {
+    val errors = listOf(
+        state.switchFailed to R.string.lock_open_failed,
+        state.deleteFailed to R.string.home_delete_failed,
+        state.deleteNotFinished to R.string.home_delete_not_finished,
+    )
+    errors.filter { it.first }.forEach { Text(stringResource(it.second), color = MaterialTheme.colorScheme.error) }
+    state.calendarReport?.let { CalendarReportLines(it) }
+    if (state.addFailed) Text(stringResource(R.string.home_add_failed), color = MaterialTheme.colorScheme.error)
+}
 
 /**
  * The people on this phone. [openedInstead] is set when unlock could not open the person whose records were showing and
@@ -57,15 +72,7 @@ fun HomeScreen(
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.home_subtitle), style = MaterialTheme.typography.bodyMedium)
-        if (state.switchFailed) {
-            Text(stringResource(R.string.lock_open_failed), color = MaterialTheme.colorScheme.error)
-        }
-        if (state.deleteFailed) {
-            Text(stringResource(R.string.home_delete_failed), color = MaterialTheme.colorScheme.error)
-        }
-        if (state.addFailed) {
-            Text(stringResource(R.string.home_add_failed), color = MaterialTheme.colorScheme.error)
-        }
+        HomeErrors(state)
         // The notices scroll with the list, so people stay reachable at a large font size.
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (openedInstead) {
@@ -117,6 +124,22 @@ fun HomeScreen(
                 adding = false
             },
         )
+    }
+}
+
+/** What the delete did to the person's calendar events, one line for each count that is not zero. */
+@Composable
+private fun CalendarReportLines(report: CleanupReport) {
+    val lines = listOf(
+        R.plurals.home_calendar_failed to report.failed,
+        R.plurals.home_calendar_extra to report.extraCopies,
+        R.plurals.home_calendar_skipped to report.skipped,
+        R.plurals.home_calendar_handed_off to report.handedOff,
+    )
+    Column(Modifier.testTag(HomeTags.CALENDAR_REPORT), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        lines.filter { (_, count) -> count > 0 }.forEach { (id, count) ->
+            Text(pluralStringResource(id, count, count), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

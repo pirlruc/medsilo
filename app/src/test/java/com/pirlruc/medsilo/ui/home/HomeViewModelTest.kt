@@ -1,11 +1,24 @@
 package com.pirlruc.medsilo.ui.home
 
 import com.pirlruc.medsilo.PersonCreation
+import com.pirlruc.medsilo.calendar.CleanupReport
+import com.pirlruc.medsilo.calendar.CleanupResult
+import com.pirlruc.medsilo.calendar.QuiesceToken
+import com.pirlruc.medsilo.calendar.SkipReason
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 private fun fakeAdd(rows: List<PersonRecord>, name: String): PersonRecord? {
@@ -13,7 +26,14 @@ private fun fakeAdd(rows: List<PersonRecord>, name: String): PersonRecord? {
     return if (id.isEmpty() || rows.any { it.id == id }) null else PersonRecord(id, PersonRegistry.fileName(id), name.trim())
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
+    @Before
+    fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After
+    fun resetMainDispatcher() = Dispatchers.resetMain()
+
     private class FakePeople(var active: String = "default", var switchOk: Boolean = true) : PeopleSource {
         val missingKeys = mutableSetOf<String>()
         var open = true
@@ -21,6 +41,9 @@ class HomeViewModelTest {
         var unreadable = false
         var refused = true
         var calls = 0
+        var keyring = true
+        var cleanups = 0
+        var cleanup: suspend () -> CleanupResult = { CleanupResult.Done(CleanupReport(), null) }
 
         val rows = mutableListOf(PersonRegistry.owner())
 
@@ -54,7 +77,16 @@ class HomeViewModelTest {
         }
 
         override fun isOpen(): Boolean = open
+
+        override suspend fun cleanUp(id: String): CleanupResult {
+            cleanups++
+            return cleanup()
+        }
+
+        override fun keyringOpen(): Boolean = keyring
     }
+
+    private fun tokenCounting(resumed: IntArray) = QuiesceToken { resumed[0]++ }
 
     @Test
     fun theOpenIdIsTheActivePersonWhileOpenAndNullWhileClosed() {
@@ -191,5 +223,102 @@ class HomeViewModelTest {
         assertFalse(model.state.value.nameRejected)
         assertFalse(model.state.value.deleteFailed)
         assertEquals(listOf("default", "anna"), model.state.value.people.map { it.id })
+    }
+
+    private fun withAnna(): Pair<FakePeople, HomeViewModel> {
+        val source = FakePeople()
+        val model = HomeViewModel(source)
+        model.onEvent(HomeEvent.Add("Anna"))
+        return source to model
+    }
+
+    @Test
+    fun aCancelledCleanupStopsTheDeleteAndLetsTheWriterGo() {
+        val (source, model) = withAnna()
+        val resumed = IntArray(1)
+        source.cleanup = { CleanupResult.Cancelled(tokenCounting(resumed)) }
+        val before = source.calls
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(before, source.calls)
+        assertTrue(model.state.value.deleteNotFinished)
+        assertFalse(model.state.value.deleteFailed)
+        assertEquals(1, resumed[0])
+        assertTrue(model.state.value.people.any { it.id == "anna" })
+        model.onEvent(HomeEvent.ClearErrors)
+        assertFalse(model.state.value.deleteNotFinished)
+    }
+
+    @Test
+    fun aClosedKeyringStopsTheDeleteToo() {
+        val (source, model) = withAnna()
+        val resumed = IntArray(1)
+        source.cleanup = { CleanupResult.Done(CleanupReport(), tokenCounting(resumed)) }
+        source.keyring = false
+        val before = source.calls
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(before, source.calls)
+        assertTrue(model.state.value.deleteNotFinished)
+        assertEquals(1, resumed[0])
+    }
+
+    @Test
+    fun aFailedDeleteResumesTheWriterButASuccessfulOneDoesNot() {
+        val (source, model) = withAnna()
+        val resumed = IntArray(1)
+        source.cleanup = { CleanupResult.Done(CleanupReport(), tokenCounting(resumed)) }
+        source.deleteOk = false
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertTrue(model.state.value.deleteFailed)
+        assertEquals(1, resumed[0])
+        source.deleteOk = true
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(1, resumed[0])
+        assertEquals(listOf("default"), model.state.value.people.map { it.id })
+    }
+
+    @Test
+    fun aSkippedOrTimedOutCleanupStillDeletesAndAThrowingOneIsNotSwallowedSilently() {
+        val (source, model) = withAnna()
+        source.cleanup = { CleanupResult.Skipped(SkipReason.NO_FILE, CleanupReport(), null) }
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(listOf("default"), model.state.value.people.map { it.id })
+        model.onEvent(HomeEvent.Add("Bob"))
+        source.cleanup = { CleanupResult.TimedOut(CleanupReport(failed = 1), null) }
+        model.onEvent(HomeEvent.Delete("bob"))
+        assertEquals(listOf("default"), model.state.value.people.map { it.id })
+        assertEquals(CleanupReport(failed = 1), model.state.value.calendarReport)
+    }
+
+    @Test
+    fun theReportIsShownOnlyWhenSomethingWasLeft() {
+        val (source, model) = withAnna()
+        source.cleanup = { CleanupResult.Done(CleanupReport(removed = 3), null) }
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertNull(model.state.value.calendarReport)
+        model.onEvent(HomeEvent.Add("Bob"))
+        source.cleanup = { CleanupResult.Done(CleanupReport(removed = 1, extraCopies = 2, skipped = 1), null) }
+        model.onEvent(HomeEvent.Delete("bob"))
+        assertEquals(CleanupReport(removed = 1, extraCopies = 2, skipped = 1), model.state.value.calendarReport)
+        model.onEvent(HomeEvent.ClearErrors)
+        assertNull(model.state.value.calendarReport)
+    }
+
+    @Test
+    fun aSecondTapWhileTheFirstRunsStartsNothing() {
+        val (source, model) = withAnna()
+        val gate = CompletableDeferred<Unit>()
+        source.cleanup = {
+            gate.await()
+            CleanupResult.Done(CleanupReport(), null)
+        }
+        model.onEvent(HomeEvent.Delete("anna"))
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(1, source.cleanups)
+        gate.complete(Unit)
+        assertEquals(listOf("default"), model.state.value.people.map { it.id })
+        assertEquals(1, source.cleanups)
+        model.onEvent(HomeEvent.Add("Anna"))
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(2, source.cleanups)
     }
 }

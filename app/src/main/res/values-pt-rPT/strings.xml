@@ -48,6 +48,27 @@
     <string name="home_delete">Eliminar</string>
     <string name="home_delete_body">Os registos e a chave são removidos deste dispositivo. Não é possível anular.</string>
     <string name="home_delete_failed">Não foi possível eliminar esta pessoa.</string>
+    <string name="home_delete_not_finished">Eliminação não concluída; tente de novo.</string>
+    <plurals name="home_calendar_failed">
+        <item quantity="one">Não foi possível remover %d evento do calendário.</item>
+        <item quantity="many">Não foi possível remover %d eventos do calendário.</item>
+        <item quantity="other">Não foi possível remover %d eventos do calendário.</item>
+    </plurals>
+    <plurals name="home_calendar_extra">
+        <item quantity="one">Ficou %d outra cópia no calendário.</item>
+        <item quantity="many">Ficaram %d outras cópias no calendário.</item>
+        <item quantity="other">Ficaram %d outras cópias no calendário.</item>
+    </plurals>
+    <plurals name="home_calendar_skipped">
+        <item quantity="one">Ficou %d evento no calendário porque as atualizações do calendário estavam desligadas.</item>
+        <item quantity="many">Ficaram %d eventos no calendário porque as atualizações do calendário estavam desligadas.</item>
+        <item quantity="other">Ficaram %d eventos no calendário porque as atualizações do calendário estavam desligadas.</item>
+    </plurals>
+    <plurals name="home_calendar_handed_off">
+        <item quantity="one">%d evento que abriu na aplicação de calendário fica lá; remova-o lá.</item>
+        <item quantity="many">%d eventos que abriu na aplicação de calendário ficam lá; remova-os lá.</item>
+        <item quantity="other">%d eventos que abriu na aplicação de calendário ficam lá; remova-os lá.</item>
+    </plurals>
     <string name="home_add_failed">Não foi possível guardar esta pessoa. Verifique a lista e tente novamente.</string>
     <string name="home_delete_title">Eliminar esta pessoa?</string>
     <string name="home_finish_delete">Concluir eliminação</string>

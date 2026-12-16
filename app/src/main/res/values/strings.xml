@@ -48,6 +48,23 @@
     <string name="home_delete">Delete</string>
     <string name="home_delete_body">Their records and key are removed from this device. This cannot be undone.</string>
     <string name="home_delete_failed">Could not delete this person.</string>
+    <string name="home_delete_not_finished">Delete not finished; try again.</string>
+    <plurals name="home_calendar_failed">
+        <item quantity="one">%d calendar event could not be removed.</item>
+        <item quantity="other">%d calendar events could not be removed.</item>
+    </plurals>
+    <plurals name="home_calendar_extra">
+        <item quantity="one">%d other copy was left in the calendar.</item>
+        <item quantity="other">%d other copies were left in the calendar.</item>
+    </plurals>
+    <plurals name="home_calendar_skipped">
+        <item quantity="one">%d calendar event was left because calendar updates were off.</item>
+        <item quantity="other">%d calendar events were left because calendar updates were off.</item>
+    </plurals>
+    <plurals name="home_calendar_handed_off">
+        <item quantity="one">%d event you opened in your calendar app stays there; remove it there.</item>
+        <item quantity="other">%d events you opened in your calendar app stay there; remove them there.</item>
+    </plurals>
     <string name="home_add_failed">Could not save this person. Check the list, then try again.</string>
     <string name="home_delete_title">Delete this person?</string>
     <string name="home_finish_delete">Finish delete</string>
