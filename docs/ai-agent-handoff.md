@@ -41,7 +41,7 @@ python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml do
 
 ## Coverage
 
-`:domain` 98.6% line / 97.6% branch (after MS-020-T1). `:app` 97.9% line / 81.0% branch (after MS-050-T1b; 81.4% before it) under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
+`:domain` 99.3% line / 96.4% branch (after MS-050-T2a-2). `:app` 97.7% line / 80.7% branch (after MS-050-T2a-2; 97.9 / 81.1 before it) under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
 
 ## Known pitfalls
 
@@ -159,4 +159,4 @@ All of finsilo's apply. The ones most likely to bite:
 - `feat: medication reminders and refill estimates (MS-040, 0.5.0)` (PR #55, `fec4dff`), including `build: raise the gradle heap to 3g`
 - MS-050-T1b (ui-designer, branch `feature-calendar`): `feat(appointments)` list, detail and edit screens with "Record this visit", goldens, and `.maestro/appointments.yaml`
 
-*Last updated: 2026-12-16*
+*Last updated: 2026-12-16 (MS-050-T2a-2)*
