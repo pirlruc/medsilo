@@ -46,6 +46,8 @@ class ManifestNetworkTest {
                 "android.permission.health.READ_BLOOD_GLUCOSE",
                 "android.permission.health.READ_BLOOD_PRESSURE",
                 "android.permission.health.READ_WEIGHT",
+                "android.permission.READ_CALENDAR",
+                "android.permission.WRITE_CALENDAR",
                 "android.permission.POST_NOTIFICATIONS",
                 "android.permission.SCHEDULE_EXACT_ALARM",
                 "android.permission.RECEIVE_BOOT_COMPLETED",
@@ -152,6 +154,22 @@ class ManifestNetworkTest {
         assertEquals("android.permission.START_VIEW_PERMISSION_USAGE", entry.permission)
         assertEquals(ActivityInfo.LAUNCH_SINGLE_INSTANCE, entry.launchMode)
         assertTrue(entry.taskAffinity.isNullOrEmpty())
+    }
+
+    @Test
+    fun calendarPermissionsAreRequestedTogetherAndNeverWithTheirNeighbours() {
+        val requested = packageInfo(PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toSet()
+        val calendar = requested.filter { it.endsWith("_CALENDAR") }.toSet()
+        assertEquals(setOf("android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"), calendar)
+    }
+
+    @Test
+    fun noProviderIsExportedAndOnlyTheFileProviderGrantsUris() {
+        val providers = packageInfo(PackageManager.GET_PROVIDERS).providers.orEmpty().toList()
+        assertTrue(providers.none { it.exported })
+        val granting = providers.filter { it.grantUriPermissions }
+        assertEquals(listOf("androidx.core.content.FileProvider"), granting.map { it.name })
+        assertEquals("${context.packageName}.captures", granting.single().authority)
     }
 
     @Test

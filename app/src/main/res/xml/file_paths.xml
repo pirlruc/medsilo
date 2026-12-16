@@ -2,4 +2,6 @@
 <paths>
     <!-- Camera hand-off only: one-off photos, deleted after import. -->
     <cache-path name="capture" path="capture/" />
+    <!-- Plaintext exports (MS-050 .ics; MS-060 later): one random folder per export; see ExportFiles for when they go. -->
+    <cache-path name="export" path="export/" />
 </paths>

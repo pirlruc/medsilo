@@ -35,6 +35,7 @@ import com.pirlruc.medsilo.data.security.PrefsSlotStore
 import com.pirlruc.medsilo.data.security.SecurePreferences
 import com.pirlruc.medsilo.data.security.StorageSync
 import com.pirlruc.medsilo.data.security.commitObserved
+import com.pirlruc.medsilo.domain.export.ics.IcsWriter
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.lock.LockoutSample
 import com.pirlruc.medsilo.domain.lock.Slots
@@ -47,6 +48,8 @@ import com.pirlruc.medsilo.domain.person.PersonNames
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.domain.person.PersonSelection
+import com.pirlruc.medsilo.export.ExportFiles
+import com.pirlruc.medsilo.export.IcsExport
 import com.pirlruc.medsilo.reminder.ReminderServices
 import com.pirlruc.medsilo.ui.lock.BiometricMasterWrap
 import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
@@ -225,6 +228,12 @@ class AppContainer internal constructor(
     /** Camera temp files and the FileProvider grant behind them. */
     val captureFiles = CaptureFiles(application, storage.capture)
 
+    /** The only owner of `cache/export/`: plaintext files that wait for another app. Swept at start, on activity start, at unlock and at close. */
+    val exportFiles = ExportFiles(application, storage.export)
+
+    /** The `.ics` path for the appointment screens: the warning, then the file. */
+    val icsExport = IcsExport(exportFiles, IcsWriter(System::currentTimeMillis))
+
     /** Decoded thumbnails, in memory only; emptied on lock and on person switch. */
     val thumbnails = ThumbnailCache()
 
@@ -395,10 +404,19 @@ class AppContainer internal constructor(
      * the app is not blocked, and reminder state is pruned under the same condition.
      */
     fun startupSweep() {
+        sweepExports()
         val ready = peopleState() as? PeopleState.Ready
         val registered = ready?.takeUnless { installState().blocked }?.rows?.map { it.id }?.toSet()?.plus(PersonRegistry.DEFAULT_ID)
         bestEffort { attachmentStore.startupSweep(registered, keyring::hasPerson, System.currentTimeMillis()) }
         if (registered != null) reminders.pruneAsync(registered)
+    }
+
+    /**
+     * Deletes plaintext export files that are too old, on IO and best effort. It needs no key and no unlocked state, so it
+     * also runs while the app is blocked; the activity calls it on every start and the session calls it at unlock.
+     */
+    fun sweepExports() {
+        bestEffort { exportFiles.sweep() }
     }
 
     /** Housekeeping that is retried at the next start or unlock, so a failure here only leaves files for that run. */
@@ -521,6 +539,7 @@ class AppContainer internal constructor(
             OpenVault(vault, vaultScope, personId, records, ReadingRepository(db, vault), medications, AppointmentRepository(db, vault))
         // A database that was missing, empty or just created has nothing to compare with: its attachments are never taken for orphans.
         if (!fresh && !guard.created) vaultScope.launch { runCatching { records.sweep() } }
+        vaultScope.launch { runCatching { exportFiles.sweepOnIo() } }
         vaultScope.launch { syncReminders(personId, medications, publish = true) }
     }
 
@@ -578,6 +597,8 @@ class AppContainer internal constructor(
 
     private fun closeDatabaseHandle() {
         retireVault(openVault?.personId)
+        // Plaintext exports never outlive the session that made them (lock-eviction, switch, delete-leave).
+        runCatching { exportFiles.wipeAll() }
         thumbnails.clear()
         val db = database
         database = null
