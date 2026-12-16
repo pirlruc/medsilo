@@ -97,6 +97,10 @@
         <item quantity="one">%d calendar event was left because the calendar could not be reached.</item>
         <item quantity="other">%d calendar events were left because the calendar could not be reached.</item>
     </plurals>
+    <plurals name="cal_report_updates_off">
+        <item quantity="one">%d calendar event was left because calendar updates are off for this person. Turn them on to remove it.</item>
+        <item quantity="other">%d calendar events were left because calendar updates are off for this person. Turn them on to remove them.</item>
+    </plurals>
 
     <!-- Record detail: the visit's appointment -->
     <string name="cal_record_from">From the appointment of %1$s</string>

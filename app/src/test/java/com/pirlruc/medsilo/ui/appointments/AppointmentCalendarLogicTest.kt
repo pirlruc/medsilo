@@ -239,6 +239,7 @@ class AppointmentCalendarLogicTest {
         assertTrue(RemoveAllReport(0, 1, 0, 0).hasProblems)
         assertTrue(RemoveAllReport(0, 0, 1, 0).hasProblems)
         assertTrue(RemoveAllReport(0, 0, 0, 1).hasProblems)
+        assertTrue(RemoveAllReport(0, 0, 0, 0, updatesOff = 1).hasProblems)
         assertEquals(PermissionAsk.ON, FakeCalendarAccess(granted = true).ask())
         assertEquals(PermissionAsk.BLOCKED, FakeCalendarAccess().apply { denials = 2 }.ask())
     }

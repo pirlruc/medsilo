@@ -171,7 +171,7 @@ fun AppContainer.recordsSession(): RecordsSession? {
         RepositoryAppointments(
             open.appointments,
             open.calendarWriter,
-            WriterCalendar(open.appointments, open.calendarWriter, calendar.port, calendar.labels, icsExport, open.scope),
+            WriterCalendar(open.appointments, open.calendarWriter, calendar.port, calendar.labels, icsExport, open.scope, open.vault),
         ),
     )
 }

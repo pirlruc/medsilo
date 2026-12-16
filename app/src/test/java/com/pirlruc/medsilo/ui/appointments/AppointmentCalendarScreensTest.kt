@@ -310,6 +310,13 @@ class AppointmentCalendarScreensTest {
     }
 
     @Test
+    fun theReportNamesUpdatesOffAsTheCause() {
+        settings(off.copy(report = RemoveAllReport(0, 0, 0, 0, updatesOff = 2)))
+        compose.onNodeWithText("2 calendar events were left because calendar updates are off for this person. Turn them on to remove them.")
+            .performScrollTo().assertExists()
+    }
+
+    @Test
     fun theDialogsConfirmOrDismiss() {
         settings(off.copy(dialog = SettingsDialog.REMOVE_ALL))
         press(AppointmentTags.CONFIRM_YES)

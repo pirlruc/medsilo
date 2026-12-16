@@ -17,4 +17,13 @@ class CalendarBadgeTest {
         val changed = Notices.CHANGED_IN_CALENDAR or Notices.ZONE_RULES_CHANGED
         assertEquals(CalendarBadge.CHANGED_IN_CALENDAR, CalendarBadge.of(link(state = LinkState.LINKED, notices = changed)))
     }
+
+    @Test
+    fun aPendingAddWaitsForConfirmationWhenTheTextChangedSoItIsNotInCalendar() {
+        val pending = link(state = LinkState.PENDING_INSERT, consented = "consented")
+        assertNull(CalendarBadge.of(pending, "other"))
+        assertEquals(CalendarBadge.IN_CALENDAR, CalendarBadge.of(pending, "consented"))
+        assertEquals(CalendarBadge.IN_CALENDAR, CalendarBadge.of(pending))
+        assertEquals(CalendarBadge.IN_CALENDAR, CalendarBadge.of(link(state = LinkState.PENDING_DELETE, consented = "consented"), "other"))
+    }
 }

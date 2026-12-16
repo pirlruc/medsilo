@@ -147,10 +147,12 @@ class AppointmentDetailViewModel(
         when (warning.work) {
             CalendarWork.HAND_OFF -> dispatch(CalendarPanelResult.Launch(CalendarLaunch.HandOff(appointment, warning.text)))
             CalendarWork.SHARE -> track {
-                val export = guarded { calendar.exportIcs(appointmentId) }
                 dispatch(
-                    export?.let { CalendarPanelResult.Launch(CalendarLaunch.Share(it)) }
-                        ?: CalendarPanelResult.Done(CalendarWork.SHARE, null),
+                    when (val result = guarded { calendar.exportIcs(appointmentId, hash) }) {
+                        is ShareResult.Made -> CalendarPanelResult.Launch(CalendarLaunch.Share(result.export))
+                        ShareResult.TextChanged -> CalendarPanelResult.Done(CalendarWork.SHARE, CalendarOutcome.NeedsConfirmation)
+                        else -> CalendarPanelResult.Done(CalendarWork.SHARE, null)
+                    },
                 )
             }
             else -> track { dispatch(CalendarPanelResult.Done(warning.work, guarded { write(warning.work, hash) })) }

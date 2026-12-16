@@ -6,6 +6,7 @@ import com.pirlruc.medsilo.calendar.CalendarPoints
 import com.pirlruc.medsilo.calendar.CalendarPortException
 import com.pirlruc.medsilo.calendar.Crash
 import com.pirlruc.medsilo.calendar.WriterRig
+import com.pirlruc.medsilo.data.Vault
 import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
 import com.pirlruc.medsilo.domain.appointment.DirectGate
@@ -16,17 +17,22 @@ import com.pirlruc.medsilo.export.ExportFiles
 import com.pirlruc.medsilo.export.IcsExport
 import com.pirlruc.medsilo.ui.records.resetFileProviderRoots
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -64,6 +70,7 @@ class WriterCalendarTest {
         { rig.labels },
         IcsExport(files, IcsWriter { 1_800_000_000_000L }),
         CoroutineScope(rig.job + Dispatchers.IO),
+        rig.vault,
         Dispatchers.Unconfined,
     )
 
@@ -155,18 +162,148 @@ class WriterCalendarTest {
     @Test
     fun anIcsFileIsMadeOnlyForAPlannedAppointmentAndAFailedWriteLeavesNothing(): Unit = runBlocking {
         val id = rig.create()
-        val export = calendar.exportIcs(id)
-        assertNotNull(export)
-        assertTrue(export!!.file.readText().contains("BEGIN:VEVENT"))
+        val export = (calendar.exportIcs(id, rig.hashOf(id)) as ShareResult.Made).export
+        assertTrue(export.file.readText().contains("BEGIN:VEVENT"))
         assertFalse(export.file.readText().contains("VALARM"))
-        assertNull(calendar.exportIcs("missing"))
+        assertEquals(ShareResult.Failed, calendar.exportIcs("missing", "any"))
+        val hash = rig.hashOf(id)
         val current = rig.repo.observe(id).first()!!
         rig.repo.cancel(id, current.revision)
-        assertNull(calendar.exportIcs(id))
+        assertEquals(ShareResult.Failed, calendar.exportIcs(id, hash))
 
         val blocker = folder.newFile("not-a-folder")
         val broken = calendarOver(ExportFiles(context, File(blocker, "export")))
-        assertNull(broken.exportIcs(rig.create()))
+        val other = rig.create()
+        assertEquals(ShareResult.Failed, broken.exportIcs(other, rig.hashOf(other)))
+    }
+
+    @Test
+    fun theShareFileIsMadeOnlyForTheTextThePersonRead(): Unit = runBlocking {
+        val id = rig.create()
+        val shown = rig.hashOf(id)
+        // The text changes (or the device language does) while the warning is open.
+        rig.reshare(id, EventShare(reason = true))
+        assertEquals(ShareResult.TextChanged, calendar.exportIcs(id, shown))
+        assertFalse(File(context.cacheDir, "export").walkTopDown().any { it.isFile })
+        assertTrue(calendar.exportIcs(id, rig.hashOf(id)) is ShareResult.Made)
+    }
+
+    @Test
+    fun anExportThatIsCancelledWithTheVaultLeavesNoFile(): Unit = runBlocking {
+        val id = rig.create()
+        val session = Job()
+        val sessionScope = CoroutineScope(session + Dispatchers.IO)
+        val ending = WriterCalendar(
+            rig.repo,
+            rig.writer,
+            rig.port,
+            { rig.labels },
+            IcsExport(ExportFiles(context, File(context.cacheDir, "export")), IcsWriter { 1_800_000_000_000L }),
+            sessionScope,
+            Vault(sessionScope),
+            Dispatchers.Unconfined,
+        )
+        val hash = rig.hashOf(id)
+        session.cancel()
+        // Inside the vault the call is cancelled with it; it neither returns a file nor leaves one behind.
+        assertThrows(CancellationException::class.java) { runBlocking { ending.exportIcs(id, hash) } }
+        assertFalse(File(context.cacheDir, "export").walkTopDown().any { it.isFile })
+    }
+
+    // The detail's "Not added: confirm the calendar text" (a PENDING_INSERT whose text changed before it was inserted)
+
+    /** An add that died at [point], then a change of the shared text: the detail shows "Not added: confirm the calendar text". */
+    private suspend fun confirmTextAfterCrashAt(point: String): String {
+        rig.enable()
+        val id = rig.create()
+        rig.atPoint = { if (it == point) throw Crash() }
+        runCatching { calendar.add(id, rig.hashOf(id)) }
+        rig.atPoint = {}
+        assertEquals(LinkState.PENDING_INSERT, rig.state(id))
+        rig.reshare(id, EventShare(reason = true))
+        assertEquals(CalendarOutcome.NeedsConfirmation, calendar.reconcile(id))
+        assertEquals(CalendarSection.Kind.CONFIRM_TEXT, calendar.observeSection(id).first()?.kind)
+        return id
+    }
+
+    @Test
+    fun confirmingTheCalendarTextRemovesTheOrphanAndAddsOnceWithTheAcceptedText(): Unit = runBlocking {
+        val id = confirmTextAfterCrashAt(CalendarPoints.AFTER_INSERT)
+        assertEquals(listOf("Appointment"), rig.port.events.map { it.title })
+        assertEquals(CalendarOutcome.Done, calendar.confirmPending(id, rig.hashOf(id)))
+        assertEquals(listOf("Synthetic check-up"), rig.port.events.map { it.title })
+        assertEquals(LinkState.LINKED, rig.state(id))
+    }
+
+    @Test
+    fun confirmingTheCalendarTextSaysSoWhenAnEditedCopyWasLeft(): Unit = runBlocking {
+        val id = confirmTextAfterCrashAt(CalendarPoints.AFTER_INSERT)
+        rig.port.events.single().title = "Edited in the calendar app"
+        assertEquals(CalendarOutcome.Removed(1, 0), calendar.confirmPending(id, rig.hashOf(id)))
+        assertEquals(listOf("Edited in the calendar app", "Synthetic check-up"), rig.port.events.map { it.title })
+    }
+
+    @Test
+    fun aPartlyFailedRemovalStopsTheConfirmationBeforeTheAdd(): Unit = runBlocking {
+        rig.enable()
+        val id = rig.create()
+        calendar.add(id, rig.hashOf(id))
+        rig.port.afterFind = { throw CalendarPortException(CalendarPortException.Kind.FAILED) }
+        val inserts = rig.port.count("insert")
+        assertEquals(CalendarOutcome.Removed(0, 1), calendar.confirmPending(id, rig.hashOf(id)))
+        assertEquals(inserts, rig.port.count("insert"))
+    }
+
+    @Test
+    fun anAddWaitingForConfirmationIsNotBadgedInCalendar(): Unit = runBlocking {
+        val id = confirmTextAfterCrashAt(CalendarPoints.AFTER_PENDING)
+        assertEquals(0, rig.port.events.size)
+        assertNull(calendar.observeBadges().first()[id])
+    }
+
+    @Test
+    fun aPendingAddWithTheConsentedTextIsStillBadgedInCalendar(): Unit = runBlocking {
+        rig.enable()
+        val id = rig.create()
+        rig.atPoint = { if (it == CalendarPoints.AFTER_PENDING) throw Crash() }
+        runCatching { calendar.add(id, rig.hashOf(id)) }
+        rig.atPoint = {}
+        assertEquals(CalendarBadge.IN_CALENDAR, calendar.observeBadges().first()[id])
+    }
+
+    @Test
+    fun anOpenDetailShowsTheClosedGateOnceItsReconcileFindsTheCalendarChanged(): Unit = runBlocking {
+        rig.enable()
+        val id = rig.create()
+        calendar.add(id, rig.hashOf(id))
+        val seen = Channel<CalendarSection?>(Channel.UNLIMITED)
+        val watch = launch(Dispatchers.Default) { calendar.observeSection(id).collect { seen.send(it) } }
+        withTimeout(WAIT_MS) { seen.receive() }
+        // Calendar Storage renumbered: id 1 is now another calendar. No Room row changes, so only the provider facts move.
+        rig.port.calendars[0] = rig.port.calendars[0].copy(name = "someone-else")
+        assertEquals(CalendarOutcome.NotReady(DirectGate.CALENDAR_CHANGED), calendar.reconcile(id))
+        val last = withTimeout(WAIT_MS) {
+            var kind: CalendarSection.Kind?
+            do {
+                kind = seen.receive()?.kind
+            } while (kind != CalendarSection.Kind.CHOOSE_CALENDAR)
+            kind
+        }
+        watch.cancel()
+        assertEquals(CalendarSection.Kind.CHOOSE_CALENDAR, last)
+    }
+
+    @Test
+    fun removeAllNamesUpdatesOffAsTheCauseAndNotAnUnreachableCalendar(): Unit = runBlocking {
+        rig.enable()
+        val id = rig.create()
+        calendar.add(id, rig.hashOf(id))
+        calendar.setDirectEnabled(false)
+        assertEquals(RemoveAllReport(0, 0, 0, 0, updatesOff = 1), calendar.removeAll())
+        assertEquals(1, rig.port.events.size)
+        calendar.setDirectEnabled(true)
+        rig.granted = false
+        assertEquals(RemoveAllReport(0, 0, 0, 1), calendar.removeAll())
     }
 
     /** Holds the writer at [at] until released, so a test can open the list while the detail is mid-reconcile. */
@@ -258,5 +395,9 @@ class WriterCalendarTest {
         assertEquals(1, rig.port.events.size)
         assertEquals(1, rig.port.count("insert"))
         assertEquals(LinkState.LINKED, rig.state(id))
+    }
+
+    private companion object {
+        const val WAIT_MS = 5_000L
     }
 }

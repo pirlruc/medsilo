@@ -227,6 +227,25 @@ class AppointmentCalendarViewModelsTest {
     }
 
     @Test
+    fun theShareFileIsAskedForWithTheHashOfTheTextShown() {
+        val model = detail()
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.SHARE))
+        val hash = model.panel().warning?.hash
+        model.onEvent(CalendarPanelEvent.Continue)
+        assertEquals(listOf(hash), calendar.shareHashes)
+    }
+
+    @Test
+    fun aShareWhoseTextChangedAsksToTryAgainAndMakesNoLaunch() {
+        calendar.shareTextChanged = true
+        val model = detail()
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.SHARE))
+        model.onEvent(CalendarPanelEvent.Continue)
+        assertEquals(CalendarNote(CalendarNote.Kind.TEXT_CHANGED), model.panel().note)
+        assertNull(model.panel().launch)
+    }
+
+    @Test
     fun calendarEventsBeforeTheAppointmentLoadsAreIgnored() {
         data.failRead = IOException("synthetic")
         val model = detail()

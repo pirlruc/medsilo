@@ -76,7 +76,7 @@ class CalendarStringsCopyTest {
         assertEquals(en.keys.filter { '.' !in it }.toSet(), pt.keys.filter { '.' !in it }.toSet())
         assertEquals(placeholders, arguments(en))
         assertEquals(placeholders, arguments(pt))
-        assertEquals(setOf("cal_note_copies_left", "cal_report_removed", "cal_report_failed", "cal_report_not_ready"), plurals("values").keys)
+        assertEquals(setOf("cal_note_copies_left", "cal_report_removed", "cal_report_failed", "cal_report_not_ready", "cal_report_updates_off"), plurals("values").keys)
         assertTrue(plurals("values").values.all { it == setOf("one", "other") })
         assertEquals(plurals("values").keys, plurals("values-pt-rPT").keys)
         assertTrue(plurals("values-pt-rPT").values.all { it == setOf("one", "many", "other") })

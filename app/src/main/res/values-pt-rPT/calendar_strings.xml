@@ -96,6 +96,11 @@
         <item quantity="many">%d eventos do calendário ficaram porque não foi possível chegar ao calendário.</item>
         <item quantity="other">%d eventos do calendário ficaram porque não foi possível chegar ao calendário.</item>
     </plurals>
+    <plurals name="cal_report_updates_off">
+        <item quantity="one">%d evento do calendário ficou porque as atualizações do calendário estão desligadas para esta pessoa. Ligue-as para o remover.</item>
+        <item quantity="many">%d eventos do calendário ficaram porque as atualizações do calendário estão desligadas para esta pessoa. Ligue-as para os remover.</item>
+        <item quantity="other">%d eventos do calendário ficaram porque as atualizações do calendário estão desligadas para esta pessoa. Ligue-as para os remover.</item>
+    </plurals>
 
     <string name="cal_record_from">Da marcação de %1$s</string>
     <!-- Appointment list: calendar badges -->

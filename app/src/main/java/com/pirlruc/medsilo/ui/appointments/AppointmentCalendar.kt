@@ -34,6 +34,18 @@ sealed interface CalendarOutcome {
     data object Locked : CalendarOutcome
 }
 
+/** What making the `.ics` file came to. */
+sealed interface ShareResult {
+    /** The file is written. */
+    data class Made(val export: ExportFiles.Export) : ShareResult
+
+    /** The text is not what the person accepted (for example the device language changed); show the warning again. */
+    data object TextChanged : ShareResult
+
+    /** No file was made and none is left: the appointment is gone or cancelled, the write failed, or the session ended. */
+    data object Failed : ShareResult
+}
+
 /** One calendar the picker offers: an owned, visible calendar. [onPhoneOnly] is a `LOCAL` calendar that never syncs. */
 data class CalendarChoice(val id: Long, val displayName: String, val accountName: String, val onPhoneOnly: Boolean, val fingerprint: String)
 
@@ -50,9 +62,12 @@ data class CalendarSettingView(
     val fingerprint: String? = null,
 )
 
-/** What "Remove all calendar events for this person" did. [notReady] events were left because the calendar was out of reach. */
-data class RemoveAllReport(val removed: Int, val failed: Int, val extraCopies: Int, val notReady: Int) {
-    val hasProblems: Boolean get() = failed > 0 || extraCopies > 0 || notReady > 0
+/**
+ * What "Remove all calendar events for this person" did. [notReady] events were left because the calendar was out of
+ * reach; [updatesOff] were left because this person's "Keep calendar events up to date" is off (no provider call is made).
+ */
+data class RemoveAllReport(val removed: Int, val failed: Int, val extraCopies: Int, val notReady: Int, val updatesOff: Int = 0) {
+    val hasProblems: Boolean get() = failed > 0 || extraCopies > 0 || notReady > 0 || updatesOff > 0
 }
 
 /** How an appointment delete went. [CALENDAR_BLOCKED] means MedSilo's event could not be removed, so nothing was deleted. */
@@ -122,6 +137,9 @@ interface AppointmentCalendar {
     /** Removes every event MedSilo keeps for this person. */
     suspend fun removeAll(): RemoveAllReport
 
-    /** Writes the `.ics` file of [appointmentId] after the person accepted the warning; null when it could not be written. */
-    suspend fun exportIcs(appointmentId: String): ExportFiles.Export?
+    /**
+     * Writes the `.ics` file of [appointmentId] after the person accepted the warning for the text that hashes to
+     * [acceptedHash]; the file is made only for that text ([ShareResult.TextChanged] otherwise).
+     */
+    suspend fun exportIcs(appointmentId: String, acceptedHash: String): ShareResult
 }

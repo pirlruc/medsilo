@@ -92,7 +92,21 @@ internal class FakeAppointmentCalendar(private val data: FakeAppointmentsData) :
 
     override suspend fun removeAll(): RemoveAllReport = record("removeAll") { report }
 
-    override suspend fun exportIcs(appointmentId: String): ExportFiles.Export? = record("export") { export }
+    /** The hashes the share path passed, in order. */
+    val shareHashes = mutableListOf<String>()
+
+    /** Makes the share path answer that the text is not what the person accepted. */
+    var shareTextChanged = false
+
+    override suspend fun exportIcs(appointmentId: String, acceptedHash: String): ShareResult = record("export") {
+        shareHashes += acceptedHash
+        val made = export
+        when {
+            shareTextChanged -> ShareResult.TextChanged
+            made != null -> ShareResult.Made(made)
+            else -> ShareResult.Failed
+        }
+    }
 
     private suspend fun <T> record(name: String, hash: String? = null, answer: () -> T): T {
         calls += name

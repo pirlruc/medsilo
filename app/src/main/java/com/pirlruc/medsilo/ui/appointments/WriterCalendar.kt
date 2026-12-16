@@ -8,18 +8,22 @@ import com.pirlruc.medsilo.calendar.CalendarRows
 import com.pirlruc.medsilo.calendar.CalendarWriter
 import com.pirlruc.medsilo.calendar.GuardedCalendarPort
 import com.pirlruc.medsilo.data.AppointmentRepository
+import com.pirlruc.medsilo.data.Vault
 import com.pirlruc.medsilo.data.local.CalendarSettingEntity
 import com.pirlruc.medsilo.domain.appointment.AppointmentStatus
 import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
+import com.pirlruc.medsilo.domain.appointment.DirectGate
 import com.pirlruc.medsilo.domain.appointment.EventLabels
-import com.pirlruc.medsilo.export.ExportFiles
+import com.pirlruc.medsilo.domain.appointment.EventText
+import com.pirlruc.medsilo.domain.appointment.LinkState
 import com.pirlruc.medsilo.export.IcsExport
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -29,7 +33,7 @@ import kotlinx.coroutines.withContext
  * write is one writer call. Three pieces are thin glue the writer does not offer: [providerAvailable] asks the port
  * directly (read only, behind the permission), [confirmPending] is [CalendarWriter.remove] then [CalendarWriter.add], and
  * [removeAll] is [CalendarWriter.remove] for every appointment of the person. [exportIcs] writes through [IcsExport] with
- * the session's [scope] for the expiry timer.
+ * the session's [scope] for the expiry timer, inside [vault] so a lock, eviction or person switch cancels it.
  */
 internal class WriterCalendar(
     private val repository: AppointmentRepository,
@@ -38,6 +42,7 @@ internal class WriterCalendar(
     private val labels: () -> EventLabels,
     private val ics: IcsExport,
     private val scope: CoroutineScope,
+    private val vault: Vault,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : AppointmentCalendar {
     private val port = GuardedCalendarPort(port)
@@ -61,8 +66,18 @@ internal class WriterCalendar(
 
     override suspend fun reconcile(appointmentId: String): CalendarOutcome = outcomeOf(writer.reconcile(appointmentId))
 
-    override fun observeBadges(): Flow<Map<String, CalendarBadge>> = writer.observeLinks().map { links ->
-        links.mapNotNull { link -> CalendarBadge.of(link)?.let { link.appointmentId to it } }.toMap()
+    override fun observeBadges(): Flow<Map<String, CalendarBadge>> = combine(writer.observeLinks(), repository.observeList()) {
+            links,
+            list,
+        ->
+        val appointments = list.associateBy { it.id }
+        links.mapNotNull { link ->
+            // The text hash matters only to an add that has not reached the calendar yet.
+            val hash = appointments[link.appointmentId]?.takeIf {
+                link.state == LinkState.PENDING_INSERT
+            }?.let { EventText.of(it, labels()).hash() }
+            CalendarBadge.of(link, hash)?.let { link.appointmentId to it }
+        }.toMap()
     }
 
     override suspend fun reconcileOpen(): Int {
@@ -87,13 +102,20 @@ internal class WriterCalendar(
 
     override suspend fun confirmPending(appointmentId: String, acceptedHash: String): CalendarOutcome {
         val removed = outcomeOf(writer.remove(appointmentId))
-        val cleared =
-            removed is CalendarOutcome.Removed &&
-                removed.failed == 0 ||
-                removed == CalendarOutcome.Done ||
-                removed == CalendarOutcome.NotFound
-        return if (cleared) outcomeOf(writer.add(appointmentId, acceptedHash)) else removed
+        if (!clearsTheWay(removed)) return removed
+        return keepingCopyNote(removed, outcomeOf(writer.add(appointmentId, acceptedHash)))
     }
+
+    private fun clearsTheWay(removed: CalendarOutcome): Boolean =
+        removed is CalendarOutcome.Removed && removed.failed == 0 || removed == CalendarOutcome.Done || removed == CalendarOutcome.NotFound
+
+    /** A copy the person edited in the calendar app is left (B1); a successful add must not hide that. */
+    private fun keepingCopyNote(removed: CalendarOutcome, added: CalendarOutcome): CalendarOutcome =
+        if (removed is CalendarOutcome.Removed && removed.extraCopies > 0 && added == CalendarOutcome.Done) {
+            CalendarOutcome.Removed(removed.extraCopies, 0)
+        } else {
+            added
+        }
 
     override suspend fun remove(appointmentId: String): CalendarOutcome = outcomeOf(writer.remove(appointmentId))
 
@@ -113,7 +135,11 @@ internal class WriterCalendar(
                     failed = report.failed + outcome.failed,
                     extraCopies = report.extraCopies + outcome.extraCopies,
                 )
-                is CalendarOutcome.NotReady -> report.copy(notReady = report.notReady + 1)
+                is CalendarOutcome.NotReady -> if (outcome.gate == DirectGate.DIRECT_OFF) {
+                    report.copy(updatesOff = report.updatesOff + 1)
+                } else {
+                    report.copy(notReady = report.notReady + 1)
+                }
                 CalendarOutcome.Failed, CalendarOutcome.Busy -> report.copy(failed = report.failed + 1)
                 CalendarOutcome.Locked -> return report
                 else -> report
@@ -122,14 +148,19 @@ internal class WriterCalendar(
         return report
     }
 
-    override suspend fun exportIcs(appointmentId: String): ExportFiles.Export? {
-        val appointment = repository.observe(appointmentId).first()?.takeIf { it.status == AppointmentStatus.PLANNED } ?: return null
-        return withContext(io) {
-            try {
-                ics.export(appointment, labels(), scope)
-            } catch (_: IOException) {
-                // Nothing is left behind; the screen says the file could not be made.
-                null
+    override suspend fun exportIcs(appointmentId: String, acceptedHash: String): ShareResult {
+        val appointment =
+            repository.observe(appointmentId).first()?.takeIf { it.status == AppointmentStatus.PLANNED } ?: return ShareResult.Failed
+        val shown = labels()
+        if (EventText.of(appointment, shown).hash() != acceptedHash) return ShareResult.TextChanged
+        return vault.inVaultCancellable {
+            withContext(io) {
+                try {
+                    ShareResult.Made(ics.export(appointment, shown, scope))
+                } catch (_: IOException) {
+                    // Nothing is left behind (a write after the session ended is refused); the screen says the file could not be made.
+                    ShareResult.Failed
+                }
             }
         }
     }

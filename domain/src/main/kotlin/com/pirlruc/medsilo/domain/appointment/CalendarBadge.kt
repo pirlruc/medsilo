@@ -16,12 +16,25 @@ enum class CalendarBadge {
     ;
 
     companion object {
-        /** The badge for [link], or null when there is no link. */
-        fun of(link: CalendarLink?): CalendarBadge? = when (link?.state) {
+        /**
+         * The badge for [link], or null when there is no link. A `PENDING_INSERT` shows no badge when [currentTextHash]
+         * (the hash of the appointment's text now) is not the one consented to: that add waits for the person's
+         * confirmation ("Not added: confirm the calendar text"), so the row must not say "In calendar". Without a hash
+         * the pending add reads as in the calendar.
+         */
+        fun of(link: CalendarLink?, currentTextHash: String? = null): CalendarBadge? = when (link?.state) {
             null -> null
+            LinkState.PENDING_INSERT ->
+                if (currentTextHash != null &&
+                    CalendarPlan.pushDecision(link, currentTextHash) == PushDecision.CONFIRM
+                ) {
+                    null
+                } else {
+                    IN_CALENDAR
+                }
             LinkState.HANDED_OFF -> OPENED_IN_CALENDAR_APP
             LinkState.GONE -> GONE
-            LinkState.PENDING_INSERT, LinkState.PENDING_DELETE -> IN_CALENDAR
+            LinkState.PENDING_DELETE -> IN_CALENDAR
             LinkState.LINKED -> if (Notices.has(link.notices, Notices.CHANGED_IN_CALENDAR)) CHANGED_IN_CALENDAR else IN_CALENDAR
         }
     }
