@@ -50,6 +50,7 @@ All of finsilo's apply. The ones most likely to bite:
 - `.ics` and `.csv` test files must live under `fixtures/synthetic/` and carry the `SYNTHETIC-FIXTURE` marker, or `scripts/check-no-data-files.sh` fails; the ICS golden loader drops that one marker line.
 - Stay on Room 2 with `SupportOpenHelperFactory`. Use `@Upsert`, never `@Insert(REPLACE)` on parent rows.
 - No `androidx.security-crypto`. Robolectric has no `AndroidKeyStore`, so logic takes an injected AEAD.
+- Unlock reopens the stored active person, so a device test that needs a person "never opened" must switch back to the owner before installing (D10c).
 - Do not set `jvmToolchain(17)`; target 17 through `compilerOptions`. `org.gradle.warning.mode=fail` needs `gradle/kover-visibility`.
 - There is no API 37 emulator image; smoke on API 35/36.
 - Semgrep runs `p/kotlin p/github-actions p/secrets` (KT-SEC-002), not the default `auto`: `auto` plus `--error` fails on INFO `gcm-detection` for every AES-GCM call. Do not add semgrep suppression comments; `scripts/check_suppressions.py` rejects a marker without a `deviation:` citation.
@@ -173,4 +174,4 @@ All of finsilo's apply. The ones most likely to bite:
 - D10a timeout report (branch `feature-calendar`): `fix(calendar)` `CleanupReport.notReached` and `unchecked` (app-engineer); `fix(home)` (ui-designer) adds the "may still be in the calendar" plural and the "ran out of time" line in en and pt-PT, makes the calendar report the first item of the people list so it scrolls at 200% font, and lets the person name wrap so "Delete" does not break. Each report line has a test tag (`HomeTags`); `HomeCalendarReportTest` covers the lines, the live region and scrolling.
 - MS-050-T2b (ui-designer, branch `feature-calendar`): `feat(domain)` `CalendarSection.holdsEvent`; `feat(appointments)` calendar section, warning, opt-ins, settings, delete anyway, record back-link; goldens; `test(maestro)` calendar and `.ics` flows
 
-*Last updated: 2026-12-16 (Home timeout report lines for D10a)*
+*Last updated: 2026-12-16 (delete outcome kept across unlock refresh; D10c pitfall)*
