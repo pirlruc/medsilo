@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aviso antes de texto sem encriptação sair do MedSilo, etiquetas do texto do evento e partilha (MS-050-T2a-1). -->
+<resources>
+    <string name="event_default_title">Compromisso</string>
+    <string name="event_provider_prefix">Com:</string>
+    <string name="export_warning_title">Isto sai da encriptação do MedSilo</string>
+    <string name="export_warning_summary">Este ficheiro contém os detalhes do que exporta.</string>
+    <string name="export_warning_to_handoff">Vai para: a aplicação de calendário que escolher</string>
+    <string name="export_warning_to_calendar">Vai para: %1$s</string>
+    <string name="export_warning_to_share">Vai para: a aplicação com que partilhar</string>
+    <string name="export_warning_calendar_visible">Outras aplicações que consigam ler o seu calendário, e a sua conta de calendário online, podem ver isto.</string>
+    <string name="export_warning_created_by">O seu calendário também regista que o MedSilo criou este evento.</string>
+    <string name="export_warning_reminder">O lembrete do seu calendário mostra este título no ecrã de bloqueio.</string>
+    <string name="export_warning_share_copy">Uma cópia deste ficheiro não está encriptada. O MedSilo não a consegue apagar depois de enviada. A aplicação que a recebe consegue ver que foi o MedSilo a enviá-la.</string>
+    <string name="export_warning_continue">Continuar</string>
+    <string name="export_warning_cancel">Cancelar</string>
+    <string name="export_share_title">Partilhar ficheiro do compromisso</string>
+    <string name="export_share_no_app">Não foi encontrada nenhuma aplicação para abrir este ficheiro.</string>
+</resources>

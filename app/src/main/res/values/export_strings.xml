@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Warning before plaintext leaves MedSilo, event text labels and the share sheet (MS-050-T2a-1). -->
+<resources>
+    <string name="event_default_title">Appointment</string>
+    <string name="event_provider_prefix">With:</string>
+    <string name="export_warning_title">This leaves MedSilo\'s encryption</string>
+    <string name="export_warning_summary">This file holds the details of what you export.</string>
+    <string name="export_warning_to_handoff">Goes to: the calendar app you choose</string>
+    <string name="export_warning_to_calendar">Goes to: %1$s</string>
+    <string name="export_warning_to_share">Goes to: the app you share with</string>
+    <string name="export_warning_calendar_visible">Other apps that can read your calendar, and your calendar account online, can see this.</string>
+    <string name="export_warning_created_by">Your calendar also notes that MedSilo created this event.</string>
+    <string name="export_warning_reminder">Your calendar\'s reminder will show this title on the lock screen.</string>
+    <string name="export_warning_share_copy">A copy of this file is not encrypted. MedSilo can\'t delete it once it is sent. The receiving app can see that MedSilo sent it.</string>
+    <string name="export_warning_continue">Continue</string>
+    <string name="export_warning_cancel">Cancel</string>
+    <string name="export_share_title">Share appointment file</string>
+    <string name="export_share_no_app">No app found to open this file.</string>
+</resources>

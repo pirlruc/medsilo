@@ -145,6 +145,8 @@ class AppContainerTest {
     @After
     fun tearDown() {
         databases.forEach { runCatching { it.close() } }
+        // The export sweep makes FileProvider URIs, and FileProvider caches its roots statically.
+        com.pirlruc.medsilo.ui.records.resetFileProviderRoots()
     }
 
     private fun container(dispatcher: CoroutineDispatcher = Dispatchers.IO, over: SharedPreferences = prefs, random: java.security.SecureRandom = java.security.SecureRandom(), afterStepHook: (PersonStep) -> Unit = {}): AppContainer = AppContainer(application, over, { fileName, passphrase, guard ->
@@ -514,6 +516,66 @@ class AppContainerTest {
         assertTrue(File(storage.attachments, "${anna.id}/123e4567-e89b-42d3-a456-426614174000.bin").exists())
         assertTrue(File(storage.attachments, "${slotOnly.id}/123e4567-e89b-42d3-a456-426614174000.bin").exists())
         assertTrue(File(storage.attachments, "default/123e4567-e89b-42d3-a456-426614174000.bin").exists())
+    }
+
+    private fun exportFolder(name: String, ageMs: Long): File = File(storage.export, name).also {
+        FileFixtures.write(File(it, "event.ics"), "BEGIN:VCALENDAR")
+        it.setLastModified(System.currentTimeMillis() - ageMs)
+    }
+
+    @Test
+    fun startupSweepRemovesExpiredExportsEvenWhileBlockedAndKeepsFreshOnes() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val slots = PrefsSlotStore(prefs) { true }
+        // No people slot is an old install: blocked, so nothing but temporary files may be touched.
+        slots.commit(mapOf(Slots.PEOPLE to null))
+        assertTrue(container.installState().blocked)
+        val stale = exportFolder("stale", 16 * 60_000L)
+        val future = exportFolder("future", -60 * 60_000L)
+        val fresh = exportFolder("fresh", 60_000L)
+        container.startupSweep()
+        runBlocking { container.joinVault() }
+        assertFalse(stale.exists())
+        assertFalse(future.exists())
+        assertTrue(fresh.exists())
+    }
+
+    @Test
+    fun theActivityStartSweepRemovesExpiredExports() {
+        val container = container(Dispatchers.Unconfined)
+        val stale = exportFolder("stale", 20 * 60_000L)
+        val fresh = exportFolder("fresh", 1_000L)
+        container.sweepExports()
+        runBlocking { container.joinVault() }
+        assertFalse(stale.exists())
+        assertTrue(fresh.exists())
+    }
+
+    @Test
+    fun unlockSweepsExpiredExportsButLeavesFreshOnes() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val stale = exportFolder("stale", 16 * 60_000L)
+        val fresh = exportFolder("fresh", 60_000L)
+        container.openDatabase()
+        runBlocking { container.joinVault() }
+        assertFalse(stale.exists())
+        assertTrue(fresh.exists())
+    }
+
+    @Test
+    fun everyEndOfASessionWipesAllExportsFreshOnesIncluded() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val anna = container.add("Anna")
+        container.openDatabase()
+        val first = exportFolder("one", 1_000L)
+        container.switchPerson(anna.id)
+        assertFalse("a person switch ends the session", first.exists())
+        val second = exportFolder("two", 1_000L)
+        container.closeDatabase()
+        assertFalse("a lock ends the session", second.exists())
+        val third = exportFolder("three", 1_000L)
+        assertTrue(container.deletePerson(anna.id))
+        assertFalse("a delete leaves the person and closes the session", third.exists())
     }
 
     @Test

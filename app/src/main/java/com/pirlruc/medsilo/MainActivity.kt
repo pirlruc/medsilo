@@ -34,6 +34,12 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /** Plaintext export files that are too old go on every start of the activity, locked or not, on IO. */
+    override fun onStart() {
+        super.onStart()
+        (application as MedsiloApplication).container.sweepExports()
+    }
+
     /**
      * A reminder tap reaches the single-instance activity here. Only the person's alias is read from the intent (no
      * other extra, not the data); the app parks it in memory and acts on it after unlock, never while locked.

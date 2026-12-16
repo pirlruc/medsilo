@@ -4,14 +4,18 @@ import android.content.Context
 import com.pirlruc.medsilo.domain.record.file.AttachmentFormat
 import java.io.File
 
-/** The three places the app writes file data. Only the first holds anything long-lived, and only as ciphertext. */
-class StorageDirs(val attachments: File, val view: File, val capture: File) {
+/**
+ * The places the app writes file data. Only the first holds anything long-lived, and only as ciphertext. [export] is
+ * the plaintext hand-off folder owned by `ExportFiles`.
+ */
+class StorageDirs(val attachments: File, val view: File, val capture: File, val export: File) {
     companion object {
         /** Ciphertext and the view scratch dir stay out of backups (`noBackupFilesDir`); camera temps live in the cache. */
         fun of(context: Context): StorageDirs = StorageDirs(
             File(context.noBackupFilesDir, "attachments"),
             File(context.noBackupFilesDir, "view"),
             File(context.cacheDir, "capture"),
+            File(context.cacheDir, "export"),
         )
     }
 }

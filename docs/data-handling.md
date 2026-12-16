@@ -88,9 +88,25 @@ Other facts measured in T0 on API 36:
 
 - Every plaintext export (PDF, CSV, ZIP, `.ics`, calendar event) shows a warning before it leaves the app.
 - The family bundle (`.msl`) is encrypted with a passphrase the user chooses.
-- Calendar events contain only the text the user approves.
+- Calendar events and `.ics` files contain only the text the user approves; the rules are in [Calendar events and `.ics` files](#calendar-events-and-ics-files).
 - OCR and parsing run on the device. Cloud OCR and LLM extraction are rejected.
 - Health Connect access is requested one data type at a time and is read only.
+
+## Calendar events and `.ics` files
+
+Appointments (MS-050) can leave MedSilo in three ways: the `ACTION_INSERT` hand-off to a calendar app, direct writes into a calendar the user picks, and a shared `.ics` file. Review: ANDROID-SEC-002 MASVS-PRIVACY, MASVS-PLATFORM and MASVS-STORAGE (C10).
+
+- **C1: the text.** The default is "Appointment" ("Compromisso" in Portuguese), the time and its zone, with an empty location and description, marked private and busy. Each of reason, provider, place, preparation notes and an own title is an opt-in per appointment and adds exactly its field. The own title replaces the title; a shared reason then moves into the description. MedSilo never adds the person's name, a person id or a record id: the domain functions that build the text and the file take no name. Before any text leaves, a warning shows the exact lines and where they go. It shows again before every new event or file, and whenever the shared text changes (adding an opt-in, editing a shared field, or adding a reminder, which puts the title on the lock screen). It does not show for a time-only change. The consent is a hash of the text lines and whether a reminder is set, never the times.
+- **C2: who can read it.** Any app with calendar access, the calendar account online, and the people a calendar is shared with. `CLASS:PRIVATE` and the private access level hide details only from people who see free/busy, not from editors, so the direct-mode picker offers only calendars the account owns.
+- **C3: direct mode records MedSilo.** Android records that MedSilo created or changed the event (`mutators`). Apps that can read your calendar may see that. The hand-off and `.ics` files carry no app marker. MedSilo never sets `customAppPackage`.
+- **C4: hand-off versus direct mode.** The hand-off needs no permission: the user saves the event, and MedSilo cannot see whether it was saved or change it later. In direct mode, which is a per-person setting and the only reason for the calendar permissions, MedSilo identifies its events by id, a random per-event UID that is never exported, and the provider's sync id. An exact copy of MedSilo's event that carries its hidden ID, in the same calendar with the same time and text, is treated as a duplicate and removed. A copy that differs in anything is never touched.
+- **C5: edits in the calendar app.** They are shown ("Changed in your calendar app") and never read back into MedSilo. Changed text is never pushed without the warning.
+- **C6: person delete.** It removes that person's managed events first, best effort, and reports any it could not remove. Events of a person whose calendar updates are off stay, and MedSilo tells you how many. Events opened in the calendar app are not tracked and must be removed there. Uninstalling and "Clear storage" do not remove events: use "Remove all calendar events" first.
+- **C7: the calendar permission.** It is optional, asked only when a person turns on direct mode, and covers reading every event on the phone. MedSilo reads only its own rows (selection by UID or sync id) and the list of calendars the account owns.
+- **C8: the `.ics` file.** It holds one event: UID, times in UTC (or a date for all-day), the title, a location and description only when shared, `CLASS:PRIVATE`, and no reminder. Its name is always `event.ics`, in a random folder under `cache/export/` that only the `FileProvider` can reach. The file is deleted 15 minutes after export while MedSilo runs, at the next start otherwise, on every activity start and at unlock when it is older than that (or its age is negative), and always when the session ends (lock-eviction, person switch or delete). The overlay lock alone does not end the session. `ExportFiles` is the only code that writes or deletes there. The receiving app can see that MedSilo sent it; MedSilo cannot delete a copy once it is sent. If Android kills MedSilo while a share is open, the file stays in the app-private cache until the next start.
+- **C9: logs.** No title, text, calendar or account name, or UID is logged (APP-LOG-001); a failure logs the error class name only.
+- **C10: scope of the review.** MASVS-PRIVACY (what leaves, and the warning), MASVS-PLATFORM (the `FileProvider` grant is one URI, read only, with no text extras; the manifest check pins every provider) and MASVS-STORAGE (plaintext only in the app cache, short lived).
+- **C11: restore on another phone.** A backup restore (MS-060) must clear `appointment_event` and `calendar_setting`: event ids and the target calendar belong to one device.
 
 ## Health Connect and CSV import
 

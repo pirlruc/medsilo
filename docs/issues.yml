@@ -512,6 +512,8 @@ milestones:
           - id: MS-060-T1
             status: open
             title: Backup codec and .msl family bundle (architect-critical)
+            verification:
+              - Restore clears appointment_event and calendar_setting (event ids and the target calendar belong to one device; MS-050, data-handling C11)
           - id: MS-060-T2
             status: open
             title: Doctor-visit summary and emergency-card PDFs
