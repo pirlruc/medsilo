@@ -5,8 +5,11 @@
 # starts tomorrow at 09:00. Synthetic text only.
 appId: com.pirlruc.medsilo
 ---
+# Maestro grants every permission at launch unless told otherwise; the flow must see Android ask.
 - launchApp:
     clearState: true
+    permissions:
+      all: deny
 - tapOn:
     id: setup_pin
 - inputText: "2468"
@@ -37,8 +40,11 @@ appId: com.pirlruc.medsilo
     visible:
       text: "MedSilo Test"
     timeout: 10000
-- assertNotVisible:
-    id: com.android.permissioncontroller:id/permission_allow_button
+# The one dialog goes away and no second one follows (it may still be animating out when the picker shows).
+- extendedWaitUntil:
+    notVisible:
+      id: com.android.permissioncontroller:id/permission_allow_button
+    timeout: 5000
 # 2. Pick the synthetic calendar ("MedSilo Test", the fixture's name), add an appointment, and add it to the
 #    calendar after the warning.
 - tapOn:
