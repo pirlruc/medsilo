@@ -7,13 +7,17 @@ import com.pirlruc.medsilo.domain.appointment.EventHash
 import com.pirlruc.medsilo.domain.appointment.LinkState
 import com.pirlruc.medsilo.domain.appointment.WrittenValues
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -277,7 +281,9 @@ class PersonCalendarCleanupTest {
         hookAt = { point -> if (point == CalendarPoints.CLEANUP_READ) awaitCancellation() }
         val result = cleanup().run("p")
         assertTrue(result is CleanupResult.TimedOut)
-        assertEquals(CleanupReport(), (result as CleanupResult.TimedOut).report)
+        val report = (result as CleanupResult.TimedOut).report
+        assertEquals(CleanupReport(notReached = 1), report)
+        assertTrue(report.needsAttention)
     }
 
     @Test
@@ -335,7 +341,109 @@ class PersonCalendarCleanupTest {
         assertTrue(result is CleanupResult.TimedOut)
         assertEquals(0, readers)
         assertEquals(0, port.calls.size)
+        val report = (result as CleanupResult.TimedOut).report
+        assertTrue(report.unchecked)
+        assertTrue(report.needsAttention)
         stuck.cancel()
+    }
+
+    /** Reads the links straight from the rig's Room file with the production SQL, instead of a SQLCipher open. */
+    private fun rigReader(rig: WriterRig) = PersonDatabaseReader { _, _ ->
+        readers++
+        LinkQueries.read { sql -> rig.database.openHelper.readableDatabase.query(sql) }
+    }
+
+    /** Two LINKED adds, then a third held at AFTER_PENDING until [gate] completes; returns the held add. */
+    private suspend fun heldThirdAdd(rig: WriterRig, gate: CompletableDeferred<Unit>): Deferred<CalendarResult> {
+        rig.enable()
+        val a = rig.create()
+        val b = rig.create(rig.draft(rig.timed(660)))
+        assertEquals(CalendarResult.Done, rig.add(a))
+        assertEquals(CalendarResult.Done, rig.add(b))
+        val c = rig.create(rig.draft(rig.timed(720)))
+        val reached = CompletableDeferred<Unit>()
+        rig.atPoint = {
+            if (it == CalendarPoints.AFTER_PENDING) {
+                reached.complete(Unit)
+                gate.await()
+            }
+        }
+        val held = CoroutineScope(Dispatchers.IO).async { rig.add(c) }
+        reached.await()
+        return held
+    }
+
+    @Test
+    fun aWriterHeldPastTheTimeoutGivesAnUncheckedReport() = runBlocking<Unit> {
+        val rig = WriterRig()
+        val gate = CompletableDeferred<Unit>()
+        try {
+            val held = heldThirdAdd(rig, gate)
+            writer = rig.writer
+            timeout = 200
+            val result = PersonCalendarCleanup(host, rigReader(rig), rig.port, { true }, { point -> hookAt(point) }, timeout).run("p")
+            val timedOut = result as CleanupResult.TimedOut
+            assertTrue(timedOut.report.unchecked)
+            assertTrue(timedOut.report.needsAttention)
+            assertEquals(0, readers)
+            assertEquals(null, timedOut.quiesced)
+            assertEquals(2, rig.port.events.size)
+            gate.complete(Unit)
+            held.await()
+        } finally {
+            gate.complete(Unit)
+            rig.close()
+        }
+    }
+
+    @Test
+    fun aWriterThatFinishesWithinTheTimeoutIsWaitedForAndEveryEventGoes() = runBlocking<Unit> {
+        val rig = WriterRig()
+        val gate = CompletableDeferred<Unit>()
+        try {
+            val held = heldThirdAdd(rig, gate)
+            writer = rig.writer
+            val release = launch(Dispatchers.IO) {
+                delay(300)
+                gate.complete(Unit)
+            }
+            val result = PersonCalendarCleanup(host, rigReader(rig), rig.port, { true }, { point -> hookAt(point) }, 10_000).run("p")
+            val done = result as CleanupResult.Done
+            assertEquals(3, done.report.removed)
+            assertEquals(0, rig.port.events.size)
+            held.await()
+            release.join()
+            done.quiesced?.resume()
+        } finally {
+            gate.complete(Unit)
+            rig.close()
+        }
+    }
+
+    @Test
+    fun aTimeoutHalfwayCountsTheLinksNotReached() = runBlocking<Unit> {
+        timeout = 300
+        val ids = listOf(50L, 51L, 52L)
+        ids.forEach { port.events.add(FakeCalendarPort.Event(it, 1, "uid-$it", start = 10, end = 20, zone = "UTC", title = "t")) }
+        links = PersonLinks(true, ids.map { link("l$it", event = it, uid = "uid-$it") })
+        val release = CountDownLatch(1)
+        var calls = 0
+        val slow = object : CalendarPort by port {
+            override fun deleteOwn(eventId: Long, eventUid: String): Int {
+                // A real blocking call, which a coroutine cancellation cannot interrupt (a provider IPC).
+                if (++calls == 2) release.await(5, TimeUnit.SECONDS)
+                return port.deleteOwn(eventId, eventUid)
+            }
+        }
+        try {
+            val result = PersonCalendarCleanup(host, reader, slow, { granted }, CalendarHook.NONE, timeout).run("p")
+            val timedOut = result as CleanupResult.TimedOut
+            assertEquals(1, timedOut.report.removed)
+            assertEquals(2, timedOut.report.notReached)
+            assertTrue(timedOut.report.needsAttention)
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test

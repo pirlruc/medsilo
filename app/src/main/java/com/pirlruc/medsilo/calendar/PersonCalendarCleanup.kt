@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.calendar
 
+import com.pirlruc.medsilo.domain.appointment.CalendarLink
 import com.pirlruc.medsilo.domain.appointment.LinkState
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -16,6 +17,9 @@ import kotlinx.coroutines.withTimeout
  * finished (a provider call failed); [extraCopies] events with MedSilo's hidden id were left because they differ from what
  * MedSilo wrote; [handedOff] events were opened in the calendar app and MedSilo never controlled them; [skipped] managed
  * events were left in place because calendar updates were off, the permission was off or the phone has no calendar storage.
+ * After a timeout, [notReached] managed links were read but not finished (one whose provider call was in flight counts
+ * here), and [unchecked] means the time ran out before the links were read, so this person's events may still be in the
+ * calendar.
  */
 data class CleanupReport(
     val removed: Int = 0,
@@ -23,10 +27,12 @@ data class CleanupReport(
     val extraCopies: Int = 0,
     val handedOff: Int = 0,
     val skipped: Int = 0,
+    val notReached: Int = 0,
+    val unchecked: Boolean = false,
 ) {
     /** True when something was left or failed, so the person must be told. Removed events alone need no line. */
     val needsAttention: Boolean
-        get() = failed + extraCopies + skipped + handedOff > 0
+        get() = failed + extraCopies + skipped + handedOff + notReached > 0 || unchecked
 }
 
 /** Why the cleanup read nothing and touched nothing. */
@@ -56,7 +62,7 @@ sealed interface CleanupResult {
     /** Nothing was read, for [reason]. */
     data class Skipped(val reason: SkipReason, val report: CleanupReport, override val quiesced: QuiesceToken?) : CleanupResult
 
-    /** The 10 seconds ran out; [report] is what was done by then. */
+    /** The 10 seconds ran out; [report] is what was done by then, with [CleanupReport.notReached] or [CleanupReport.unchecked] set. */
     data class TimedOut(val report: CleanupReport, override val quiesced: QuiesceToken?) : CleanupResult
 
     /** Something other than a cancellation went wrong ([report] is what was done by then). The delete still goes on. */
@@ -110,6 +116,12 @@ internal class PersonCalendarCleanup(
         @Volatile var report = CleanupReport()
 
         @Volatile var token: QuiesceToken? = null
+
+        /** Managed links after the read; null until the links were read. */
+        @Volatile var managed: Int? = null
+
+        /** Managed links finished so far. */
+        @Volatile var handled = 0
     }
 
     /** Runs the cleanup for [id]. */
@@ -120,7 +132,7 @@ internal class PersonCalendarCleanup(
             withTimeout(timeoutMs) { work.await() }
         } catch (_: TimeoutCancellationException) {
             work.cancel()
-            CleanupResult.TimedOut(progress.report, progress.token)
+            CleanupResult.TimedOut(timedOutReport(progress), progress.token)
         } catch (_: CancellationException) {
             work.cancel()
             callerStillActive(progress)
@@ -131,6 +143,10 @@ internal class PersonCalendarCleanup(
             CleanupResult.Failed(progress.report.copy(failed = progress.report.failed + 1), progress.token)
         }
     }
+
+    private fun timedOutReport(progress: Progress): CleanupReport =
+        progress.managed?.let { progress.report.copy(notReached = it - progress.handled) }
+            ?: progress.report.copy(unchecked = true)
 
     /** A cancelled caller is not a closed session: it releases the writer and passes the cancellation on. */
     private suspend fun callerStillActive(progress: Progress) {
@@ -149,8 +165,10 @@ internal class PersonCalendarCleanup(
         val file = host.databaseFile(id)
         if (!(file.isFile && file.length() > 0L && host.recordsIntact(id))) return skipped(SkipReason.NO_FILE, progress)
         val read = readLinks(id, file) ?: return skipped(SkipReason.UNREADABLE, progress)
+        val managed = read.links.filter { it.state.managesEvent }
+        progress.managed = managed.size
         hook.at(CalendarPoints.CLEANUP_READ)
-        progress.report = reap(read, progress)
+        progress.report = reap(read, managed, progress)
         hook.at(CalendarPoints.CLEANUP_DONE)
         return CleanupResult.Done(progress.report, progress.token)
     }
@@ -168,12 +186,14 @@ internal class PersonCalendarCleanup(
         }
     }
 
-    private suspend fun reap(read: PersonLinks, progress: Progress): CleanupReport {
+    private suspend fun reap(read: PersonLinks, managed: List<CalendarLink>, progress: Progress): CleanupReport {
         val guarded = GuardedCalendarPort(port, currentCoroutineContext())
-        val managed = read.links.filter { it.state.managesEvent }
         var report = CleanupReport(handedOff = read.links.count { it.state == LinkState.HANDED_OFF })
         if (managed.isEmpty()) return report
-        if (!providerReady(read.directEnabled, guarded)) return report.copy(skipped = managed.size)
+        if (!providerReady(read.directEnabled, guarded)) {
+            progress.handled = managed.size
+            return report.copy(skipped = managed.size)
+        }
         for (link in managed) {
             currentCoroutineContext().ensureActive()
             val reaped = CalendarReaper.remove(guarded, link)
@@ -183,6 +203,7 @@ internal class PersonCalendarCleanup(
                 extraCopies = report.extraCopies + reaped.extraCopies,
             )
             progress.report = report
+            progress.handled++
         }
         return report
     }

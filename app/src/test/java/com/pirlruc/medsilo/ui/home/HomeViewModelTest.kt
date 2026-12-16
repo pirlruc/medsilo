@@ -304,6 +304,21 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun anUncheckedOrPartlyNotReachedTimeoutIsReportedAndThePersonIsStillDeleted() {
+        val (source, model) = withAnna()
+        source.cleanup = { CleanupResult.TimedOut(CleanupReport(unchecked = true), null) }
+        model.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(CleanupReport(unchecked = true), model.state.value.calendarReport)
+        assertEquals(1, model.state.value.people.size)
+        assertFalse(model.state.value.deleteFailed)
+        val (second, again) = withAnna()
+        second.cleanup = { CleanupResult.TimedOut(CleanupReport(removed = 2, notReached = 1), null) }
+        again.onEvent(HomeEvent.Delete("anna"))
+        assertEquals(CleanupReport(removed = 2, notReached = 1), again.state.value.calendarReport)
+        assertEquals(1, again.state.value.people.size)
+    }
+
+    @Test
     fun aSecondTapWhileTheFirstRunsStartsNothing() {
         val (source, model) = withAnna()
         val gate = CompletableDeferred<Unit>()
