@@ -7,8 +7,10 @@ import com.pirlruc.medsilo.ui.records.resetFileProviderRoots
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -19,6 +21,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -227,5 +230,23 @@ class ExportFilesTest {
         files.write(ExportName.EVENT, bytes, backgroundScope)
         now += ExportFiles.MAX_AGE_MS + 1
         assertEquals(1, files.sweepOnIo())
+    }
+
+    @Test
+    fun aWriteIsRefusedWhenTheSessionHasEndedAndLeavesNothing() = runTest {
+        val ended = CoroutineScope(Job().apply { cancel() })
+        assertThrows(IOException::class.java) { files().write(ExportName.EVENT, bytes, ended) }
+        assertEquals(emptyList<String>(), entries())
+    }
+
+    @Test
+    fun aSessionThatEndsWhileTheFileIsWrittenDeletesTheFileAndRefuses() = runTest {
+        val session = Job()
+        val ending = ExportFiles(context, dir, clock = { now }, io = StandardTestDispatcher(testScheduler), random = {
+            session.cancel()
+            "folder-${ids++}"
+        }, revoke = {})
+        assertThrows(IOException::class.java) { ending.write(ExportName.EVENT, bytes, CoroutineScope(session)) }
+        assertEquals(emptyList<String>(), entries())
     }
 }

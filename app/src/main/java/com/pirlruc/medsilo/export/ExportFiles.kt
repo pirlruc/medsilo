@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,13 +48,21 @@ class ExportFiles(
     /**
      * Sweeps, then writes [bytes] to `export/<random>/<name>` through a `.part` file and a rename, and starts the expiry
      * timer in [timerScope] (the open session's scope) when none is running. The folder's age starts at [clock]'s time.
-     * @throws IOException when the file cannot be written; nothing is left behind then.
+     * The sweep, the write and the timer run under one lock, the one [wipeAll] takes when the session ends, so a wipe can
+     * not land between them. A write is refused when [timerScope] is no longer active (the session has ended), and a file
+     * already written when it ends is deleted.
+     * @throws IOException when the file cannot be written or the session has ended; nothing is left behind then.
      */
-    fun write(name: ExportName, bytes: ByteArray, timerScope: CoroutineScope): Export {
-        sweep()
+    fun write(name: ExportName, bytes: ByteArray, timerScope: CoroutineScope): Export = synchronized(lock) {
+        delete { age -> age !in 0..MAX_AGE_MS }
+        if (!timerScope.isActive) throw IOException("The session has ended.")
         val export = writeOne(name, bytes)
+        if (!timerScope.isActive) {
+            export.file.parentFile?.deleteRecursively()
+            throw IOException("The session ended while the file was written.")
+        }
         startTimer(timerScope)
-        return export
+        export
     }
 
     private fun writeOne(name: ExportName, bytes: ByteArray): Export {
@@ -104,14 +113,13 @@ class ExportFiles(
         }
     }
 
+    /** Called with [lock] held. */
     private fun startTimer(scope: CoroutineScope) {
-        synchronized(lock) {
-            if (timer?.isActive == true) return
-            timer = scope.launch(io) {
-                while (true) {
-                    delay(nextSweepIn() ?: break)
-                    sweep()
-                }
+        if (timer?.isActive == true) return
+        timer = scope.launch(io) {
+            while (true) {
+                delay(nextSweepIn() ?: break)
+                sweep()
             }
         }
     }
