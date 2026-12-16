@@ -22,6 +22,7 @@ import com.pirlruc.medsilo.domain.appointment.PushDecision
 import com.pirlruc.medsilo.domain.appointment.ReconcileStep
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -42,13 +43,14 @@ import kotlinx.coroutines.sync.withLock
 internal class CalendarWriter(
     private val database: MedsiloDatabase,
     private val vault: Vault,
-    private val port: CalendarPort,
+    provider: CalendarPort,
     private val permission: CalendarPermission,
     private val labels: () -> EventLabels,
     private val hook: CalendarHook = CalendarHook.NONE,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newUid: () -> String = { UUID.randomUUID().toString() },
 ) {
+    private val port = GuardedCalendarPort(provider)
     private val events = database.appointmentEventDao()
     private val settings = database.calendarSettingDao()
     private val appointments = database.appointmentDao()
@@ -376,8 +378,21 @@ internal class CalendarWriter(
                 if (events.replaceIf(LinkState.PENDING_INSERT.code, row)) CalendarResult.Done else CalendarResult.Busy
             }
             adoption.sawOurs -> markGone(entity, adoption.extraCopies)
-            else -> insertEvent(entity, CalendarRows.fieldsOf(appointment, labels()), prior = null)
+            else -> recoverInsert(entity, appointment)
         }
+    }
+
+    /**
+     * Inserts once more for a pending insert that found nothing. The row first takes the values about to be written, so
+     * that an interruption after the insert still finds an exact copy to adopt (a time-only edit may have come in between).
+     * A refused insert leaves the link `GONE`, which keeps its retired hidden ids.
+     */
+    private suspend fun recoverInsert(entity: AppointmentEventEntity, appointment: Appointment): CalendarResult {
+        val fields = CalendarRows.fieldsOf(appointment, labels())
+        val intended = CalendarRows.intended(checkNotNull(entity.calendarId), fields)
+        val current = CalendarRows.withIntended(entity, intended, appointment.revision)
+        if (current != entity && !events.replaceIf(LinkState.PENDING_INSERT.code, current)) return CalendarResult.Busy
+        return insertEvent(current, fields, prior = resolver.gone(current, 0, nowMs()))
     }
 
     private suspend fun resolveLinked(
@@ -449,6 +464,7 @@ internal class CalendarWriter(
                 if (quiesced) {
                     CalendarResult.Quiesced
                 } else {
+                    port.context = currentCoroutineContext()
                     try {
                         block()
                     } catch (error: CalendarPortException) {

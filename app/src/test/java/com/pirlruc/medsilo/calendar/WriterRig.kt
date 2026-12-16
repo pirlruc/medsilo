@@ -46,10 +46,10 @@ internal class WriterRig {
     val writer = newWriter(vault)
     val zone: ZoneId = ZoneId.of("Europe/Lisbon")
 
-    fun newWriter(on: Vault): CalendarWriter = CalendarWriter(
+    fun newWriter(on: Vault, provider: CalendarPort = port): CalendarWriter = CalendarWriter(
         database,
         on,
-        port,
+        provider,
         { granted },
         { labels },
         { point -> atPoint(point) },

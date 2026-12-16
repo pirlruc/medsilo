@@ -46,6 +46,16 @@ internal object CalendarRows {
         EventHash.of(fields.title, fields.location, fields.description),
     )
 
+    /** [row] with `written_*` set to [intended] at [revision]: what a pending insert is about to write. */
+    fun withIntended(row: AppointmentEventEntity, intended: WrittenValues, revision: Int): AppointmentEventEntity = row.copy(
+        writtenRevision = revision,
+        writtenStartMs = intended.startMs,
+        writtenEndMs = intended.endMs,
+        writtenAllDay = intended.allDay,
+        writtenTimezone = intended.timezone,
+        writtenTextHash = intended.textHash,
+    )
+
     /** The fingerprint of the calendar [setting] chose, or null while none is chosen. */
     fun fingerprintOf(setting: CalendarSettingEntity?): String? = setting?.takeIf { it.calendarId != null }?.let {
         CalendarFingerprint.of(it.accountType, it.accountName, it.ownerAccount, it.calendarName)
