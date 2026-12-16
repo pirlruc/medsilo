@@ -1,0 +1,375 @@
+package com.pirlruc.medsilo.ui.appointments
+
+import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.pirlruc.medsilo.domain.appointment.Appointment
+import com.pirlruc.medsilo.domain.appointment.CalendarSection
+import com.pirlruc.medsilo.domain.appointment.CalendarSection.Kind
+import com.pirlruc.medsilo.domain.appointment.EventLabels
+import com.pirlruc.medsilo.domain.appointment.EventShare
+import com.pirlruc.medsilo.domain.appointment.EventText
+import com.pirlruc.medsilo.domain.appointment.Notices
+import com.pirlruc.medsilo.domain.appointment.PermissionAsk
+import com.pirlruc.medsilo.domain.appointment.ReminderChoice
+import com.pirlruc.medsilo.domain.export.ExportDestination
+import com.pirlruc.medsilo.domain.export.PlainExportWarning
+import com.pirlruc.medsilo.ui.theme.MedsiloTheme
+import java.time.Instant
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * CUI-TEST-001 goldens for the calendar parts of the appointment screens (MS-050-T2b): every state of the detail's
+ * calendar section, the "leaves encryption" warning for each destination, the share opt-ins with their preview, the
+ * delete-anyway and cancel dialogs, and the calendar settings. Dark, Portuguese and 200% font for each family.
+ * Synthetic data only.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [28], application = Application::class, qualifiers = "w360dp-h740dp-xhdpi")
+class AppointmentCalendarScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val labels = EventLabels("Appointment", "With:")
+
+    /** Midday UTC, so the opened-on day is the same in every zone a test machine may run in. */
+    private val openedAt = Instant.parse("2026-12-14T12:00:00Z").toEpochMilli()
+
+    private fun setUp(dark: Boolean, fontScale: Float, content: @Composable () -> Unit) {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                MedsiloTheme(darkTheme = dark) { content() }
+            }
+        }
+    }
+
+    private fun snap(name: String, dark: Boolean = false, fontScale: Float = 1f, content: @Composable () -> Unit) {
+        setUp(dark, fontScale, content)
+        compose.onRoot().captureRoboImage("$name.png")
+    }
+
+    // Detail calendar section, captured on its own so each state is one small image.
+
+    private fun section(
+        name: String,
+        section: CalendarSection,
+        direct: Boolean = false,
+        appointment: Appointment = AppointmentSamples.upcoming,
+        note: CalendarNote? = null,
+        working: CalendarWork? = null,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        val view = AppointmentView(appointment, null, false, false)
+        val panel = CalendarPanel(section, direct, note = note, working = working)
+        setUp(dark, fontScale) {
+            Surface(Modifier.fillMaxWidth().testTag(GOLDEN)) {
+                Column(Modifier.padding(16.dp)) { AppointmentCalendarSection(view, panel, {}, {}) }
+            }
+        }
+        compose.onNodeWithTag(GOLDEN).captureRoboImage("$name.png")
+    }
+
+    private val allNotices = Notices.CHANGED_IN_CALENDAR or Notices.ZONE_RULES_CHANGED or Notices.EXTRA_COPY
+    private val linkedWithEverything = CalendarSection(Kind.LINKED, notices = allNotices, updateWaiting = true)
+    private val copiesLeft = CalendarNote(CalendarNote.Kind.COPIES_LEFT, 2)
+
+    @Test
+    fun sectionNotAdded() = section("calendar_section_not_added", CalendarSection(Kind.NOT_ADDED))
+
+    @Test
+    fun sectionNotAddedDirect() = section("calendar_section_not_added_direct", CalendarSection(Kind.NOT_ADDED), direct = true)
+
+    @Test
+    fun sectionOpened() = section("calendar_section_opened", CalendarSection(Kind.OPENED_IN_CALENDAR_APP, openedAtMs = openedAt))
+
+    @Test
+    fun sectionPending() = section("calendar_section_pending", CalendarSection(Kind.PENDING), direct = true)
+
+    @Test
+    fun sectionConfirmText() = section("calendar_section_confirm_text", CalendarSection(Kind.CONFIRM_TEXT), direct = true)
+
+    @Test
+    fun sectionLinked() = section("calendar_section_linked", CalendarSection(Kind.LINKED), direct = true)
+
+    @Test
+    fun sectionNotUpdated() = section("calendar_section_not_updated", CalendarSection(Kind.LINKED, updateWaiting = true), direct = true)
+
+    @Test
+    fun sectionChangedInCalendar() = section(
+        "calendar_section_changed",
+        CalendarSection(Kind.LINKED, notices = Notices.CHANGED_IN_CALENDAR),
+        direct = true,
+    )
+
+    @Test
+    fun sectionZoneRules() = section("calendar_section_zone", CalendarSection(Kind.LINKED, notices = Notices.ZONE_RULES_CHANGED), direct = true)
+
+    @Test
+    fun sectionExtraCopy() = section("calendar_section_extra_copy", CalendarSection(Kind.LINKED, notices = Notices.EXTRA_COPY), direct = true)
+
+    @Test
+    fun sectionEverything() = section("calendar_section_everything", linkedWithEverything, direct = true, note = copiesLeft)
+
+    @Test
+    fun sectionEverythingDark() = section("calendar_section_everything_dark", linkedWithEverything, direct = true, note = copiesLeft, dark = true)
+
+    @Test
+    fun sectionEverythingLargeFont() = section(
+        "calendar_section_everything_large_font",
+        linkedWithEverything,
+        direct = true,
+        note = copiesLeft,
+        fontScale = 2f,
+    )
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun sectionEverythingPortuguese() = section("calendar_section_everything_pt", linkedWithEverything, direct = true, note = copiesLeft)
+
+    @Test
+    fun sectionGoneDirect() = section("calendar_section_gone_direct", CalendarSection(Kind.GONE), direct = true)
+
+    @Test
+    fun sectionGoneHandOff() = section("calendar_section_gone_hand_off", CalendarSection(Kind.GONE))
+
+    @Test
+    fun sectionAccessOff() = section(
+        "calendar_section_access_off",
+        CalendarSection(Kind.ACCESS_OFF, notices = Notices.ACCESS_OFF, holdsEvent = true),
+    )
+
+    @Test
+    fun sectionDirectOffWithEvent() = section("calendar_section_direct_off_event", CalendarSection(Kind.DIRECT_OFF, holdsEvent = true))
+
+    @Test
+    fun sectionNoProvider() = section("calendar_section_no_provider", CalendarSection(Kind.NO_PROVIDER))
+
+    @Test
+    fun sectionChooseCalendar() = section("calendar_section_choose_calendar", CalendarSection(Kind.CHOOSE_CALENDAR, holdsEvent = true))
+
+    @Test
+    fun sectionWorking() = section("calendar_section_working", CalendarSection(Kind.NOT_ADDED), direct = true, working = CalendarWork.ADD)
+
+    @Test
+    fun sectionNote() = section(
+        "calendar_section_note",
+        CalendarSection(Kind.NOT_ADDED),
+        note = CalendarNote(CalendarNote.Kind.NO_CALENDAR_APP),
+    )
+
+    @Test
+    fun sectionCancelled() = section(
+        "calendar_section_cancelled",
+        CalendarSection(Kind.LINKED, updateWaiting = true),
+        direct = true,
+        appointment = AppointmentSamples.cancelled,
+    )
+
+    // The detail with its section and dialogs
+
+    private fun detail(shown: AppointmentDetailUiState.Shown) = @Composable {
+        AppointmentDetailScreen(shown, {}, AppointmentDetailNavigation({}, {}, {}, {}))
+    }
+
+    private fun shown(panel: CalendarPanel = CalendarPanel(CalendarSection(Kind.LINKED), true), confirm: DetailConfirm? = null) = AppointmentDetailUiState.Shown(AppointmentView(AppointmentSamples.upcoming, null, false, false), confirm, calendar = panel)
+
+    @Test
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    fun detailWithCalendar() = snap("appointment_detail_calendar_linked", content = detail(shown()))
+
+    @Test
+    fun detailDeleteAnyway() = snap("appointment_detail_delete_anyway", content = detail(shown(confirm = DetailConfirm.DELETE_ANYWAY)))
+
+    @Test
+    fun detailCancelRemovesTheEvent() = snap("appointment_detail_cancel_remove", content = detail(shown(confirm = DetailConfirm.CANCEL)))
+
+    @Test
+    fun detailCancelHandedOff() = snap(
+        "appointment_detail_cancel_handed_off",
+        content = detail(shown(CalendarPanel(CalendarSection(Kind.OPENED_IN_CALENDAR_APP, openedAtMs = openedAt)), DetailConfirm.CANCEL)),
+    )
+
+    // The "leaves encryption" warning
+
+    private val setting = CalendarSettingView(true, 7, "Synthetic", "synthetic@example.invalid", false, "fp-synthetic")
+
+    private fun warned(work: CalendarWork, appointment: Appointment = AppointmentSamples.upcoming, second: Boolean = false) = detail(shown(CalendarPanel(CalendarSection(Kind.NOT_ADDED), true, setting, CalendarWarnings.of(work, appointment, labels, setting, second))))
+
+    private val everything = AppointmentSamples.upcoming.copy(
+        share = EventShare(reason = true, provider = true, place = true, notes = true),
+        reminder = ReminderChoice.ONE_DAY,
+    )
+
+    @Test
+    fun warningHandOff() = snap("calendar_warning_hand_off", content = warned(CalendarWork.HAND_OFF))
+
+    @Test
+    fun warningHandOffSecondEvent() = snap("calendar_warning_hand_off_second", content = warned(CalendarWork.HAND_OFF, second = true))
+
+    @Test
+    fun warningDirect() = snap("calendar_warning_direct", content = warned(CalendarWork.ADD))
+
+    @Test
+    fun warningDirectEverything() = snap("calendar_warning_direct_everything", content = warned(CalendarWork.ADD, everything))
+
+    @Test
+    fun warningDirectDark() = snap("calendar_warning_direct_dark", dark = true, content = warned(CalendarWork.ADD, everything))
+
+    @Test
+    fun warningDirectLargeFont() = snap("calendar_warning_direct_large_font", fontScale = 2f, content = warned(CalendarWork.ADD, everything))
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun warningDirectPortuguese() = snap("calendar_warning_direct_pt", content = warned(CalendarWork.ADD, everything))
+
+    @Test
+    fun warningShare() = snap("calendar_warning_share", content = warned(CalendarWork.SHARE, everything))
+
+    @Test
+    fun warningWithoutPreview() {
+        val text = EventText.of(AppointmentSamples.upcoming, labels)
+        val warning = CalendarWarning(CalendarWork.SHARE, PlainExportWarning(ExportDestination.SHARE, null), text)
+        snap("calendar_warning_summary", content = detail(shown(CalendarPanel(CalendarSection(Kind.NOT_ADDED), warning = warning))))
+    }
+
+    // Edit: the share opt-ins and their live preview, on a tall window so the whole form shows.
+
+    private fun editing(appointment: Appointment, direct: Boolean): AppointmentEditUiState.Editing {
+        val form = AppointmentForms.of(appointment)
+        return AppointmentEditUiState.Editing(form, AppointmentForms.issues(form), AppointmentForms.note(form), AppointmentSamples.LISBON.id, direct)
+    }
+
+    private fun edit(state: AppointmentEditUiState) = @Composable { AppointmentEditScreen(state, false, {}, {}) }
+
+    private val sharing = edit(editing(everything.copy(share = everything.share.copy(ownTitle = "Synthetic visit")), direct = true))
+
+    @Test
+    @Config(qualifiers = "w360dp-h1500dp-xhdpi")
+    fun editDefaultShare() = snap("appointment_edit_share_default", content = edit(editing(AppointmentSamples.upcoming, direct = false)))
+
+    @Test
+    @Config(qualifiers = "w360dp-h1500dp-xhdpi")
+    fun editEverythingShared() = snap("appointment_edit_share_everything", content = sharing)
+
+    @Test
+    @Config(qualifiers = "w360dp-h1500dp-xhdpi")
+    fun editSharedDark() = snap("appointment_edit_share_dark", dark = true, content = sharing)
+
+    @Test
+    @Config(qualifiers = "w360dp-h2400dp-xhdpi")
+    fun editSharedLargeFont() = snap("appointment_edit_share_large_font", fontScale = 2f, content = sharing)
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h1500dp-xhdpi")
+    fun editSharedPortuguese() = snap("appointment_edit_share_pt", content = sharing)
+
+    @Test
+    fun editTextCheck() {
+        val warning = CalendarWarnings.of(CalendarWork.UPDATE, everything, labels, setting, false)
+        snap("appointment_edit_text_check", content = edit(AppointmentEditUiState.CalendarCheck(AppointmentSamples.UPCOMING_ID, warning)))
+    }
+
+    // Calendar settings
+
+    private val calendars = listOf(FakeAppointmentCalendar.SYNTHETIC, FakeAppointmentCalendar.LOCAL)
+    private val listed = CalendarSettingsUiState.Shown(setting, PermissionAsk.ON, 36, available = true, calendars = calendars)
+    private val off = CalendarSettingsUiState.Shown(CalendarSettingView(), PermissionAsk.ASK, 36)
+
+    private fun settings(state: CalendarSettingsUiState) = @Composable { CalendarSettingsScreen(state, {}, {}) }
+
+    @Test
+    fun settingsOff() = snap("calendar_settings_off", content = settings(off))
+
+    @Test
+    fun settingsAsking() = snap("calendar_settings_asking", content = settings(off.copy(busy = SettingsBusy.ASKING)))
+
+    @Test
+    fun settingsBlocked() = snap("calendar_settings_blocked", content = settings(off.copy(access = PermissionAsk.BLOCKED)))
+
+    @Test
+    fun settingsAccessOff() = snap("calendar_settings_access_off", content = settings(off.copy(setting = setting)))
+
+    @Test
+    fun settingsNoStorage() = snap("calendar_settings_no_storage", content = settings(listed.copy(available = false, calendars = emptyList())))
+
+    @Test
+    fun settingsListing() = snap("calendar_settings_listing", content = settings(listed.copy(available = null, calendars = null)))
+
+    @Test
+    fun settingsNoCalendar() = snap("calendar_settings_none", content = settings(listed.copy(calendars = emptyList())))
+
+    @Test
+    fun settingsList() = snap("calendar_settings_list", content = settings(listed))
+
+    @Test
+    fun settingsListDark() = snap("calendar_settings_list_dark", dark = true, content = settings(listed))
+
+    @Test
+    @Config(qualifiers = "w360dp-h1400dp-xhdpi")
+    fun settingsListLargeFont() = snap("calendar_settings_list_large_font", fontScale = 2f, content = settings(listed))
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun settingsListPortuguese() = snap("calendar_settings_list_pt", content = settings(listed))
+
+    @Test
+    fun settingsSelectedMissing() = snap(
+        "calendar_settings_missing",
+        content = settings(listed.copy(calendars = listOf(FakeAppointmentCalendar.LOCAL))),
+    )
+
+    @Test
+    fun settingsFailed() = snap("calendar_settings_failed", content = settings(listed.copy(failed = true)))
+
+    @Test
+    fun settingsRemoving() = snap("calendar_settings_removing", content = settings(off.copy(busy = SettingsBusy.REMOVING)))
+
+    @Test
+    fun settingsReport() = snap("calendar_settings_report", content = settings(off.copy(report = RemoveAllReport(3, 1, 2, 1))))
+
+    @Test
+    fun settingsNothingRemoved() = snap("calendar_settings_report_empty", content = settings(off.copy(report = RemoveAllReport(0, 0, 0, 0))))
+
+    @Test
+    fun settingsRemoveAllDialog() = snap("calendar_settings_remove_dialog", content = settings(off.copy(dialog = SettingsDialog.REMOVE_ALL)))
+
+    @Test
+    fun settingsRevokeDialog() = snap("calendar_settings_revoke_dialog", content = settings(off.copy(dialog = SettingsDialog.TURNED_OFF)))
+
+    @Test
+    fun settingsOpenSettingsDialog() = snap(
+        "calendar_settings_open_dialog",
+        content = settings(off.copy(sdk = 30, dialog = SettingsDialog.TURNED_OFF)),
+    )
+
+    @Test
+    fun settingsLoading() = snap("calendar_settings_loading", content = settings(CalendarSettingsUiState.Loading))
+
+    @Test
+    fun settingsClosed() = snap("calendar_settings_closed", content = settings(CalendarSettingsUiState.Closed))
+
+    private companion object {
+        const val GOLDEN = "golden"
+    }
+}
