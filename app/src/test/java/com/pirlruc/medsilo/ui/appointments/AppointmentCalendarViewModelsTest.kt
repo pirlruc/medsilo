@@ -3,6 +3,7 @@ package com.pirlruc.medsilo.ui.appointments
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import com.pirlruc.medsilo.data.AppointmentSaveResult
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
 import com.pirlruc.medsilo.domain.appointment.CalendarSection.Kind
 import com.pirlruc.medsilo.domain.appointment.DirectGate
@@ -360,5 +361,32 @@ class AppointmentCalendarViewModelsTest {
         other.onEvent(AppointmentEditEvent.Save)
         val check = other.state.value as AppointmentEditUiState.CalendarCheck
         assertNull(check.warning.warning.calendarName)
+    }
+
+    // List
+
+    private fun list() = make { AppointmentListViewModel(data, clock) }
+
+    private fun AppointmentListViewModel.content() = ((state.value as AppointmentListUiState.Open).content as com.pirlruc.medsilo.ui.records.Load.Ready).value
+
+    @Test
+    fun theListReconcilesOnceOnOpenAndShowsEachRowsCalendarBadge() {
+        calendar.badges.value = mapOf(AppointmentSamples.UPCOMING_ID to CalendarBadge.CHANGED_IN_CALENDAR)
+        val model = list()
+        assertEquals(listOf("reconcileOpen"), calendar.calls)
+        assertEquals(mapOf(AppointmentSamples.UPCOMING_ID to CalendarBadge.CHANGED_IN_CALENDAR), model.content().calendar)
+        calendar.badges.value = mapOf(AppointmentSamples.PAST_ID to CalendarBadge.GONE)
+        assertEquals(mapOf(AppointmentSamples.PAST_ID to CalendarBadge.GONE), model.content().calendar)
+        model.onEvent(AppointmentListEvent.Search("check"))
+        assertEquals(listOf("reconcileOpen"), calendar.calls)
+    }
+
+    @Test
+    fun aFailedCalendarReadOrReconcileLeavesTheListWithoutBadges() {
+        calendar.failSection = IOException("synthetic")
+        calendar.failWrite = IllegalStateException("synthetic lock")
+        val model = list()
+        assertEquals(emptyMap<String, CalendarBadge>(), model.content().calendar)
+        assertEquals(3, model.content().buckets.upcoming.size + model.content().buckets.past.size)
     }
 }

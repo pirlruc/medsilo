@@ -2,7 +2,9 @@ package com.pirlruc.medsilo.ui.appointments
 
 import com.pirlruc.medsilo.domain.appointment.Appointment
 import com.pirlruc.medsilo.domain.appointment.AppointmentBuckets
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.ui.records.Load
+import com.pirlruc.medsilo.ui.records.guarded
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -12,8 +14,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 
-/** The split list of one moment: [linked] holds the ids that have a visit record; [deviceZone] is the zone it was split in. */
-data class AppointmentListContent(val buckets: AppointmentBuckets, val linked: Set<String>, val deviceZone: ZoneId) {
+/**
+ * The split list of one moment: [linked] holds the ids that have a visit record; [deviceZone] is the zone it was split in;
+ * [calendar] is the calendar badge of each id that has a calendar link.
+ */
+data class AppointmentListContent(
+    val buckets: AppointmentBuckets,
+    val linked: Set<String>,
+    val deviceZone: ZoneId,
+    val calendar: Map<String, CalendarBadge> = emptyMap(),
+) {
     /** Nothing in either bucket. */
     val isEmpty: Boolean get() = buckets.upcoming.isEmpty() && buckets.past.isEmpty()
 }
@@ -49,6 +59,9 @@ class AppointmentListViewModel(private val data: AppointmentsData, private val c
     private val retries = MutableStateFlow(0)
 
     init {
+        // In direct mode only, pending calendar work is finished and changes in the calendar flagged, through the writer
+        // path the detail uses; outside direct mode this makes no provider call.
+        track { guarded { data.calendar.reconcileOpen() } }
         track {
             combine(query, retries) { text, _ -> text }.collectLatest { text ->
                 update { open(it)?.copy(query = text) ?: it }
@@ -57,16 +70,24 @@ class AppointmentListViewModel(private val data: AppointmentsData, private val c
         }
     }
 
-    private fun read(text: String) = combine(data.observeList(text), data.observeLinked(), clock.ticks()) { list, linked, _ ->
-        content(list, linked)
+    private fun read(text: String) = combine(data.observeList(text), data.observeLinked(), badges(), clock.ticks()) {
+            list,
+            linked,
+            badges,
+            _,
+        ->
+        content(list, linked, badges)
     }
         .map<AppointmentListContent, Load<AppointmentListContent>> { Load.Ready(it) }
         .onStart { emit(Load.Loading) }
         .catch { emit(Load.Failed) }
 
-    private fun content(list: List<Appointment>, linked: Set<String>): AppointmentListContent {
+    /** A failed calendar read leaves the rows without calendar badges rather than failing the list. */
+    private fun badges() = data.calendar.observeBadges().catch { emit(emptyMap()) }
+
+    private fun content(list: List<Appointment>, linked: Set<String>, badges: Map<String, CalendarBadge>): AppointmentListContent {
         val zone = clock.zone()
-        return AppointmentListContent(AppointmentBuckets.split(list, clock.now(), zone), linked, zone)
+        return AppointmentListContent(AppointmentBuckets.split(list, clock.now(), zone), linked, zone, badges)
     }
 
     fun onEvent(event: AppointmentListEvent) {

@@ -110,7 +110,7 @@ class AppointmentCalendarHostTest {
         press(AppointmentTags.CAL_WARNING_CONTINUE)
         waitUntil { "handedOff" in calendar.calls }
         assertEquals(true, external.first())
-        assertEquals(listOf("reconcile", "handedOff"), calendar.calls)
+        assertEquals(listOf("reconcileOpen", "reconcile", "handedOff"), calendar.calls)
     }
 
     @Test

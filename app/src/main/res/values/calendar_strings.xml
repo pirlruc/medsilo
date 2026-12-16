@@ -100,4 +100,9 @@
 
     <!-- Record detail: the visit's appointment -->
     <string name="cal_record_from">From the appointment of %1$s</string>
+    <!-- Appointment list: calendar badges -->
+    <string name="cal_badge_in_calendar">In calendar</string>
+    <string name="cal_badge_opened">Opened in calendar app</string>
+    <string name="cal_badge_gone">Removed from calendar</string>
+    <string name="cal_badge_changed">Changed in calendar</string>
 </resources>

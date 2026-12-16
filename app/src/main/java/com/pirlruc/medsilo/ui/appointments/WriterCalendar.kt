@@ -10,6 +10,7 @@ import com.pirlruc.medsilo.calendar.GuardedCalendarPort
 import com.pirlruc.medsilo.data.AppointmentRepository
 import com.pirlruc.medsilo.data.local.CalendarSettingEntity
 import com.pirlruc.medsilo.domain.appointment.AppointmentStatus
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
 import com.pirlruc.medsilo.domain.appointment.EventLabels
 import com.pirlruc.medsilo.export.ExportFiles
@@ -59,6 +60,19 @@ internal class WriterCalendar(
     override suspend fun ownedCalendars(): List<CalendarChoice> = writer.ownedCalendars().map(::choiceOf)
 
     override suspend fun reconcile(appointmentId: String): CalendarOutcome = outcomeOf(writer.reconcile(appointmentId))
+
+    override fun observeBadges(): Flow<Map<String, CalendarBadge>> = writer.observeLinks().map { links ->
+        links.mapNotNull { link -> CalendarBadge.of(link)?.let { link.appointmentId to it } }.toMap()
+    }
+
+    override suspend fun reconcileOpen(): Int {
+        if (!writer.observeDirectMode().first()) return 0
+        val ids = writer.observeLinks().first().filter { it.state.managesEvent }.map { it.appointmentId }
+        // Each call is the detail's own path: the writer's queue skips a row already being reconciled, and its mutex
+        // runs one operation at a time. The outcome shows in the rows and the detail, so it is not kept here.
+        ids.forEach { writer.reconcile(it) }
+        return ids.size
+    }
 
     override suspend fun add(appointmentId: String, acceptedHash: String): CalendarOutcome =
         outcomeOf(writer.add(appointmentId, acceptedHash))

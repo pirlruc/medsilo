@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.ui.appointments
 
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
 import com.pirlruc.medsilo.domain.appointment.DirectGate
 import com.pirlruc.medsilo.domain.appointment.EventLabels
@@ -80,6 +81,16 @@ interface AppointmentCalendar {
 
     /** Finishes pending work and flags what changed in the calendar. Direct mode only; otherwise nothing happens. */
     suspend fun reconcile(appointmentId: String): CalendarOutcome
+
+    /** The list's calendar badge for each appointment id that has a link. */
+    fun observeBadges(): Flow<Map<String, CalendarBadge>>
+
+    /**
+     * When the list opens, in direct mode only: reconciles every appointment whose event MedSilo may hold, one at a time,
+     * through the same writer path as the detail, so a list and a detail opening together never write twice. Returns how
+     * many were visited; 0 outside direct mode.
+     */
+    suspend fun reconcileOpen(): Int
 
     /** Adds the event in direct mode with the text whose hash the person accepted. */
     suspend fun add(appointmentId: String, acceptedHash: String): CalendarOutcome

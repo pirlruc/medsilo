@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.pirlruc.medsilo.domain.appointment.AppointmentBuckets
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
 import com.pirlruc.medsilo.domain.appointment.CalendarSection.Kind
 import com.pirlruc.medsilo.domain.appointment.EventLabels
@@ -210,6 +211,24 @@ class AppointmentCalendarScreensTest {
         }
         press(AppointmentTags.CALENDAR_SETTINGS_OPEN)
         assertEquals(1, opened)
+    }
+
+    @Test
+    fun eachRowShowsItsCalendarBadgeWithAnIdOnlyTag() {
+        val zone = AppointmentSamples.LISBON
+        val content = AppointmentListContent(
+            AppointmentBuckets.split(listOf(AppointmentSamples.upcoming, AppointmentSamples.cancelled), AppointmentSamples.NOW, zone),
+            emptySet(),
+            zone,
+            mapOf(AppointmentSamples.UPCOMING_ID to CalendarBadge.CHANGED_IN_CALENDAR, AppointmentSamples.CANCELLED_ID to CalendarBadge.GONE),
+        )
+        show { AppointmentListScreen(AppointmentListUiState.Open(content = Load.Ready(content)), {}, AppointmentListNavigation({}, {}, {})) }
+        exists(AppointmentTags.badge(AppointmentSamples.UPCOMING_ID, ListBadge.CHANGED_IN_CALENDAR))
+        exists(AppointmentTags.badge(AppointmentSamples.CANCELLED_ID, ListBadge.CANCELLED))
+        exists(AppointmentTags.badge(AppointmentSamples.CANCELLED_ID, ListBadge.GONE_FROM_CALENDAR))
+        compose.onNodeWithText("Changed in calendar").assertExists()
+        compose.onNodeWithText("Removed from calendar").assertExists()
+        missing(AppointmentTags.badge(AppointmentSamples.UPCOMING_ID, ListBadge.IN_CALENDAR))
     }
 
     @Test

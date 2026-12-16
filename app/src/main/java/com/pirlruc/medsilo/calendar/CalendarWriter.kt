@@ -76,6 +76,9 @@ internal class CalendarWriter(
     /** This person's calendar setting, or null before any is stored. */
     fun observeSetting(): Flow<CalendarSettingEntity?> = settings.observe()
 
+    /** Every stored link of this person, read only: the list's badges and which rows a list-open reconcile visits. */
+    fun observeLinks(): Flow<List<CalendarLink>> = events.observeAll().map { rows -> rows.mapNotNull(CalendarLinkMapper::toDomain) }
+
     /** The detail screen's calendar section for [appointmentId], from the stored link, the setting and the permission. */
     fun observeSection(appointmentId: String): Flow<CalendarSection?> =
         combine(appointments.observe(appointmentId), events.observe(appointmentId), settings.observe()) { row, event, setting ->

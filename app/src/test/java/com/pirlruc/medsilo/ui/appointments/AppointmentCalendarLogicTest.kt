@@ -6,6 +6,7 @@ import com.pirlruc.medsilo.calendar.CalendarPortException
 import com.pirlruc.medsilo.calendar.CalendarResult
 import com.pirlruc.medsilo.data.AppointmentSaveResult
 import com.pirlruc.medsilo.data.local.CalendarSettingEntity
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarFingerprint
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
 import com.pirlruc.medsilo.domain.appointment.CalendarSection.Kind
@@ -240,5 +241,33 @@ class AppointmentCalendarLogicTest {
         assertTrue(RemoveAllReport(0, 0, 0, 1).hasProblems)
         assertEquals(PermissionAsk.ON, FakeCalendarAccess(granted = true).ask())
         assertEquals(PermissionAsk.BLOCKED, FakeCalendarAccess().apply { denials = 2 }.ask())
+    }
+
+    @Test
+    fun aRowShowsItsBadgesInOrderAndAPlainPlannedRowShowsNone() {
+        val zone = AppointmentSamples.LISBON
+        val content = AppointmentListContent(
+            com.pirlruc.medsilo.domain.appointment.AppointmentBuckets.split(emptyList(), AppointmentSamples.NOW, zone),
+            setOf(AppointmentSamples.CANCELLED_ID),
+            zone,
+            mapOf(AppointmentSamples.CANCELLED_ID to CalendarBadge.GONE),
+        )
+        assertEquals(emptyList<ListBadge>(), ListBadges.of(AppointmentSamples.upcoming, content))
+        assertEquals(
+            listOf(ListBadge.CANCELLED, ListBadge.VISIT, ListBadge.GONE_FROM_CALENDAR),
+            ListBadges.of(AppointmentSamples.cancelled, content),
+        )
+        assertEquals(listOf(ListBadge.OTHER_ZONE), ListBadges.of(AppointmentSamples.otherZone, content))
+        val each = CalendarBadge.entries.map { badge ->
+            ListBadges.of(AppointmentSamples.upcoming, content.copy(calendar = mapOf(AppointmentSamples.UPCOMING_ID to badge))).single()
+        }
+        assertEquals(
+            listOf(ListBadge.IN_CALENDAR, ListBadge.OPENED_IN_CALENDAR_APP, ListBadge.GONE_FROM_CALENDAR, ListBadge.CHANGED_IN_CALENDAR),
+            each,
+        )
+        assertEquals(ListBadge.entries.size, ListBadge.entries.map(ListBadges::text).size)
+        assertEquals(R.string.cal_badge_changed, ListBadges.text(ListBadge.CHANGED_IN_CALENDAR))
+        assertTrue(ListBadge.CANCELLED.error)
+        assertFalse(ListBadge.IN_CALENDAR.error)
     }
 }

@@ -1,6 +1,7 @@
 package com.pirlruc.medsilo.ui.appointments
 
 import android.net.Uri
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
 import com.pirlruc.medsilo.domain.appointment.EventLabels
 import com.pirlruc.medsilo.export.ExportFiles
@@ -57,6 +58,13 @@ internal class FakeAppointmentCalendar(private val data: FakeAppointmentsData) :
     override suspend fun ownedCalendars(): List<CalendarChoice> = record("owned") { calendars }
 
     override suspend fun reconcile(appointmentId: String): CalendarOutcome = record("reconcile") { CalendarOutcome.Done }
+
+    /** The list's badges; the test sets them. */
+    val badges = MutableStateFlow<Map<String, CalendarBadge>>(emptyMap())
+
+    override fun observeBadges(): Flow<Map<String, CalendarBadge>> = failing(badges)
+
+    override suspend fun reconcileOpen(): Int = record("reconcileOpen") { badges.value.size }
 
     override suspend fun add(appointmentId: String, acceptedHash: String): CalendarOutcome = record("add", acceptedHash) { outcome }
 

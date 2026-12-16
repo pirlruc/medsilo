@@ -74,6 +74,10 @@ abstract class AppointmentEventDao {
     @Query("SELECT * FROM appointment_event WHERE appointment_id = :appointmentId")
     abstract fun observe(appointmentId: String): Flow<AppointmentEventEntity?>
 
+    /** Every link of this person, for the list's badges and the reconcile when the list opens. */
+    @Query("SELECT * FROM appointment_event")
+    abstract fun observeAll(): Flow<List<AppointmentEventEntity>>
+
     /** Moves the state from [from] to [to]; 0 when the row is gone or its state is no longer [from]. */
     @Query("UPDATE appointment_event SET state = :to, changed_at = :changedAt WHERE appointment_id = :appointmentId AND state = :from")
     abstract suspend fun transition(appointmentId: String, from: String, to: String, changedAt: Long): Int

@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.ui.appointments
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,13 +39,13 @@ import androidx.compose.ui.unit.dp
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.domain.appointment.Appointment
 import com.pirlruc.medsilo.domain.appointment.AppointmentStatus
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.ui.records.ErrorState
 import com.pirlruc.medsilo.ui.records.Load
 import com.pirlruc.medsilo.ui.records.LoadingState
 import com.pirlruc.medsilo.ui.records.MessageState
 import com.pirlruc.medsilo.ui.records.RecordsTopBar
 import com.pirlruc.medsilo.ui.records.TouchTarget
-import java.time.ZoneId
 
 /** Upcoming and past appointments with search, and Add. */
 @Composable
@@ -115,7 +116,7 @@ private fun LazyListScope.section(bucket: Bucket, rows: List<Appointment>, conte
             Text(stringResource(bucket.empty), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(bucket.emptyTag))
         }
     } else {
-        items(rows, key = { it.id }) { AppointmentRow(it, it.id in content.linked, content.deviceZone, onOpen) }
+        items(rows, key = { it.id }) { AppointmentRow(it, ListBadges.of(it, content), onOpen) }
     }
 }
 
@@ -148,7 +149,7 @@ private fun NoMatches(onEvent: (AppointmentListEvent) -> Unit) {
 
 /** One appointment: when, what, with whom and where, and its badges. */
 @Composable
-private fun AppointmentRow(appointment: Appointment, linked: Boolean, deviceZone: ZoneId, onOpen: (String) -> Unit) {
+private fun AppointmentRow(appointment: Appointment, badges: List<ListBadge>, onOpen: (String) -> Unit) {
     Card(
         Modifier.fillMaxWidth().heightIn(min = TouchTarget).clickable {
             onOpen(appointment.id)
@@ -170,19 +171,61 @@ private fun AppointmentRow(appointment: Appointment, linked: Boolean, deviceZone
             listOfNotNull(appointment.provider, appointment.place).takeIf { it.isNotEmpty() }?.let {
                 Text(it.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Badges(appointment, linked, deviceZone)
+            Badges(appointment, badges)
         }
     }
 }
 
 @Composable
-private fun Badges(appointment: Appointment, linked: Boolean, deviceZone: ZoneId) {
-    val cancelled = appointment.status == AppointmentStatus.CANCELLED
-    val otherZone = appointment.time.zone != deviceZone
-    if (!cancelled && !linked && !otherZone) return
+private fun Badges(appointment: Appointment, badges: List<ListBadge>) {
+    if (badges.isEmpty()) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (cancelled) AppointmentBadge(stringResource(R.string.appt_badge_cancelled), error = true)
-        if (linked) AppointmentBadge(stringResource(R.string.appt_badge_visit))
-        if (otherZone) AppointmentBadge(stringResource(R.string.appt_zone_label, AppointmentText.zoneName(appointment.time.zone.id)))
+        badges.forEach { badge ->
+            val text = when (badge) {
+                ListBadge.OTHER_ZONE -> stringResource(R.string.appt_zone_label, AppointmentText.zoneName(appointment.time.zone.id))
+                else -> stringResource(ListBadges.text(badge))
+            }
+            AppointmentBadge(text, AppointmentTags.badge(appointment.id, badge), error = badge.error)
+        }
     }
+}
+
+/** A badge of a list row. [error] badges use the error colour. */
+internal enum class ListBadge(val error: Boolean = false) {
+    CANCELLED(error = true),
+    VISIT,
+    IN_CALENDAR,
+    OPENED_IN_CALENDAR_APP,
+    GONE_FROM_CALENDAR,
+    CHANGED_IN_CALENDAR,
+    OTHER_ZONE,
+}
+
+/** Which badges a row shows, in order. A planned appointment in this phone's zone with no link shows none. Pure. */
+internal object ListBadges {
+    private val calendar = mapOf(
+        CalendarBadge.IN_CALENDAR to ListBadge.IN_CALENDAR,
+        CalendarBadge.OPENED_IN_CALENDAR_APP to ListBadge.OPENED_IN_CALENDAR_APP,
+        CalendarBadge.GONE to ListBadge.GONE_FROM_CALENDAR,
+        CalendarBadge.CHANGED_IN_CALENDAR to ListBadge.CHANGED_IN_CALENDAR,
+    )
+    private val texts = mapOf(
+        ListBadge.CANCELLED to R.string.appt_badge_cancelled,
+        ListBadge.VISIT to R.string.appt_badge_visit,
+        ListBadge.IN_CALENDAR to R.string.cal_badge_in_calendar,
+        ListBadge.OPENED_IN_CALENDAR_APP to R.string.cal_badge_opened,
+        ListBadge.GONE_FROM_CALENDAR to R.string.cal_badge_gone,
+        ListBadge.CHANGED_IN_CALENDAR to R.string.cal_badge_changed,
+        ListBadge.OTHER_ZONE to R.string.appt_zone_label,
+    )
+
+    fun of(appointment: Appointment, content: AppointmentListContent): List<ListBadge> = listOfNotNull(
+        ListBadge.CANCELLED.takeIf { appointment.status == AppointmentStatus.CANCELLED },
+        ListBadge.VISIT.takeIf { appointment.id in content.linked },
+        content.calendar[appointment.id]?.let(calendar::getValue),
+        ListBadge.OTHER_ZONE.takeIf { appointment.time.zone != content.deviceZone },
+    )
+
+    @StringRes
+    fun text(badge: ListBadge): Int = texts.getValue(badge)
 }

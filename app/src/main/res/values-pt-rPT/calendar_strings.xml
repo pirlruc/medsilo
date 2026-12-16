@@ -98,4 +98,9 @@
     </plurals>
 
     <string name="cal_record_from">Da marcação de %1$s</string>
+    <!-- Appointment list: calendar badges -->
+    <string name="cal_badge_in_calendar">No calendário</string>
+    <string name="cal_badge_opened">Aberto na aplicação de calendário</string>
+    <string name="cal_badge_gone">Removido do calendário</string>
+    <string name="cal_badge_changed">Alterado no calendário</string>
 </resources>

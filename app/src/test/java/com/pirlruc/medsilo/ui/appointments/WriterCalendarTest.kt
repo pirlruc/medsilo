@@ -2,18 +2,24 @@ package com.pirlruc.medsilo.ui.appointments
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.pirlruc.medsilo.calendar.CalendarPoints
 import com.pirlruc.medsilo.calendar.CalendarPortException
+import com.pirlruc.medsilo.calendar.Crash
 import com.pirlruc.medsilo.calendar.WriterRig
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
 import com.pirlruc.medsilo.domain.appointment.DirectGate
 import com.pirlruc.medsilo.domain.appointment.EventShare
+import com.pirlruc.medsilo.domain.appointment.LinkState
 import com.pirlruc.medsilo.domain.export.ics.IcsWriter
 import com.pirlruc.medsilo.export.ExportFiles
 import com.pirlruc.medsilo.export.IcsExport
 import com.pirlruc.medsilo.ui.records.resetFileProviderRoots
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -161,5 +167,96 @@ class WriterCalendarTest {
         val blocker = folder.newFile("not-a-folder")
         val broken = calendarOver(ExportFiles(context, File(blocker, "export")))
         assertNull(broken.exportIcs(rig.create()))
+    }
+
+    /** Holds the writer at [at] until released, so a test can open the list while the detail is mid-reconcile. */
+    private class Hold(private val at: String) {
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+
+        suspend fun hit(point: String) {
+            if (point == at) {
+                reached.complete(Unit)
+                release.await()
+            }
+        }
+    }
+
+    /** An add that died after its pending link committed: the row a list-open or detail-open reconcile must finish. */
+    private suspend fun pendingInsert(): String {
+        val id = rig.create()
+        rig.atPoint = { if (it == CalendarPoints.AFTER_PENDING) throw Crash() }
+        runCatching { calendar.add(id, rig.hashOf(id)) }
+        rig.atPoint = {}
+        assertEquals(LinkState.PENDING_INSERT, rig.state(id))
+        return id
+    }
+
+    @Test
+    fun theListBadgesReadTheStoredLinksOnly(): Unit = runBlocking {
+        assertEquals(emptyMap<String, CalendarBadge>(), calendar.observeBadges().first())
+        rig.enable()
+        val linked = rig.create()
+        calendar.add(linked, rig.hashOf(linked))
+        val handed = rig.create()
+        calendar.markHandedOff(handed, rig.hashOf(handed))
+        rig.create()
+        val calls = rig.port.calls.size
+        assertEquals(
+            mapOf(linked to CalendarBadge.IN_CALENDAR, handed to CalendarBadge.OPENED_IN_CALENDAR_APP),
+            calendar.observeBadges().first(),
+        )
+        assertEquals(calls, rig.port.calls.size)
+    }
+
+    @Test
+    fun theListOpenReconcilesOnlyInDirectModeAndOnlyRowsWithAnEvent(): Unit = runBlocking {
+        rig.enable()
+        val pending = pendingInsert()
+        val handed = rig.create()
+        calendar.markHandedOff(handed, rig.hashOf(handed))
+        rig.granted = false
+        val calls = rig.port.calls.size
+        assertEquals(0, calendar.reconcileOpen())
+        assertEquals(calls, rig.port.calls.size)
+        assertEquals(LinkState.PENDING_INSERT, rig.state(pending))
+        rig.granted = true
+        assertEquals(1, calendar.reconcileOpen())
+        assertEquals(LinkState.LINKED, rig.state(pending))
+        assertEquals(1, rig.port.events.size)
+        assertEquals(LinkState.HANDED_OFF, rig.state(handed))
+    }
+
+    @Test
+    fun theListAndTheDetailOpeningAtOnceFinishAPendingInsertOnce(): Unit = runBlocking {
+        rig.enable()
+        val id = pendingInsert()
+        // The detail opens first and is held inside its reconcile; the list opens meanwhile.
+        val hold = Hold(CalendarPoints.AFTER_PENDING)
+        rig.atPoint = hold::hit
+        val detail = async(Dispatchers.Default) { calendar.reconcile(id) }
+        hold.reached.await()
+        assertEquals(1, calendar.reconcileOpen())
+        hold.release.complete(Unit)
+        assertEquals(CalendarOutcome.Done, detail.await())
+        assertEquals(1, rig.port.events.size)
+        assertEquals(1, rig.port.count("insert"))
+        assertEquals(LinkState.LINKED, rig.state(id))
+    }
+
+    @Test
+    fun theDetailOpeningWhileTheListReconcilesDoesNotWriteAgain(): Unit = runBlocking {
+        rig.enable()
+        val id = pendingInsert()
+        val hold = Hold(CalendarPoints.AFTER_PENDING)
+        rig.atPoint = hold::hit
+        val list = async(Dispatchers.Default) { calendar.reconcileOpen() }
+        hold.reached.await()
+        assertEquals(CalendarOutcome.Busy, calendar.reconcile(id))
+        hold.release.complete(Unit)
+        assertEquals(1, list.await())
+        assertEquals(1, rig.port.events.size)
+        assertEquals(1, rig.port.count("insert"))
+        assertEquals(LinkState.LINKED, rig.state(id))
     }
 }

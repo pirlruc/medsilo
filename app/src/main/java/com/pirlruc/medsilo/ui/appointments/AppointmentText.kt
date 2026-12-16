@@ -142,6 +142,9 @@ object AppointmentTags {
 
     fun share(field: ShareField): String = "appt_share_${field.name.lowercase()}"
 
+    /** One badge of one list row: the appointment id and the badge name only. */
+    internal fun badge(appointmentId: String, badge: ListBadge): String = "appt_badge_${badge.name.lowercase()}_$appointmentId"
+
     fun reminder(choice: ReminderChoice): String = "appt_reminder_${choice.name.lowercase()}"
 }
 
