@@ -24,6 +24,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -62,11 +63,13 @@ internal class CalendarWriter(
     @Volatile
     private var quiesced = false
 
-    /** What the gate last learned from the provider, for [observeSection]; the first answer is read at the first operation. */
-    @Volatile
-    private var lastProvider = ProviderFacts()
+    /**
+     * What the gate last learned from the provider, for [observeSection]; the first answer is read at the first operation.
+     * It is a flow so an open detail re-reads its section when a reconcile finds the calendar gone or changed.
+     */
+    private val lastProvider = MutableStateFlow(ProviderFacts())
 
-    private class ProviderFacts(val available: Boolean = true, val fingerprintMatches: Boolean = true)
+    private data class ProviderFacts(val available: Boolean = true, val fingerprintMatches: Boolean = true)
 
     // Setting and state for the screens
 
@@ -81,15 +84,20 @@ internal class CalendarWriter(
 
     /** The detail screen's calendar section for [appointmentId], from the stored link, the setting and the permission. */
     fun observeSection(appointmentId: String): Flow<CalendarSection?> =
-        combine(appointments.observe(appointmentId), events.observe(appointmentId), settings.observe()) { row, event, setting ->
+        combine(appointments.observe(appointmentId), events.observe(appointmentId), settings.observe(), lastProvider) {
+                row,
+                event,
+                setting,
+                provider,
+            ->
             val appointment = row?.let(AppointmentMapper::toDomain) ?: return@combine null
             val link = event?.let(CalendarLinkMapper::toDomain)
             val gate = CalendarAccessRules.gate(
                 directEnabled = setting?.directEnabled == true,
                 permissionGranted = permission.granted(),
                 calendarChosen = setting?.calendarId != null,
-                providerAvailable = { lastProvider.available },
-                fingerprintMatches = { lastProvider.fingerprintMatches },
+                providerAvailable = { provider.available },
+                fingerprintMatches = { provider.fingerprintMatches },
             )
             CalendarSection.of(link, gate, appointment.revision, EventText.of(appointment, labels()).hash())
         }
@@ -443,7 +451,7 @@ internal class CalendarWriter(
             providerAvailable = { guardedAvailable().also { available = it } },
             fingerprintMatches = { guardedFingerprint(setting).also { matches = it } },
         )
-        lastProvider = ProviderFacts(available, matches)
+        lastProvider.value = ProviderFacts(available, matches)
         return gate
     }
 
