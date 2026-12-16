@@ -53,6 +53,11 @@
         <item quantity="one">%d calendar event could not be removed.</item>
         <item quantity="other">%d calendar events could not be removed.</item>
     </plurals>
+    <plurals name="home_calendar_not_reached">
+        <item quantity="one">%d calendar event may still be in the calendar: MedSilo ran out of time. Remove it in your calendar app.</item>
+        <item quantity="other">%d calendar events may still be in the calendar: MedSilo ran out of time. Remove them in your calendar app.</item>
+    </plurals>
+    <string name="home_calendar_unchecked">MedSilo ran out of time before it could remove this person\'s calendar events. Some may still be in the calendar; remove them in your calendar app.</string>
     <plurals name="home_calendar_extra">
         <item quantity="one">%d other copy was left in the calendar.</item>
         <item quantity="other">%d other copies were left in the calendar.</item>

@@ -54,6 +54,12 @@
         <item quantity="many">Não foi possível remover %d eventos do calendário.</item>
         <item quantity="other">Não foi possível remover %d eventos do calendário.</item>
     </plurals>
+    <plurals name="home_calendar_not_reached">
+        <item quantity="one">%d evento ainda pode estar no calendário: o MedSilo ficou sem tempo. Remova-o na sua aplicação de calendário.</item>
+        <item quantity="many">%d eventos ainda podem estar no calendário: o MedSilo ficou sem tempo. Remova-os na sua aplicação de calendário.</item>
+        <item quantity="other">%d eventos ainda podem estar no calendário: o MedSilo ficou sem tempo. Remova-os na sua aplicação de calendário.</item>
+    </plurals>
+    <string name="home_calendar_unchecked">O MedSilo ficou sem tempo antes de conseguir remover os eventos do calendário desta pessoa. Alguns ainda podem estar no calendário; remova-os na sua aplicação de calendário.</string>
     <plurals name="home_calendar_extra">
         <item quantity="one">Ficou %d outra cópia no calendário.</item>
         <item quantity="many">Ficaram %d outras cópias no calendário.</item>

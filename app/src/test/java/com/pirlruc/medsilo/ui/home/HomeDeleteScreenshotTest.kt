@@ -26,7 +26,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * CUI-TEST-001 goldens for deleting a person on home (MS-050-T2a-2 UI): the confirmation, the calendar report of a delete
- * that left events behind, "Delete not finished; try again", and a delete that failed. Synthetic names only.
+ * that left events behind, the report of a delete whose time ran out (D10a), "Delete not finished; try again", and a
+ * delete that failed. Synthetic names only.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -37,8 +38,8 @@ class HomeDeleteScreenshotTest {
 
     private val people = listOf(PersonRegistry.owner(), PersonRecord("0000000000000001", "x", "Synthetic Person"))
 
-    /** Every count of the report but removed, which needs no line: failed, extra copies, skipped and handed off. */
-    private val report = CleanupReport(removed = 3, failed = 1, extraCopies = 2, skipped = 1, handedOff = 1)
+    /** Every count of the report but removed, which needs no line: failed, not reached, extra copies, skipped, handed off. */
+    private val report = CleanupReport(removed = 3, failed = 1, notReached = 2, extraCopies = 2, skipped = 1, handedOff = 1)
 
     private fun snap(name: String, state: HomeUiState, dark: Boolean = false, fontScale: Float = 1f, before: () -> Unit = {}) {
         compose.setContent {
@@ -63,6 +64,15 @@ class HomeDeleteScreenshotTest {
     private val listed = HomeUiState(people, PersonRegistry.DEFAULT_ID)
     private val reported = listed.copy(calendarReport = report)
 
+    private fun timedOut(report: CleanupReport) = listed.copy(calendarReport = report)
+
+    private val notReachedOne = timedOut(CleanupReport(notReached = 1))
+    private val notReachedMany = timedOut(CleanupReport(removed = 1, notReached = 3))
+    private val unchecked = timedOut(CleanupReport(unchecked = true))
+
+    /** A delete whose time ran out halfway: one event removed, one the calendar refused, two not reached. */
+    private val timedOutHalfway = timedOut(CleanupReport(removed = 1, failed = 1, notReached = 2))
+
     @Test
     fun confirm() = snap("home_delete_confirm", listed, before = ::askToDelete)
 
@@ -82,6 +92,40 @@ class HomeDeleteScreenshotTest {
     @Test
     @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
     fun calendarReportPt() = snap("home_delete_calendar_report_pt", reported)
+
+    @Test
+    fun notReachedOne() = snap("home_delete_not_reached_one", notReachedOne)
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun notReachedOnePt() = snap("home_delete_not_reached_one_pt", notReachedOne)
+
+    @Test
+    fun notReachedMany() = snap("home_delete_not_reached_many", notReachedMany)
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun notReachedManyPt() = snap("home_delete_not_reached_many_pt", notReachedMany)
+
+    @Test
+    fun unchecked() = snap("home_delete_unchecked", unchecked)
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun uncheckedPt() = snap("home_delete_unchecked_pt", unchecked)
+
+    @Test
+    fun uncheckedDark() = snap("home_delete_unchecked_dark", unchecked, dark = true)
+
+    @Test
+    fun uncheckedLargeFont() = snap("home_delete_unchecked_large_font", unchecked, fontScale = 2f)
+
+    @Test
+    fun timedOutHalfway() = snap("home_delete_timed_out_halfway", timedOutHalfway)
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun timedOutHalfwayPt() = snap("home_delete_timed_out_halfway_pt", timedOutHalfway)
 
     @Test
     fun notFinished() = snap("home_delete_not_finished", listed.copy(deleteNotFinished = true))
