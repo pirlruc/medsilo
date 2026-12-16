@@ -39,6 +39,9 @@ internal class FakeCalendarPort : CalendarPort {
     var failReminder = false
     private var next = 100L
 
+    /** Runs after a `findOwn` has read its rows and before it returns them: a person's edit in the calendar app between check and delete. */
+    var afterFind: (() -> Unit)? = null
+
     /** Runs after every provider call that changed an event; a test uses it to inject a concurrent change. */
     var afterInsert: (() -> Unit)? = null
 
@@ -81,7 +84,7 @@ internal class FakeCalendarPort : CalendarPort {
 
     override fun findOwn(eventUid: String, wantText: (EventMeta) -> Boolean): List<EventRow> {
         enter("findOwn")
-        return events.filter { it.uid == eventUid }.map { row(it, wantText(meta(it))) }
+        return events.filter { it.uid == eventUid }.map { row(it, wantText(meta(it))) }.also { afterFind?.invoke() }
     }
 
     override fun findBySyncId(syncId: String, calendarId: Long, wantText: (EventMeta) -> Boolean): List<EventRow> {
@@ -107,6 +110,11 @@ internal class FakeCalendarPort : CalendarPort {
     override fun deleteOwn(eventId: Long, eventUid: String): Int {
         enter("deleteOwn")
         return events.removeAll { it.id == eventId && it.uid == eventUid }.let { if (it) 1 else 0 }
+    }
+
+    override fun deleteExact(meta: EventMeta): Int {
+        enter("deleteExact")
+        return events.removeAll { it.id == meta.eventId && it.uid == meta.eventUid && meta(it) == meta }.let { if (it) 1 else 0 }
     }
 
     override fun deleteBySyncId(syncId: String, calendarId: Long): Int {

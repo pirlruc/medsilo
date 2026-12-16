@@ -29,7 +29,7 @@ internal object CalendarReaper {
             removed += deleteLinked(port, link)
             val found = link.allUids.flatMap { port.findOwn(it, CalendarPlan.wantsText(link)) }
             val plan = CalendarPlan.planCopies(link, keepId = null, found = found)
-            plan.delete.forEach { meta -> removed += meta.eventUid?.let { port.deleteOwn(meta.eventId, it) } ?: 0 }
+            plan.delete.forEach { meta -> removed += port.deleteExact(meta) }
             ReapResult(removed, 0, plan.extraCopies)
         } catch (_: CalendarPortException) {
             ReapResult(removed, 1, 0)

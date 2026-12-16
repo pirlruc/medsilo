@@ -21,6 +21,9 @@ internal class FakeCalendarProvider : ContentProvider() {
     val deletes = mutableListOf<Pair<String, String?>>()
     var denied = false
     var refuse = false
+
+    /** When set, every call throws it, as a provider whose database failed would. */
+    var failWith: RuntimeException? = null
     private lateinit var db: SQLiteDatabase
 
     override fun onCreate(): Boolean {
@@ -45,6 +48,7 @@ internal class FakeCalendarProvider : ContentProvider() {
     }
 
     private fun check() {
+        failWith?.let { throw it }
         if (denied) throw SecurityException("no grant")
         if (refuse) throw IllegalArgumentException("refused")
     }
@@ -96,7 +100,7 @@ internal class FakeCalendarProvider : ContentProvider() {
         start: Long = 1_000,
         end: Long = 2_000,
         allDay: Int = 0,
-        zone: String = "UTC",
+        zone: String? = "UTC",
         title: String? = "t",
         location: String? = null,
         description: String? = null,

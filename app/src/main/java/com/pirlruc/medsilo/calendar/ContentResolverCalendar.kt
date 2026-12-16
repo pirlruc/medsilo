@@ -19,7 +19,7 @@ import com.pirlruc.medsilo.domain.appointment.EventRow
  * projections ([META] then [TEXT]) and a query never mixes them; the text columns are read only for a row whose metadata
  * already matched, hashed at once, and never kept or logged. `CUSTOM_APP_PACKAGE` and `CUSTOM_APP_URI` are never set.
  * A `SecurityException` becomes [CalendarPortException.Kind.NO_PERMISSION] and an `IllegalArgumentException`
- * [CalendarPortException.Kind.REFUSED].
+ * [CalendarPortException.Kind.REFUSED]; any other `RuntimeException` becomes [CalendarPortException.Kind.FAILED].
  */
 internal class ContentResolverCalendar(private val resolver: ContentResolver) : CalendarPort {
     override fun available(): Boolean = guarded {
@@ -102,6 +102,24 @@ internal class ContentResolverCalendar(private val resolver: ContentResolver) : 
         resolver.delete(Events.CONTENT_URI, "${Events._ID} = ? AND ${Events.UID_2445} = ?", arrayOf(eventId.toString(), eventUid))
     }
 
+    override fun deleteExact(meta: EventMeta): Int = guarded {
+        val uid = checkNotNull(meta.eventUid)
+        val zone = meta.timezone
+        val zoneTest = if (zone == null) "${Events.EVENT_TIMEZONE} IS NULL" else "${Events.EVENT_TIMEZONE} = ?"
+        val selection = "${Events._ID} = ? AND ${Events.UID_2445} = ? AND ${Events.CALENDAR_ID} = ? AND ${Events.DTSTART} = ? AND " +
+            "${Events.DTEND} = ? AND ${Events.ALL_DAY} = ? AND $zoneTest"
+        val args = listOfNotNull(
+            meta.eventId.toString(),
+            uid,
+            meta.calendarId.toString(),
+            meta.startMs.toString(),
+            meta.endMs.toString(),
+            if (meta.allDay) "1" else "0",
+            zone,
+        )
+        resolver.delete(Events.CONTENT_URI, selection, args.toTypedArray())
+    }
+
     override fun deleteBySyncId(syncId: String, calendarId: Long): Int = guarded {
         resolver.delete(Events.CONTENT_URI, SYNC_SELECTION, arrayOf(syncId, calendarId.toString()))
     }
@@ -180,6 +198,9 @@ internal class ContentResolverCalendar(private val resolver: ContentResolver) : 
         throw CalendarPortException(CalendarPortException.Kind.NO_PERMISSION)
     } catch (_: IllegalArgumentException) {
         throw CalendarPortException(CalendarPortException.Kind.REFUSED)
+    } catch (_: RuntimeException) {
+        // A database error or any other provider failure. Only the kind is kept: its message could carry event text.
+        throw CalendarPortException(CalendarPortException.Kind.FAILED)
     }
 
     /** The two allow-listed event projections and the calendar ones. Tests assert that no query uses anything else. */

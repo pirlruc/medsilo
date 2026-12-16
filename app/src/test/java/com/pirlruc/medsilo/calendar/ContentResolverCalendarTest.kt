@@ -231,4 +231,45 @@ class ContentResolverCalendarTest {
         assertFalse(keys.contains(CalendarContract.Events.CUSTOM_APP_URI))
         assertEquals(0, ContentValues().size())
     }
+
+    @Test
+    fun anyOtherProviderExceptionMapsToFailedAndKeepsNoMessage() {
+        provider.failWith = android.database.sqlite.SQLiteException("disk I/O error with title Secret")
+        val failed = assertThrows(CalendarPortException::class.java) { calendar.deleteOwn(1, "u") }
+        assertEquals(CalendarPortException.Kind.FAILED, failed.kind)
+        assertEquals("FAILED", failed.message)
+        provider.failWith = IllegalStateException("closed")
+        assertEquals(CalendarPortException.Kind.FAILED, assertThrows(CalendarPortException::class.java) { calendar.readOwn(1, "u") }.kind)
+    }
+
+    @Test
+    fun anExactDeleteNeedsTheIdTheHiddenIdTheCalendarTheTimesTheDayFlagAndTheZone() {
+        val meta = EventMeta(1, 1, "uid-1", null, 1_000, 2_000, false, "UTC")
+        provider.event(1, uid = "uid-1")
+        listOf(
+            meta.copy(eventId = 2),
+            meta.copy(eventUid = "uid-2"),
+            meta.copy(calendarId = 2),
+            meta.copy(startMs = 1_001),
+            meta.copy(endMs = 2_001),
+            meta.copy(allDay = true),
+            meta.copy(timezone = "Europe/Lisbon"),
+            meta.copy(timezone = null),
+        ).forEach {
+            assertEquals(0, calendar.deleteExact(it))
+            assertEquals(listOf(1L), provider.eventIds())
+        }
+        assertEquals(1, calendar.deleteExact(meta))
+        assertEquals(emptyList<Long>(), provider.eventIds())
+    }
+
+    @Test
+    fun anExactDeleteOfARowWithoutAZoneUsesIsNull() {
+        provider.event(1, uid = "uid-1", zone = null)
+        val meta = EventMeta(1, 1, "uid-1", null, 1_000, 2_000, false, null)
+        assertEquals(0, calendar.deleteExact(meta.copy(timezone = "UTC")))
+        assertEquals(1, calendar.deleteExact(meta))
+        assertEquals(emptyList<Long>(), provider.eventIds())
+        assertTrue(provider.deletes.last().second!!.contains("IS NULL"))
+    }
 }

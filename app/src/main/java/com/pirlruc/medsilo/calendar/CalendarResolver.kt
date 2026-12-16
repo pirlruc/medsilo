@@ -82,7 +82,7 @@ internal class CalendarResolver(private val port: CalendarPort) {
     private fun foundByUid(link: CalendarLink): List<EventRow> = link.allUids.flatMap { port.findOwn(it, CalendarPlan.wantsText(link)) }
 
     private fun deleteAll(rows: List<EventMeta>) {
-        rows.forEach { meta -> meta.eventUid?.let { port.deleteOwn(meta.eventId, it) } }
+        rows.forEach { meta -> port.deleteExact(meta) }
     }
 
     /** The calendar the row moved to, when it left the link's calendar for another one the person owns. */

@@ -48,6 +48,9 @@ internal class CalendarPortException(val kind: Kind) : RuntimeException(kind.nam
 
         /** The provider refused the values or the uri (`IllegalArgumentException`). */
         REFUSED,
+
+        /** Any other failure of the provider (a database error, a full disk); nothing about it is kept. */
+        FAILED,
     }
 }
 
@@ -86,6 +89,12 @@ internal interface CalendarPort {
 
     /** Deletes `_id = eventId AND uid2445 = eventUid`; the number of rows removed. */
     fun deleteOwn(eventId: Long, eventUid: String): Int
+
+    /**
+     * Deletes the row `_id` and hidden id of [meta] only while it still has [meta]'s calendar, times, all-day flag and zone,
+     * so a row the person edited after it was judged an exact copy is left. [EventMeta.eventUid] must not be null.
+     */
+    fun deleteExact(meta: EventMeta): Int
 
     /** Deletes `_sync_id = syncId AND calendar_id = calendarId AND deleted = 0`. Call only behind the link's own fingerprint. */
     fun deleteBySyncId(syncId: String, calendarId: Long): Int
