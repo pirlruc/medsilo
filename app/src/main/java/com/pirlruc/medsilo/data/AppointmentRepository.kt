@@ -52,7 +52,6 @@ class AppointmentRepository internal constructor(
 ) {
     private val appointments = database.appointmentDao()
     private val links = database.appointmentRecordDao()
-    private val deletion = database.appointmentDeletion()
 
     /** Every appointment that matches [text] (all when it has no searchable word), by start. Rows this build cannot read are left out. */
     fun observeList(text: String = ""): Flow<List<Appointment>> {
@@ -113,13 +112,6 @@ class AppointmentRepository internal constructor(
     suspend fun cancel(id: String, expectedRevision: Int): AppointmentSaveResult = rewrite(id, expectedRevision) { stored, _ ->
         stored.copy(status = AppointmentStatus.CANCELLED.code, revision = expectedRevision + 1, updatedAt = nowMs())
     }
-
-    /**
-     * Deletes [id] and, through the cascade, its link to a record; the record stays. False when there was no such
-     * appointment. It deletes a calendar copy's row first. Once the calendar writer exists, the screens go through it so
-     * the event is removed too.
-     */
-    suspend fun delete(id: String): Boolean = database.committed(vault, false, transaction = false) { deletion.delete(id) }
 
     private suspend fun rewrite(
         id: String,

@@ -194,7 +194,7 @@ class AppointmentRepositoryTest {
         repo.update(id, 1, draft(reason = "Dermatologia"))
         assertEquals(0, repo.observeList("ortopedia").first().size)
         assertEquals(1, repo.observeList("dermatologia").first().size)
-        assertTrue(repo.delete(id))
+        assertTrue(database.appointmentDeletion().delete(id))
         assertEquals(0, repo.observeList("dermatologia").first().size)
         database.openHelper.writableDatabase.execSQL("INSERT INTO appointment_fts(appointment_fts) VALUES('integrity-check')")
     }
@@ -238,7 +238,6 @@ class AppointmentRepositoryTest {
         val locked = AppointmentRepository(database, Vault(CoroutineScope(own + Dispatchers.IO)))
         own.cancel()
         assertEquals(AppointmentSaveResult.Locked, locked.create(draft()))
-        assertFalse(locked.delete("x"))
         assertEquals(emptyList<Any>(), repo.observeList().first())
     }
 
@@ -247,11 +246,11 @@ class AppointmentRepositoryTest {
         val id = created()
         val link = records.saveFromAppointment(RecordDraft("Visit", 20_000), id) as VisitSaveResult.Saved
         database.appointmentEventDao().insert(event(id))
-        assertTrue(repo.delete(id))
+        assertTrue(database.appointmentDeletion().delete(id))
         assertNull(database.appointmentEventDao().find(id))
         assertNull(repo.observeAppointmentOf(link.id).first())
         assertNotNull(records.observeRecord(link.id).first())
-        assertFalse(repo.delete(id))
+        assertFalse(database.appointmentDeletion().delete(id))
     }
 
     private fun event(id: String, state: String = "PENDING_INSERT") = AppointmentEventEntity(
