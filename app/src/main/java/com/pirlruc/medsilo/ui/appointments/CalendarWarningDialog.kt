@@ -28,7 +28,7 @@ import com.pirlruc.medsilo.ui.lock.SecureFlagPolicy
 /**
  * "This leaves MedSilo's encryption": the exact lines that leave, where they go, and the fixed paragraphs for that
  * destination, with Continue and Cancel. Every word comes from [ExportWarningText] over `PlainExportWarning`, so the
- * dialog and the event or file always agree. FLAG_SECURE stays on (ANDROID-SEC-003).
+ * dialog and the event or file always agree. Its window keeps FLAG_SECURE on its own (ANDROID-SEC-003).
  */
 @Composable
 internal fun CalendarWarningDialog(warning: CalendarWarning, onContinue: () -> Unit, onCancel: () -> Unit) {
@@ -37,11 +37,11 @@ internal fun CalendarWarningDialog(warning: CalendarWarning, onContinue: () -> U
     val plain = warning.warning
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = SecureFlagPolicy.dialog,
         // A dialog is its own window, so it does not inherit the app root's resource-id setting (CUI-A11Y-001).
         modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(AppointmentTags.CAL_WARNING),
         title = { Text(words.title()) },
         text = {
-            SecureFlagPolicy.SecureOn()
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Card(Modifier.fillMaxWidth().testTag(AppointmentTags.CAL_WARNING_PREVIEW)) {
                     Column(Modifier.padding(12.dp)) {

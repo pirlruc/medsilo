@@ -58,7 +58,10 @@ internal fun AppointmentMessageCard(message: AppointmentMessage, onDismiss: () -
     }
 }
 
-/** A confirmation with its own dismiss label ("Keep" beside "Cancel appointment"). FLAG_SECURE stays on (ANDROID-SEC-003). */
+/**
+ * A confirmation with its own dismiss label ("Keep" beside "Cancel appointment"). Its window keeps FLAG_SECURE on its
+ * own (ANDROID-SEC-003).
+ */
 @Composable
 internal fun AppointmentConfirm(
     title: String,
@@ -71,11 +74,11 @@ internal fun AppointmentConfirm(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = SecureFlagPolicy.dialog,
         // A dialog is its own window, so it does not inherit the app root's resource-id setting (CUI-A11Y-001).
         modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(AppointmentTags.CONFIRM),
         title = { Text(title) },
         text = {
-            SecureFlagPolicy.SecureOn()
             Column {
                 Text(body)
                 extra?.invoke()
