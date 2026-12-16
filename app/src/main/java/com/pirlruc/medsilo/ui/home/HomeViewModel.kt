@@ -155,6 +155,7 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
         is CleanupResult.Done -> result.report
         is CleanupResult.Skipped -> result.report
         is CleanupResult.TimedOut -> result.report
+        is CleanupResult.Failed -> result.report
         is CleanupResult.Cancelled -> null
     }?.takeIf { it.needsAttention }
 

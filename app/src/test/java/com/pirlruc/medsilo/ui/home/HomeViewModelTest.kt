@@ -277,7 +277,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun aSkippedOrTimedOutCleanupStillDeletesAndAThrowingOneIsNotSwallowedSilently() {
+    fun aSkippedOrTimedOutCleanupStillDeletes() {
         val (source, model) = withAnna()
         source.cleanup = { CleanupResult.Skipped(SkipReason.NO_FILE, CleanupReport(), null) }
         model.onEvent(HomeEvent.Delete("anna"))

@@ -229,6 +229,8 @@ class AppContainer internal constructor(
 
             override fun scope(): CoroutineScope = this@AppContainer.scope()
 
+            override fun retiredJobs(id: String): List<Job> = retiredFor(id)
+
             override fun openWriter(id: String): CalendarWriter? = openVault?.takeIf { it.personId == id }?.calendarWriter
 
             override fun databaseFile(id: String): File = File(databaseDirectory(), PersonRegistry.fileName(id))

@@ -1,5 +1,7 @@
 package com.pirlruc.medsilo.calendar
 
+import android.database.sqlite.SQLiteException
+import com.pirlruc.medsilo.data.local.CalendarLinkMapper
 import com.pirlruc.medsilo.domain.appointment.CalendarLink
 import com.pirlruc.medsilo.domain.appointment.EventHash
 import com.pirlruc.medsilo.domain.appointment.LinkState
@@ -43,6 +45,7 @@ class PersonCalendarCleanupTest {
     private var timeout = 10_000L
     private var hookAt: suspend (String) -> Unit = {}
     private var keyCopy: ByteArray? = null
+    private var retired: List<Job> = emptyList()
 
     @After
     fun tidy() {
@@ -54,6 +57,8 @@ class PersonCalendarCleanupTest {
         override fun ready(id: String) = ready
 
         override fun scope() = CoroutineScope(job + Dispatchers.IO)
+
+        override fun retiredJobs(id: String): List<Job> = retired
 
         override fun openWriter(id: String) = writer
 
@@ -273,5 +278,85 @@ class PersonCalendarCleanupTest {
         val result = cleanup().run("p")
         assertTrue(result is CleanupResult.TimedOut)
         assertEquals(CleanupReport(), (result as CleanupResult.TimedOut).report)
+    }
+
+    @Test
+    fun aProviderDatabaseErrorCountsAsFailedAndTheNextLinkStillRuns() = runBlocking<Unit> {
+        event("uid-a")
+        port.events.add(FakeCalendarPort.Event(51, 1, "uid-b", start = 10, end = 20, zone = "UTC", title = "t"))
+        links = PersonLinks(true, listOf(link("a", event = 50), link("b", event = 51)))
+        var failures = 1
+        val broken = object : CalendarPort by port {
+            override fun deleteOwn(eventId: Long, eventUid: String): Int {
+                if (failures-- > 0) throw SQLiteException("disk I/O error")
+                return port.deleteOwn(eventId, eventUid)
+            }
+        }
+        val done = PersonCalendarCleanup(host, reader, broken, { granted }).run("p") as CleanupResult.Done
+        assertEquals(1, done.report.failed)
+        assertEquals(1, done.report.removed)
+    }
+
+    @Test
+    fun aThrowFromTheReaderGivesFailedSoTheDeleteCanGoOnAndTheWriterIsHeld() = runBlocking<Unit> {
+        val rig = WriterRig()
+        try {
+            writer = rig.writer
+            val throwing = PersonDatabaseReader { _, _ -> throw SQLiteException("disk I/O error") }
+            val result = PersonCalendarCleanup(host, throwing, port, { granted }).run("p") as CleanupResult.Failed
+            assertEquals(CleanupReport(failed = 1), result.report)
+            assertTrue(result.report.needsAttention)
+            result.quiesced?.resume()
+            assertTrue(rig.writer.reconcile("x") !is CalendarResult.Quiesced)
+        } finally {
+            rig.close()
+        }
+    }
+
+    @Test
+    fun aLinkWhoseCalendarIdNowBelongsToAnotherCalendarMakesNoSyncIdCall() = runBlocking<Unit> {
+        val own = event("uid-a")
+        own.syncId = "sync-1"
+        port.calendars[0] = CalendarInfo(1, "LOCAL", "other", "other", "other-name", "Other")
+        links = PersonLinks(true, listOf(link("a", event = 999).copy(syncId = "sync-1", fingerprint = FakeCalendarPort.synthetic(1).fingerprint)))
+        val done = cleanup().run("p") as CleanupResult.Done
+        assertEquals(emptyList<String>(), port.calls.filter { it in listOf("deleteBySyncId", "updateBySyncId", "findBySyncId") })
+        assertTrue(port.calls.contains("calendarFingerprint"))
+        assertEquals(0, done.report.failed)
+    }
+
+    @Test
+    fun theCleanupWaitsForTheCancelledSessionsOfThatPersonBeforeItTouchesAnything() = runBlocking<Unit> {
+        timeout = 100
+        val stuck = Job()
+        retired = listOf(stuck)
+        links = PersonLinks(true, listOf(link("a")))
+        val result = cleanup().run("p")
+        assertTrue(result is CleanupResult.TimedOut)
+        assertEquals(0, readers)
+        assertEquals(0, port.calls.size)
+        stuck.cancel()
+    }
+
+    @Test
+    fun anEventThatTwoInterruptionsAndATimeOnlyEditLeftBehindIsRemoved() = runBlocking<Unit> {
+        val rig = WriterRig()
+        try {
+            rig.enable()
+            val id = rig.create()
+            rig.atPoint = { if (it == CalendarPoints.AFTER_PENDING) throw Crash() }
+            runCatching { rig.add(id) }
+            rig.retime(id, 720)
+            rig.atPoint = { if (it == CalendarPoints.AFTER_INSERT) throw Crash() }
+            runCatching { rig.writer.reconcile(id) }
+            assertEquals(1, rig.port.events.size)
+            val stored = CalendarLinkMapper.toDomain(checkNotNull(rig.link(id)))
+            links = PersonLinks(true, listOf(checkNotNull(stored)))
+            val done = PersonCalendarCleanup(host, reader, rig.port, { true }).run("p") as CleanupResult.Done
+            assertEquals(1, done.report.removed)
+            assertEquals(0, rig.port.events.size)
+        } finally {
+            rig.close()
+        }
     }
 }

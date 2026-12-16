@@ -4,6 +4,7 @@ import com.pirlruc.medsilo.domain.appointment.LinkState
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
@@ -58,6 +59,9 @@ sealed interface CleanupResult {
     /** The 10 seconds ran out; [report] is what was done by then. */
     data class TimedOut(val report: CleanupReport, override val quiesced: QuiesceToken?) : CleanupResult
 
+    /** Something other than a cancellation went wrong ([report] is what was done by then). The delete still goes on. */
+    data class Failed(val report: CleanupReport, override val quiesced: QuiesceToken?) : CleanupResult
+
     /** The session was closed while it ran. Nothing may be deleted. */
     data class Cancelled(override val quiesced: QuiesceToken?) : CleanupResult
 }
@@ -69,6 +73,9 @@ internal interface CleanupHost {
 
     /** A scope whose job is the current vault job, on the IO dispatcher: a lock or switch cancels what runs in it. */
     fun scope(): CoroutineScope
+
+    /** Cancelled sessions of [id] that may still be running; the cleanup waits for them before it touches the provider. */
+    fun retiredJobs(id: String): List<Job>
 
     /** The writer of [id] when that person is the one open now, otherwise null. */
     fun openWriter(id: String): CalendarWriter?
@@ -86,7 +93,8 @@ internal interface CleanupHost {
 /**
  * Removes a person's calendar events before the person is deleted. It is best effort and never part of `deletePerson`:
  * it opens the named file read-only (no Room, no create), reads the links, zeroes the key, and only then calls the provider.
- * Events are removed by the one deletion rule; the database is never written. It runs on the vault's IO scope under a
+ * Events are removed by the one deletion rule; the database is never written. It first waits for the person's
+ * cancelled sessions to finish, so no old writer is still calling the provider. It runs on the vault's IO scope under a
  * timeout and returns a [CleanupResult]; it throws only when the caller itself is cancelled.
  */
 internal class PersonCalendarCleanup(
@@ -117,6 +125,10 @@ internal class PersonCalendarCleanup(
             work.cancel()
             callerStillActive(progress)
             CleanupResult.Cancelled(progress.token)
+        } catch (_: Exception) {
+            // Never part of the delete: whatever failed, the person is still deleted. Only the fact is kept, never the message.
+            work.cancel()
+            CleanupResult.Failed(progress.report.copy(failed = progress.report.failed + 1), progress.token)
         }
     }
 
@@ -132,6 +144,7 @@ internal class PersonCalendarCleanup(
 
     private suspend fun gather(id: String, progress: Progress): CleanupResult {
         if (!host.ready(id)) return skipped(SkipReason.NOT_READY, progress)
+        host.retiredJobs(id).forEach { it.join() }
         progress.token = host.openWriter(id)?.quiesce()
         val file = host.databaseFile(id)
         if (!(file.isFile && file.length() > 0L && host.recordsIntact(id))) return skipped(SkipReason.NO_FILE, progress)
@@ -156,13 +169,14 @@ internal class PersonCalendarCleanup(
     }
 
     private suspend fun reap(read: PersonLinks, progress: Progress): CleanupReport {
+        val guarded = GuardedCalendarPort(port, currentCoroutineContext())
         val managed = read.links.filter { it.state.managesEvent }
         var report = CleanupReport(handedOff = read.links.count { it.state == LinkState.HANDED_OFF })
         if (managed.isEmpty()) return report
-        if (!providerReady(read.directEnabled)) return report.copy(skipped = managed.size)
+        if (!providerReady(read.directEnabled, guarded)) return report.copy(skipped = managed.size)
         for (link in managed) {
             currentCoroutineContext().ensureActive()
-            val reaped = CalendarReaper.remove(port, link)
+            val reaped = CalendarReaper.remove(guarded, link)
             report = report.copy(
                 removed = report.removed + reaped.removed,
                 failed = report.failed + reaped.failed,
@@ -173,7 +187,7 @@ internal class PersonCalendarCleanup(
         return report
     }
 
-    private fun providerReady(directEnabled: Boolean): Boolean = directEnabled &&
+    private fun providerReady(directEnabled: Boolean, port: CalendarPort): Boolean = directEnabled &&
         permission.granted() &&
         try {
             port.available()
