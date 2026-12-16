@@ -9,6 +9,8 @@ data class CalendarSection(
     val openedAtMs: Long? = null,
     /** The shared text changed since it was consented to: "Update calendar" shows the warning; until then "Calendar not updated". */
     val updateWaiting: Boolean = false,
+    /** For a closed gate: MedSilo may still hold an event of its own here, so the screen offers no second copy. */
+    val holdsEvent: Boolean = false,
 ) {
     /** The states of the section. */
     enum class Kind {
@@ -59,7 +61,7 @@ data class CalendarSection(
                 ) {
                     open(link, revision, currentTextHash)
                 } else {
-                    CalendarSection(gateKind(gate), link.notices)
+                    CalendarSection(gateKind(gate), link.notices, holdsEvent = true)
                 }
             }
         }

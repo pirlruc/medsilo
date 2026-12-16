@@ -38,6 +38,16 @@ class CalendarSectionTest {
     }
 
     @Test
+    fun aClosedGateSaysWhetherMedSiloStillHoldsAnEvent() {
+        assertTrue(kind(link(), DirectGate.DIRECT_OFF).holdsEvent)
+        assertTrue(kind(link(state = LinkState.PENDING_INSERT), DirectGate.NO_PROVIDER).holdsEvent)
+        assertFalse(kind(null, DirectGate.DIRECT_OFF).holdsEvent)
+        assertFalse(kind(link(state = LinkState.HANDED_OFF), DirectGate.DIRECT_OFF).holdsEvent)
+        assertFalse(kind(link(state = LinkState.GONE), DirectGate.ACCESS_OFF).holdsEvent)
+        assertFalse(kind(link()).holdsEvent)
+    }
+
+    @Test
     fun aLinkedSectionCarriesEveryNoticeAndSaysWhenAnUpdateWaitsForConfirmation() {
         val all = Notices.CHANGED_IN_CALENDAR or Notices.EXTRA_COPY
         val linked = kind(link(notices = all, revision = 1), revision = 1)
