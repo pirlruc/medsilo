@@ -1,0 +1,125 @@
+# CUI-TEST-002 (MS-050-T1b): add an appointment, edit it, find it by search, cancel it and delete it. The date is
+# relative: a new appointment starts tomorrow at 09:00, so the flow never depends on today's date and the appointment
+# is always under Upcoming. Run with scripts/run-maestro.sh, which installs the debug build first and runs every flow
+# in this folder. Synthetic text only: no real person, doctor or place.
+appId: com.pirlruc.medsilo
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+- tapOn:
+    id: person_row_default
+- tapOn:
+    id: records_appointments
+- assertVisible:
+    id: appt_empty
+# Add: the defaults are tomorrow, 09:00, 30 minutes, this phone's time zone.
+- tapOn:
+    id: appt_add
+- tapOn:
+    id: appt_edit_reason
+- inputText: "Synthetic check-up"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: appt_edit_save
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_edit_save
+# A new appointment opens as its detail.
+- extendedWaitUntil:
+    visible:
+      id: appt_calendar
+    timeout: 10000
+- assertVisible:
+    text: "Synthetic check-up"
+- assertVisible:
+    text: "Not in a calendar"
+# Edit: add a place.
+- tapOn:
+    id: appt_edit_open
+- scrollUntilVisible:
+    element:
+      id: appt_edit_place
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_edit_place
+- inputText: "Example Clinic"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: appt_edit_save
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_edit_save
+- extendedWaitUntil:
+    visible:
+      text: "Example Clinic"
+    timeout: 10000
+# Search: a matching word keeps the row; another word shows no matches.
+- tapOn:
+    id: records_back
+- assertVisible:
+    id: appt_upcoming
+- tapOn:
+    id: appt_search
+- inputText: "clinic"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "appt_row_[0-9a-f-]{36}"
+    timeout: 10000
+- tapOn:
+    id: appt_search
+- eraseText: 10
+- inputText: "dentist"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: appt_no_matches
+    timeout: 10000
+- tapOn:
+    id: appt_clear_search
+# Cancel: it stays, marked as cancelled.
+- tapOn:
+    id: "appt_row_[0-9a-f-]{36}"
+- scrollUntilVisible:
+    element:
+      id: appt_cancel
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_cancel
+- tapOn:
+    id: appt_confirm_yes
+- extendedWaitUntil:
+    visible:
+      id: appt_cancelled
+    timeout: 10000
+# Delete: back to the empty list.
+- scrollUntilVisible:
+    element:
+      id: appt_delete
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_delete
+- tapOn:
+    id: appt_confirm_yes
+- extendedWaitUntil:
+    visible:
+      id: appt_empty
+    timeout: 10000
