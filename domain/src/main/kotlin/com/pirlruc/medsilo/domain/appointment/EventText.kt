@@ -36,6 +36,9 @@ data class EventText(val title: String, val location: String?, val description: 
         return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 
+    /** The [EventHash] of the three text fields as a calendar provider holds them: what a read-back is compared with. */
+    fun eventHash(): String = EventHash.of(title, location, description)
+
     companion object {
         private const val HASH_VERSION = "medsilo-event-text-v1"
 
