@@ -84,7 +84,7 @@ class AppointmentCalendarLogicTest {
     }
 
     @Test
-    fun theWarningOfEachWorkGoesToItsDestinationAndOnlyTheHandOffWarnsOfASecondEvent() {
+    fun theWarningOfEachWorkGoesToItsDestinationAndOnlyANewEventWarnsOfASecondOne() {
         val appointment = AppointmentSamples.upcoming.copy(reminder = ReminderChoice.ONE_DAY)
         val setting = CalendarSettingView(true, 1, "Synthetic", "a")
         val expected = mapOf(
@@ -98,7 +98,8 @@ class AppointmentCalendarLogicTest {
             val warning = CalendarWarnings.of(work, appointment, labels, setting, secondEvent = true)
             assertEquals(destination, warning.warning.destination)
             assertEquals(destination == ExportDestination.CALENDAR_DIRECT, warning.warning.reminderSet)
-            assertEquals(work == CalendarWork.HAND_OFF, warning.secondEvent)
+            assertEquals(work == CalendarWork.HAND_OFF || work == CalendarWork.ADD, warning.secondEvent)
+            assertFalse(CalendarWarnings.of(work, appointment, labels, setting, secondEvent = false).secondEvent)
             assertEquals(warning.text.hash(), warning.hash)
             assertEquals(if (destination == ExportDestination.CALENDAR_DIRECT) "Synthetic (a)" else null, warning.warning.calendarName)
         }

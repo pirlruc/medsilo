@@ -148,6 +148,21 @@ class AppointmentCalendarViewModelsTest {
     }
 
     @Test
+    fun aDirectAddAfterAHandOffWarnsOfASecondEventAndAFirstAddDoesNot() {
+        data.directMode.value = true
+        calendar.section.value = CalendarSection(Kind.OPENED_IN_CALENDAR_APP, openedAtMs = 1)
+        val model = detail()
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.ADD))
+        val warning = model.panel().warning!!
+        assertEquals(ExportDestination.CALENDAR_DIRECT, warning.warning.destination)
+        assertTrue(warning.secondEvent)
+        model.onEvent(CalendarPanelEvent.CancelWarning)
+        calendar.section.value = CalendarSection(Kind.NOT_ADDED)
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.ADD))
+        assertFalse(model.panel().warning!!.secondEvent)
+    }
+
+    @Test
     fun cancellingAnUpdateSaysCalendarNotUpdatedAndContinuingPushes() {
         val model = detail()
         model.onEvent(CalendarPanelEvent.Ask(CalendarWork.UPDATE))

@@ -234,6 +234,13 @@ class AppointmentCalendarScreenshotTest {
     fun warningDirect() = snap("calendar_warning_direct", content = warned(CalendarWork.ADD))
 
     @Test
+    fun warningDirectSecondEvent() = snap("calendar_warning_direct_second", content = warned(CalendarWork.ADD, second = true))
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun warningDirectSecondEventPortuguese() = snap("calendar_warning_direct_second_pt", content = warned(CalendarWork.ADD, second = true))
+
+    @Test
     fun warningDirectEverything() = snap("calendar_warning_direct_everything", content = warned(CalendarWork.ADD, everything))
 
     @Test

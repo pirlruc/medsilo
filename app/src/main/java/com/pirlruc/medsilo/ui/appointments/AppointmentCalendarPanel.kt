@@ -32,7 +32,8 @@ enum class CalendarWork {
 
 /**
  * The warning on screen and the exact [text] it shows. [secondEvent] adds the line that the calendar app may already
- * hold an event from an earlier hand-off. The text's hash is what the writer is told the person accepted.
+ * hold an event from an earlier hand-off, so a second event would follow. The text's hash is what the writer is told
+ * the person accepted.
  */
 data class CalendarWarning(val work: CalendarWork, val warning: PlainExportWarning, val text: EventText, val secondEvent: Boolean = false) {
     val hash: String get() = text.hash()
@@ -92,7 +93,10 @@ data class CalendarPanel(
 
 /** Builds the warnings of the detail. Pure: the text is the appointment's own [EventText], never built here. */
 object CalendarWarnings {
-    /** The warning for [work] on [appointment]. Direct mode names [setting]'s calendar and adds the reminder line. */
+    /**
+     * The warning for [work] on [appointment]. Direct mode names [setting]'s calendar and adds the reminder line.
+     * [secondEvent] (the event was handed off before) adds the second-event line to a hand-off or a direct add.
+     */
     fun of(
         work: CalendarWork,
         appointment: Appointment,
@@ -113,8 +117,11 @@ object CalendarWarnings {
             calendarName = if (direct) target(setting) else null,
             reminderSet = direct && text.reminderSet,
         )
-        return CalendarWarning(work, warning, text, secondEvent && work == CalendarWork.HAND_OFF)
+        return CalendarWarning(work, warning, text, secondEvent && work in MAKES_AN_EVENT)
     }
+
+    /** The work that puts a new event in the calendar: after a hand-off, either one may make a second event. */
+    private val MAKES_AN_EVENT = setOf(CalendarWork.HAND_OFF, CalendarWork.ADD)
 
     /** "<calendar> (<account>)", or null when no calendar is chosen. It is shown only, never stored or logged. */
     fun target(setting: CalendarSettingView): String? {
