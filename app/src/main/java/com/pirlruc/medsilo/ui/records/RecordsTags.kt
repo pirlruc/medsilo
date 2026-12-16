@@ -23,6 +23,7 @@ object RecordsTags {
     const val TRENDS = "records_trends"
     const val READINGS = "records_readings"
     const val MEDICATIONS = "records_medications"
+    const val APPOINTMENTS = "records_appointments"
 
     fun typeChip(type: RecordType): String = "records_type_${type.code}"
 
@@ -57,6 +58,8 @@ object RecordsTags {
     const val ISSUES = "edit_issues"
     const val SAVE_FAILED = "edit_failed"
     const val SAVE_FAILED_DISMISS = "edit_failed_dismiss"
+    const val UNLINKED = "edit_unlinked"
+    const val UNLINKED_OK = "edit_unlinked_ok"
 
     fun typeOption(type: RecordType): String = "edit_type_${type.code}"
 

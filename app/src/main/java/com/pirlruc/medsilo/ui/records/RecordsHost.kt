@@ -28,7 +28,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.files.PdfRendererPages
+import com.pirlruc.medsilo.domain.appointment.VisitRecord
 import com.pirlruc.medsilo.domain.record.MediaType
+import com.pirlruc.medsilo.ui.appointments.AppointmentNav
+import com.pirlruc.medsilo.ui.appointments.AppointmentRouteContent
 import com.pirlruc.medsilo.ui.medication.MedicationNav
 import com.pirlruc.medsilo.ui.medication.MedicationReminders
 import com.pirlruc.medsilo.ui.medication.MedicationRouteContent
@@ -36,6 +39,7 @@ import com.pirlruc.medsilo.ui.records.lab.LabReviewScreen
 import com.pirlruc.medsilo.ui.records.lab.LabReviewViewModel
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 
 /** MIME types offered by the document picker. The stored type is sniffed from the bytes, not taken from here. */
 internal val PICKER_TYPES: Array<String> = MediaType.entries.map { it.mime }.toTypedArray()
@@ -89,7 +93,7 @@ fun RecordsHostAt(session: RecordsSession?, personName: String, externalUi: (Boo
             )
             is RecordsRoute.Edit -> EditRoute(
                 session,
-                route.recordId,
+                route,
                 onSaved = { stack = RecordsNav.saved(stack, it, newKey()) },
                 onBack = back,
             )
@@ -127,8 +131,12 @@ private fun SectionRoute(
             MedicationNav(push = push, replace = replace, back = back),
             MedicationReminders(session.reminderAccess, externalUi),
         )
-        // The appointment screens arrive with MS-050-T1b. Nothing pushes these routes yet; a restored one leaves at once.
-        is RecordsRoute.AppointmentRoute -> LaunchedEffect(route) { back() }
+        is RecordsRoute.AppointmentRoute -> AppointmentRouteContent(
+            route,
+            session.appointments,
+            session.appointmentClock,
+            AppointmentNav(push = push, replace = replace, back = back),
+        )
         RecordsRoute.List, is RecordsRoute.Detail, is RecordsRoute.Edit -> Unit
     }
 }
@@ -225,8 +233,19 @@ internal fun launchExternal(externalUi: (Boolean) -> Unit, launch: () -> Unit, f
 }
 
 @Composable
-private fun EditRoute(session: RecordsSession, recordId: String?, onSaved: (String) -> Unit, onBack: () -> Unit) {
-    val model: RecordEditViewModel = viewModel(factory = viewModelFactory { initializer { RecordEditViewModel(recordId, session.data) } })
+private fun EditRoute(session: RecordsSession, route: RecordsRoute.Edit, onSaved: (String) -> Unit, onBack: () -> Unit) {
+    val recordId = route.recordId
+    val fallbackTitle = stringResource(R.string.appt_visit_title)
+    val model: RecordEditViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                val visit = route.fromAppointment?.let { id ->
+                    VisitPrefill(id) { session.appointments.observe(id).first()?.let { VisitRecord.draftFor(it, fallbackTitle) } }
+                }
+                RecordEditViewModel(recordId, session.data, visit = visit)
+            }
+        },
+    )
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.savedId) { state.savedId?.let(onSaved) }
     RecordEditScreen(state, isNew = recordId == null, onEvent = model::onEvent, onBack = onBack)

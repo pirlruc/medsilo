@@ -139,6 +139,9 @@ class RecordsScreenshotTest {
     fun editLargeFont() = snap("record_edit_large_font", fontScale = 2f, content = edit(RecordEditUiState(form)))
 
     @Test
+    fun editVisitUnlinked() = snap("record_edit_visit_unlinked", content = edit(RecordEditUiState(form, saving = false, unlinkedId = "visit")))
+
+    @Test
     fun viewerPdfPage() {
         val page = Bitmap.createBitmap(360, 480, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFFFFFFF.toInt()) }
         snap("attachment_viewer_pdf", content = { AttachmentViewerScreen(AttachmentViewerUiState(ViewerContent.Pdf(3, 1, page), MediaType.PDF), {}, {}) })

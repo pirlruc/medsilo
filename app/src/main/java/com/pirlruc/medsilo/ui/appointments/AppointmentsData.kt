@@ -1,0 +1,106 @@
+package com.pirlruc.medsilo.ui.appointments
+
+import com.pirlruc.medsilo.data.AppointmentRepository
+import com.pirlruc.medsilo.data.AppointmentSaveResult
+import com.pirlruc.medsilo.domain.appointment.Appointment
+import com.pirlruc.medsilo.domain.appointment.AppointmentDraft
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+
+/**
+ * What the appointment screens read and write. [RepositoryAppointments] is the production one; tests pass fakes. A view
+ * model keeps the instance of its own session and never resolves another at save time.
+ */
+interface AppointmentsData {
+    /** Every appointment matching [text] (all when it has no searchable word), by start. */
+    fun observeList(text: String): Flow<List<Appointment>>
+
+    /** One appointment, or null while it does not exist. */
+    fun observe(id: String): Flow<Appointment?>
+
+    /** The id of the record made from [appointmentId], or null. */
+    fun observeRecordOf(appointmentId: String): Flow<String?>
+
+    /** The ids of the appointments that have a visit record. */
+    fun observeLinked(): Flow<Set<String>>
+
+    /** Whether this person keeps calendar events up to date (direct mode). The event reminder choice shows only then. */
+    fun observeDirectMode(): Flow<Boolean>
+
+    suspend fun create(draft: AppointmentDraft): AppointmentSaveResult
+
+    suspend fun update(id: String, expectedRevision: Int, draft: AppointmentDraft): AppointmentSaveResult
+
+    suspend fun cancel(id: String, expectedRevision: Int): AppointmentSaveResult
+
+    /** False when there was no such appointment. */
+    suspend fun delete(id: String): Boolean
+
+    /** Runs [action] once, off the main thread, when the vault closes or the handle is disposed. It must not block. */
+    fun onVaultClosed(action: () -> Unit): DisposableHandle
+}
+
+/**
+ * Forwards every call to one person's [AppointmentRepository]. Direct mode arrives with the calendar writer
+ * (MS-050-T2), which owns `calendar_setting`; until then it is off and the reminder choice stays hidden. Delete goes
+ * straight to the repository until the writer reroutes it.
+ */
+class RepositoryAppointments(private val repository: AppointmentRepository) : AppointmentsData {
+    override fun observeList(text: String): Flow<List<Appointment>> = repository.observeList(text)
+
+    override fun observe(id: String): Flow<Appointment?> = repository.observe(id)
+
+    override fun observeRecordOf(appointmentId: String): Flow<String?> = repository.observeRecordOf(appointmentId)
+
+    override fun observeLinked(): Flow<Set<String>> = repository.observeLinkedIds()
+
+    override fun observeDirectMode(): Flow<Boolean> = flowOf(false)
+
+    override suspend fun create(draft: AppointmentDraft): AppointmentSaveResult = repository.create(draft)
+
+    override suspend fun update(id: String, expectedRevision: Int, draft: AppointmentDraft): AppointmentSaveResult =
+        repository.update(id, expectedRevision, draft)
+
+    override suspend fun cancel(id: String, expectedRevision: Int): AppointmentSaveResult = repository.cancel(id, expectedRevision)
+
+    override suspend fun delete(id: String): Boolean = repository.delete(id)
+
+    override fun onVaultClosed(action: () -> Unit): DisposableHandle = repository.onVaultClosed(action)
+}
+
+/**
+ * The clock of the appointment screens. Upcoming and past are decided from it at read time, and [ticks] makes an open
+ * screen decide again, so an appointment moves to Past while the list is on screen.
+ */
+interface AppointmentClock {
+    fun now(): Instant
+
+    /** The device zone now; it can change while the app runs. */
+    fun zone(): ZoneId
+
+    /** Emits at once, then whenever the screens should split again. */
+    fun ticks(): Flow<Unit>
+}
+
+/** The device clock, checked again every minute: the finest step an appointment time has. */
+class SystemAppointmentClock(private val periodMs: Long = MINUTE_MS) : AppointmentClock {
+    override fun now(): Instant = Instant.now()
+
+    override fun zone(): ZoneId = ZoneId.systemDefault()
+
+    override fun ticks(): Flow<Unit> = flow {
+        while (true) {
+            emit(Unit)
+            delay(periodMs)
+        }
+    }
+
+    private companion object {
+        const val MINUTE_MS = 60_000L
+    }
+}

@@ -22,6 +22,7 @@ import com.pirlruc.medsilo.data.ocr.PageRasterizer
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSlot
 import com.pirlruc.medsilo.domain.medication.ScheduleExpander
+import com.pirlruc.medsilo.ui.appointments.FakeAppointmentsData
 import com.pirlruc.medsilo.ui.readings.FakeReadingsData
 import com.pirlruc.medsilo.ui.records.FakeRecordsData
 import com.pirlruc.medsilo.ui.records.RecordsHostAt
@@ -73,6 +74,7 @@ class MedicationHostTest {
             csvFiles = FakeCsvFiles(),
             medications = data,
             reminderAccess = access,
+            appointments = FakeAppointmentsData(),
         )
         compose.setContent { MedsiloTheme { RecordsHostAt(session, "Synthetic", {}, { exits += 1 }, openToday) } }
     }

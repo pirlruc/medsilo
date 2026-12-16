@@ -292,4 +292,69 @@ class RecordEditViewModelTest {
         assertEquals("", model.state.value.form.title)
         assertTrue(model.state.value.closed)
     }
+
+    // "Record this visit"
+
+    private val visitDraft = RecordDraft("Synthetic follow-up", day - 3, "Example Health Centre", details = RecordDetails.Consultation(null, null))
+
+    private fun visit(draft: suspend () -> RecordDraft? = { visitDraft }) = RecordEditViewModel(null, data, VisitPrefill("a1", draft)) { day }
+
+    @Test
+    fun aVisitStartsPrefilledAndSavesWithItsLink() {
+        val model = visit()
+        val form = model.state.value.form
+        assertEquals("Synthetic follow-up", form.title)
+        assertEquals(day - 3, form.dateEpochDay)
+        assertEquals("Example Health Centre", form[FormField.PROVIDER])
+        assertEquals(RecordType.CONSULTATION, form.type)
+        assertFalse(model.state.value.loading)
+        model.onEvent(RecordEditEvent.Save)
+        assertEquals("visit", model.state.value.savedId)
+        assertEquals(listOf(form.toDraft() to "a1"), data.visits)
+        assertTrue(data.saved.isEmpty())
+    }
+
+    @Test
+    fun aVisitWhoseAppointmentIsGoneOrUnreadableStartsBlank() {
+        assertEquals(RecordForm(dateEpochDay = day), visit { null }.state.value.form)
+        val failed = visit { throw IllegalStateException("synthetic closed") }
+        assertEquals(RecordForm(dateEpochDay = day), failed.state.value.form)
+        assertFalse(failed.state.value.loading)
+    }
+
+    @Test
+    fun aVisitSavedWithoutItsLinkWaitsForTheAcknowledgement() {
+        data.visitResult = com.pirlruc.medsilo.data.VisitSaveResult.SavedWithoutLink("visit")
+        val model = visit()
+        model.onEvent(RecordEditEvent.Save)
+        assertEquals("visit", model.state.value.unlinkedId)
+        assertNull(model.state.value.savedId)
+        model.onEvent(RecordEditEvent.Save)
+        assertEquals(1, data.visits.size)
+        model.onEvent(RecordEditEvent.AcknowledgeUnlinked)
+        assertEquals("visit", model.state.value.savedId)
+    }
+
+    @Test
+    fun aVisitSaveThatIsRefusedOrThrowsStays() {
+        data.visitResult = com.pirlruc.medsilo.data.VisitSaveResult.Invalid(setOf(RecordIssue.TITLE_EMPTY))
+        val model = visit()
+        model.onEvent(RecordEditEvent.Save)
+        assertFalse(model.state.value.saving)
+        assertNull(model.state.value.savedId)
+        data.visitResult = null
+        data.failSave = IllegalStateException("synthetic closed")
+        model.onEvent(RecordEditEvent.Save)
+        assertTrue(model.state.value.failed)
+    }
+
+    @Test
+    fun anExistingRecordIgnoresAVisit() {
+        data.records.value = listOf(RecordSamples.record())
+        val model = RecordEditViewModel("r1", data, VisitPrefill("a1") { visitDraft }) { day }
+        assertEquals("Synthetic check-up", model.state.value.form.title)
+        model.onEvent(RecordEditEvent.Save)
+        assertTrue(data.visits.isEmpty())
+        assertEquals(listOf("r1"), data.saved.map { it.first })
+    }
 }

@@ -24,6 +24,7 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,7 @@ private fun Form(state: RecordEditUiState, onEvent: (RecordEditEvent) -> Unit, o
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (state.failed) SaveFailed(onEvent)
+        if (state.unlinkedId != null) Unlinked(onEvent)
         Issues(issues)
         TypeSelector(form.type, onEvent)
         OutlinedTextField(
@@ -120,6 +122,17 @@ private fun Form(state: RecordEditUiState, onEvent: (RecordEditEvent) -> Unit, o
         TypeFields(form, onEvent)
         FormText(FormField.NOTES, R.string.field_notes, form, onEvent, singleLine = false)
         TagsEditor(state, onEvent)
+    }
+}
+
+/** "Record this visit" saved the record but could not link it (the appointment was deleted or already has one). */
+@Composable
+private fun Unlinked(onEvent: (RecordEditEvent) -> Unit) {
+    Row(Modifier.fillMaxWidth().testTag(RecordsTags.UNLINKED), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.record_visit_unlinked), modifier = Modifier.weight(1f))
+        TextButton(onClick = { onEvent(RecordEditEvent.AcknowledgeUnlinked) }, modifier = Modifier.testTag(RecordsTags.UNLINKED_OK)) {
+            Text(stringResource(R.string.action_ok))
+        }
     }
 }
 

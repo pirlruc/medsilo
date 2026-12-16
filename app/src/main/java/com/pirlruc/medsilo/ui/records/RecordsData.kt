@@ -10,6 +10,7 @@ import com.pirlruc.medsilo.data.LabSaveResult
 import com.pirlruc.medsilo.data.RecordRepository
 import com.pirlruc.medsilo.data.SaveResult
 import com.pirlruc.medsilo.data.TrendableAnalyte
+import com.pirlruc.medsilo.data.VisitSaveResult
 import com.pirlruc.medsilo.data.csv.CsvFileReader
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ImportSource
@@ -26,6 +27,10 @@ import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordDraft
 import com.pirlruc.medsilo.domain.record.RecordQuery
+import com.pirlruc.medsilo.ui.appointments.AppointmentClock
+import com.pirlruc.medsilo.ui.appointments.AppointmentsData
+import com.pirlruc.medsilo.ui.appointments.RepositoryAppointments
+import com.pirlruc.medsilo.ui.appointments.SystemAppointmentClock
 import com.pirlruc.medsilo.ui.medication.MedicationData
 import com.pirlruc.medsilo.ui.medication.RepositoryMedication
 import com.pirlruc.medsilo.ui.readings.ReadingsData
@@ -45,6 +50,9 @@ interface RecordsData {
     fun observeTags(): Flow<List<String>>
 
     suspend fun save(id: String?, draft: RecordDraft): SaveResult
+
+    /** Creates a record from [draft] linked to [appointmentId]; the record is kept even when the link cannot be made. */
+    suspend fun saveFromAppointment(draft: RecordDraft, appointmentId: String): VisitSaveResult
 
     suspend fun deleteRecord(id: String): Boolean
 
@@ -85,6 +93,9 @@ class RepositoryRecords(private val repository: RecordRepository) : RecordsData 
     override fun observeTags(): Flow<List<String>> = repository.observeTags()
 
     override suspend fun save(id: String?, draft: RecordDraft): SaveResult = repository.save(id, draft)
+
+    override suspend fun saveFromAppointment(draft: RecordDraft, appointmentId: String): VisitSaveResult =
+        repository.saveFromAppointment(draft, appointmentId)
 
     override suspend fun deleteRecord(id: String): Boolean = repository.deleteRecord(id)
 
@@ -133,6 +144,10 @@ class RecordsSession(
     val medications: MedicationData,
     /** Reminder permission state and the engine's re-arm. App-scoped: it holds no person state. */
     val reminderAccess: ReminderAccessPort,
+    /** Appointments of the same session, from the same [AppContainer.openVault] read as [data]. */
+    val appointments: AppointmentsData,
+    /** Decides upcoming and past; the device clock outside tests. */
+    val appointmentClock: AppointmentClock = SystemAppointmentClock(),
 )
 
 /** The open session, or null while the records are locked. */
@@ -147,7 +162,7 @@ fun AppContainer.recordsSession(): RecordsSession? {
         RepositoryReadings(
             open.readings,
         ),
-        healthReader, csvFiles, RepositoryMedication(open.medications), reminderAccess,
+        healthReader, csvFiles, RepositoryMedication(open.medications), reminderAccess, RepositoryAppointments(open.appointments),
     )
 }
 
