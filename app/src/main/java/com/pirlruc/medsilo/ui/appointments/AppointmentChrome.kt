@@ -1,6 +1,7 @@
 package com.pirlruc.medsilo.ui.appointments
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -66,6 +67,7 @@ internal fun AppointmentConfirm(
     dismiss: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    extra: (@Composable () -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -74,7 +76,10 @@ internal fun AppointmentConfirm(
         title = { Text(title) },
         text = {
             SecureFlagPolicy.SecureOn()
-            Text(body)
+            Column {
+                Text(body)
+                extra?.invoke()
+            }
         },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = Modifier.testTag(AppointmentTags.CONFIRM_YES)) {

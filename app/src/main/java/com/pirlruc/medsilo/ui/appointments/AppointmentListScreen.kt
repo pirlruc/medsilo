@@ -15,10 +15,12 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -53,7 +55,13 @@ fun AppointmentListScreen(state: AppointmentListUiState, onEvent: (AppointmentLi
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item { RecordsTopBar(stringResource(R.string.appt_title), navigation.back) }
+            item {
+                RecordsTopBar(stringResource(R.string.appt_title), navigation.back) {
+                    IconButton(onClick = navigation.settings, modifier = Modifier.testTag(AppointmentTags.CALENDAR_SETTINGS_OPEN)) {
+                        Icon(Icons.Filled.CalendarMonth, contentDescription = stringResource(R.string.cal_settings))
+                    }
+                }
+            }
             when (state) {
                 AppointmentListUiState.Closed -> item { MessageState(stringResource(R.string.appt_closed), AppointmentTags.CLOSED) }
                 is AppointmentListUiState.Open -> open(state, onEvent, navigation.open)

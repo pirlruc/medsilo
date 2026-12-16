@@ -1,6 +1,8 @@
 package com.pirlruc.medsilo.ui.appointments
 
+import com.pirlruc.medsilo.data.AppointmentSaveResult
 import com.pirlruc.medsilo.domain.appointment.Appointment
+import com.pirlruc.medsilo.domain.appointment.AppointmentDraft
 import com.pirlruc.medsilo.ui.records.guarded
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
@@ -48,19 +50,46 @@ class AppointmentEditViewModel(
 
     fun onEvent(event: AppointmentEditEvent) {
         val (before, after) = dispatch(event)
-        if (event == AppointmentEditEvent.Reload && after == AppointmentEditUiState.Loading && before != after) {
-            load()
-            return
+        if (before == after) return
+        when {
+            event == AppointmentEditEvent.Reload && after == AppointmentEditUiState.Loading -> load()
+            after is AppointmentEditUiState.CalendarCheck && after.busy -> confirmText(after)
+            after is AppointmentEditUiState.Editing && after.busy && (before as? AppointmentEditUiState.Editing)?.busy == false -> save(
+                after.form,
+            )
         }
-        if (before !is AppointmentEditUiState.Editing || after !is AppointmentEditUiState.Editing || before.busy || !after.busy) return
-        val form = after.form
+    }
+
+    /** The person accepted the new text: the calendar gets it, then the form leaves whatever the answer. */
+    private fun confirmText(check: AppointmentEditUiState.CalendarCheck) {
+        track {
+            guarded { data.calendar.confirmUpdate(check.id, check.warning.hash) }
+            dispatch(AppointmentEditResult.CheckDone)
+        }
+    }
+
+    private fun save(form: AppointmentForm) {
         val draft = AppointmentForms.draft(form)
         track {
-            val result = guarded {
-                if (form.id == null || form.revision == null) data.create(draft) else data.update(form.id, form.revision, draft)
-            }
-            dispatch(AppointmentEditResult.SaveDone(result))
+            val result = guarded { write(form, draft) }
+            val check = if (result is AppointmentSaveResult.Saved && !form.isNew) calendarCheck(result.id) else null
+            dispatch(AppointmentEditResult.SaveDone(result, check))
         }
+    }
+
+    private suspend fun write(form: AppointmentForm, draft: AppointmentDraft): AppointmentSaveResult =
+        if (form.id == null || form.revision == null) data.create(draft) else data.update(form.id, form.revision, draft)
+
+    /**
+     * Tells the calendar the appointment was saved: a time-only change goes to the calendar at once. When the shared text
+     * changed, the warning with the new text is returned, so the person sees exactly what would leave before it does.
+     */
+    private suspend fun calendarCheck(id: String): CalendarWarning? {
+        val calendar = data.calendar
+        if (guarded { calendar.onSaved(id) } != CalendarOutcome.NeedsConfirmation) return null
+        val appointment = guarded { data.observe(id).first() } ?: return null
+        val setting = calendar.observeSetting().catch { emit(CalendarSettingView()) }.first()
+        return CalendarWarnings.of(CalendarWork.UPDATE, appointment, calendar.labels(), setting, secondEvent = false)
     }
 
     private fun dispatch(action: AppointmentEditAction) = update { AppointmentEditReducer.reduce(it, action) }

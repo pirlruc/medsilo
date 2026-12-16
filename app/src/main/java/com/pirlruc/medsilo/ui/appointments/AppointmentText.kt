@@ -16,11 +16,19 @@ import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 import java.util.Locale
 
-/** What an appointment screen can do to the host's back stack. [replace] swaps the top entry (a new appointment, once saved). */
-internal class AppointmentNav(val push: (RecordsRoute) -> Unit, val replace: (RecordsRoute) -> Unit, val back: () -> Unit)
+/**
+ * What an appointment screen can do to the host's back stack. [replace] swaps the top entry (a new appointment, once saved).
+ * [externalUi] is told while the calendar app, the share sheet or a permission dialog covers the app.
+ */
+internal class AppointmentNav(
+    val push: (RecordsRoute) -> Unit,
+    val replace: (RecordsRoute) -> Unit,
+    val back: () -> Unit,
+    val externalUi: (Boolean) -> Unit = {},
+)
 
 /** Where the list leads; navigation stays with the host. */
-class AppointmentListNavigation(val add: () -> Unit, val open: (String) -> Unit, val back: () -> Unit)
+class AppointmentListNavigation(val add: () -> Unit, val open: (String) -> Unit, val back: () -> Unit, val settings: () -> Unit = {})
 
 /** Where the detail leads; ids only. */
 class AppointmentDetailNavigation(
@@ -28,6 +36,7 @@ class AppointmentDetailNavigation(
     val recordVisit: () -> Unit,
     val openRecord: (String) -> Unit,
     val back: () -> Unit,
+    val calendarSettings: () -> Unit = {},
 )
 
 /**
@@ -85,7 +94,53 @@ object AppointmentTags {
     const val TIME_OK = "appt_time_ok"
     const val TIME_CANCEL = "appt_time_cancel"
 
+    const val CALENDAR_SETTINGS_OPEN = "appt_calendar_settings_open"
+    const val CAL_STATE = "cal_state"
+    const val CAL_NOTICE_CHANGED = "cal_notice_changed"
+    const val CAL_NOTICE_ZONE = "cal_notice_zone"
+    const val CAL_NOTICE_COPY = "cal_notice_copy"
+    const val CAL_NOT_UPDATED = "cal_not_updated"
+    const val CAL_ADD = "cal_add"
+    const val CAL_OPEN_APP = "cal_open_app"
+    const val CAL_UPDATE = "cal_update"
+    const val CAL_CHECK_TEXT = "cal_check_text"
+    const val CAL_REMOVE = "cal_remove"
+    const val CAL_SHARE = "cal_share"
+    const val CAL_SETTINGS = "cal_settings"
+    const val CAL_WORKING = "cal_working"
+    const val CAL_NOTE = "cal_note"
+    const val CAL_NOTE_DISMISS = "cal_note_dismiss"
+    const val CAL_CANCEL_REMOVE = "cal_cancel_remove"
+    const val CAL_WARNING = "cal_warning"
+    const val CAL_WARNING_PREVIEW = "cal_warning_preview"
+    const val CAL_WARNING_DESTINATION = "cal_warning_destination"
+    const val CAL_WARNING_CONTINUE = "cal_warning_continue"
+    const val CAL_WARNING_CANCEL = "cal_warning_cancel"
+    const val SHARE_OWN_TITLE = "appt_edit_own_title"
+    const val SHARE_PREVIEW = "appt_edit_share_preview"
+
+    const val SETTINGS = "cal_settings_screen"
+    const val SETTINGS_SWITCH = "cal_settings_switch"
+    const val SETTINGS_ASKING = "cal_settings_asking"
+    const val SETTINGS_BLOCKED = "cal_settings_blocked"
+    const val SETTINGS_OPEN = "cal_settings_open"
+    const val SETTINGS_ACCESS_OFF = "cal_settings_access_off"
+    const val SETTINGS_ALLOW = "cal_settings_allow"
+    const val SETTINGS_NO_STORAGE = "cal_settings_no_storage"
+    const val SETTINGS_NONE = "cal_settings_none"
+    const val SETTINGS_MISSING = "cal_settings_missing"
+    const val SETTINGS_REMOVE_ALL = "cal_settings_remove_all"
+    const val SETTINGS_REMOVING = "cal_settings_removing"
+    const val SETTINGS_REPORT = "cal_settings_report"
+    const val SETTINGS_FAILED = "cal_settings_failed"
+    const val RECORD_FROM = "record_from_appointment"
+
     fun row(appointmentId: String): String = "appt_row_$appointmentId"
+
+    /** A calendar in the picker, by its provider id; never its name or account. */
+    fun calendar(calendarId: Long): String = "cal_pick_$calendarId"
+
+    fun share(field: ShareField): String = "appt_share_${field.name.lowercase()}"
 
     fun reminder(choice: ReminderChoice): String = "appt_reminder_${choice.name.lowercase()}"
 }

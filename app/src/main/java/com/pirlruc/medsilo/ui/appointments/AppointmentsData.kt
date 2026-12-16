@@ -1,6 +1,5 @@
 package com.pirlruc.medsilo.ui.appointments
 
-import com.pirlruc.medsilo.calendar.CalendarResult
 import com.pirlruc.medsilo.calendar.CalendarWriter
 import com.pirlruc.medsilo.data.AppointmentRepository
 import com.pirlruc.medsilo.data.AppointmentSaveResult
@@ -9,9 +8,12 @@ import com.pirlruc.medsilo.domain.appointment.AppointmentDraft
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * What the appointment screens read and write. [RepositoryAppointments] is the production one; tests pass fakes. A view
@@ -39,14 +41,21 @@ interface AppointmentsData {
 
     suspend fun cancel(id: String, expectedRevision: Int): AppointmentSaveResult
 
+    /** The appointment a visit record was made from, or null. */
+    fun observeVisitOf(recordId: String): Flow<Appointment?>
+
+    /** The calendar side of these appointments: link states, the setting, adds, updates, removals and the `.ics` file. */
+    val calendar: AppointmentCalendar
+
     /**
-     * Deletes the appointment, and first its event in the calendar when MedSilo keeps one. False when there was no such
-     * appointment, and also when the event could not be removed (access off, no calendar storage): nothing is deleted then.
+     * Deletes the appointment, and first its event in the calendar when MedSilo keeps one. When that event cannot be
+     * removed (access off, no calendar storage, a provider failure) nothing is deleted and the answer is
+     * [DeleteOutcome.CALENDAR_BLOCKED].
      */
-    suspend fun delete(id: String): Boolean
+    suspend fun delete(id: String): DeleteOutcome
 
     /** Deletes the appointment and skips the calendar step ("Delete anyway"). An event MedSilo wrote stays in the calendar. */
-    suspend fun deleteAnyway(id: String): Boolean = delete(id)
+    suspend fun deleteAnyway(id: String): DeleteOutcome
 
     /** Runs [action] once, off the main thread, when the vault closes or the handle is disposed. It must not block. */
     fun onVaultClosed(action: () -> Unit): DisposableHandle
@@ -57,8 +66,11 @@ interface AppointmentsData {
  * direct mode is the person's setting together with the permission, and a delete goes through
  * [CalendarWriter.forgetAndDelete] so the event leaves the calendar first.
  */
-internal class RepositoryAppointments(private val repository: AppointmentRepository, private val writer: CalendarWriter) :
-    AppointmentsData {
+internal class RepositoryAppointments(
+    private val repository: AppointmentRepository,
+    private val writer: CalendarWriter,
+    override val calendar: AppointmentCalendar,
+) : AppointmentsData {
     override fun observeList(text: String): Flow<List<Appointment>> = repository.observeList(text)
 
     override fun observe(id: String): Flow<Appointment?> = repository.observe(id)
@@ -76,9 +88,13 @@ internal class RepositoryAppointments(private val repository: AppointmentReposit
 
     override suspend fun cancel(id: String, expectedRevision: Int): AppointmentSaveResult = repository.cancel(id, expectedRevision)
 
-    override suspend fun delete(id: String): Boolean = writer.forgetAndDelete(id) is CalendarResult.Deleted
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeVisitOf(recordId: String): Flow<Appointment?> =
+        repository.observeAppointmentOf(recordId).flatMapLatest { id -> id?.let(repository::observe) ?: flowOf(null) }
 
-    override suspend fun deleteAnyway(id: String): Boolean = writer.forgetAndDelete(id, anyway = true) is CalendarResult.Deleted
+    override suspend fun delete(id: String): DeleteOutcome = WriterCalendar.deleteOf(writer.forgetAndDelete(id))
+
+    override suspend fun deleteAnyway(id: String): DeleteOutcome = WriterCalendar.deleteOf(writer.forgetAndDelete(id, anyway = true))
 
     override fun onVaultClosed(action: () -> Unit): DisposableHandle = repository.onVaultClosed(action)
 }

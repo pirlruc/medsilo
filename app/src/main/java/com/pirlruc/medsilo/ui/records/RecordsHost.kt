@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import com.pirlruc.medsilo.ui.records.lab.LabReviewScreen
 import com.pirlruc.medsilo.ui.records.lab.LabReviewViewModel
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 
 /** MIME types offered by the document picker. The stored type is sniffed from the bytes, not taken from here. */
@@ -135,7 +137,7 @@ private fun SectionRoute(
             route,
             session.appointments,
             session.appointmentClock,
-            AppointmentNav(push = push, replace = replace, back = back),
+            AppointmentNav(push = push, replace = replace, back = back, externalUi = externalUi),
         )
         RecordsRoute.List, is RecordsRoute.Detail, is RecordsRoute.Edit -> Unit
     }
@@ -195,6 +197,8 @@ private fun DetailRoute(
         },
     )
     val state by model.state.collectAsStateWithLifecycle()
+    val visitFlow = remember(session, recordId) { session.appointments.observeVisitOf(recordId).catch { emit(null) } }
+    val visit by visitFlow.collectAsStateWithLifecycle(null)
     LaunchedEffect(state.closed) { if (state.closed) onClosed() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         externalUi(false)
@@ -218,6 +222,7 @@ private fun DetailRoute(
         onLab = { navigate(RecordsRoute.LabReview(recordId, it)) },
         onBack = onBack,
         onTrend = { navigate(RecordsRoute.TrendDetail(it)) },
+        visit = visit?.let { appointment -> VisitLink(appointment.time.date) { navigate(RecordsRoute.AppointmentDetail(appointment.id)) } },
     )
 }
 

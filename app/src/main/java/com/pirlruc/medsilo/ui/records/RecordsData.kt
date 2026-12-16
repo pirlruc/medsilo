@@ -31,6 +31,7 @@ import com.pirlruc.medsilo.ui.appointments.AppointmentClock
 import com.pirlruc.medsilo.ui.appointments.AppointmentsData
 import com.pirlruc.medsilo.ui.appointments.RepositoryAppointments
 import com.pirlruc.medsilo.ui.appointments.SystemAppointmentClock
+import com.pirlruc.medsilo.ui.appointments.WriterCalendar
 import com.pirlruc.medsilo.ui.medication.MedicationData
 import com.pirlruc.medsilo.ui.medication.RepositoryMedication
 import com.pirlruc.medsilo.ui.readings.ReadingsData
@@ -166,7 +167,12 @@ fun AppContainer.recordsSession(): RecordsSession? {
         RepositoryMedication(
             open.medications,
         ),
-        reminderAccess, RepositoryAppointments(open.appointments, open.calendarWriter),
+        reminderAccess,
+        RepositoryAppointments(
+            open.appointments,
+            open.calendarWriter,
+            WriterCalendar(open.appointments, open.calendarWriter, calendar.port, calendar.labels, icsExport, open.scope),
+        ),
     )
 }
 

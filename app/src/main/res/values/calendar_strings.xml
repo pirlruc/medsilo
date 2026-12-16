@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calendar screens (MS-050-T2b). Display only: no advice. CalendarStringsCopyTest checks both locales. No string takes a person's name. -->
+<resources>
+    <!-- Detail: the calendar section -->
+    <string name="cal_opened">Opened in your calendar app on %1$s. MedSilo can\'t see whether it was saved, and can\'t change or remove it.</string>
+    <string name="cal_pending">MedSilo is finishing the last calendar change.</string>
+    <string name="cal_confirm_text">Not added: confirm the calendar text.</string>
+    <string name="cal_linked">In your calendar. MedSilo keeps it up to date.</string>
+    <string name="cal_gone">Removed from your calendar.</string>
+    <string name="cal_access_off">Calendar access is off. MedSilo can\'t add, change or remove calendar events until it is allowed again.</string>
+    <string name="cal_direct_off_event">Calendar updates are off for this person, so MedSilo no longer changes or removes this event.</string>
+    <string name="cal_no_storage">This phone has no calendar storage.</string>
+    <string name="cal_choose_again">Choose a calendar again in Calendar settings.</string>
+    <string name="cal_not_updated">Calendar not updated. The event still shows the earlier text.</string>
+    <string name="cal_notice_changed">Changed in your calendar app. MedSilo shows its own details and does not copy changes back.</string>
+    <string name="cal_notice_zone">The time zone rules changed since this was added. Check the time in your calendar.</string>
+    <string name="cal_notice_copy">Found another copy in your calendar. MedSilo left it alone.</string>
+    <string name="cal_add">Add to calendar</string>
+    <string name="cal_add_again">Add again</string>
+    <string name="cal_open_app">Open in calendar app</string>
+    <string name="cal_open_app_again">Open in calendar app again</string>
+    <string name="cal_update">Update calendar</string>
+    <string name="cal_check_text">Check the calendar text</string>
+    <string name="cal_remove">Remove from calendar</string>
+    <string name="cal_share_file">Share as a calendar file (.ics)</string>
+    <string name="cal_settings">Calendar settings</string>
+    <string name="cal_working">Working on the calendar…</string>
+    <string name="cal_second_event">If you saved it the first time, your calendar app will hold a second event.</string>
+
+    <!-- Detail: one-off notes after an action -->
+    <string name="cal_note_no_app">No calendar app found. Export the .ics file instead.</string>
+    <string name="cal_note_export_failed">The file could not be made. Try again.</string>
+    <string name="cal_note_updates_off">Calendar updates are off for this person. They can be turned on in Calendar settings.</string>
+    <string name="cal_note_text_changed">The text changed meanwhile. Nothing was sent. Try again to see the new text.</string>
+    <string name="cal_note_busy">Another calendar change is still running. Try again.</string>
+    <string name="cal_note_failed">The calendar did not take the change. Nothing else changed. Try again.</string>
+    <string name="cal_note_removal_pending">Not removed yet. MedSilo tries again the next time this appointment opens.</string>
+    <plurals name="cal_note_copies_left">
+        <item quantity="one">%d other copy was left in your calendar.</item>
+        <item quantity="other">%d other copies were left in your calendar.</item>
+    </plurals>
+
+    <!-- Detail: cancel and delete -->
+    <string name="cal_cancel_remove">Remove it from the calendar too</string>
+    <string name="cal_cancel_handed_off">It stays in your calendar app. Remove it there.</string>
+    <string name="cal_delete_anyway_title">The calendar event was not removed</string>
+    <string name="cal_delete_anyway_body">MedSilo could not reach the calendar, so nothing was deleted. Delete anyway removes the appointment here and leaves its event in your calendar.</string>
+    <string name="cal_delete_anyway">Delete anyway</string>
+
+    <!-- Edit: what the calendar sees -->
+    <string name="cal_share_heading">In the calendar</string>
+    <string name="cal_share_hint">By default an event or file shows only “Appointment” and the time. Choose what else it shows. Your name is never added.</string>
+    <string name="cal_share_reason">Reason, as the title</string>
+    <string name="cal_share_provider">Doctor or service</string>
+    <string name="cal_share_place">Place</string>
+    <string name="cal_share_notes">Preparation notes</string>
+    <string name="cal_own_title">Own calendar title (optional)</string>
+    <string name="cal_preview">What the calendar sees</string>
+
+    <!-- Settings -->
+    <string name="cal_settings_title">Calendar settings</string>
+    <string name="cal_settings_switch">Keep calendar events up to date</string>
+    <string name="cal_settings_switch_hint">MedSilo will add, change and remove its own events in the calendar you pick. Android notes on each event that MedSilo created it, and other apps that can read your calendar may see that.</string>
+    <string name="cal_settings_off_hint">When this is off, “Open in calendar app” hands the event to your calendar app, and MedSilo needs no calendar access. This setting is for this person only.</string>
+    <string name="cal_settings_asking">Waiting for Android\'s answer…</string>
+    <string name="cal_settings_blocked">Calendar access was refused. It can be allowed in this app\'s settings.</string>
+    <string name="cal_settings_open">Open settings</string>
+    <string name="cal_settings_access_off">Calendar access is off, so MedSilo makes no calendar changes for this person.</string>
+    <string name="cal_settings_allow">Allow calendar access</string>
+    <string name="cal_settings_pick">Calendar for new events</string>
+    <string name="cal_settings_pick_hint">Only calendars your account owns are offered. Changing it affects new events only.</string>
+    <string name="cal_settings_local">On this phone only (not synced)</string>
+    <string name="cal_settings_none">No calendar you can write to. Add an account in your calendar app, or use the .ics file.</string>
+    <string name="cal_settings_missing">The chosen calendar is gone or changed. Choose a calendar again.</string>
+    <string name="cal_settings_remove_all">Remove all calendar events for this person</string>
+    <string name="cal_settings_remove_all_hint">Events stay in the calendar after MedSilo is uninstalled. Remove them here first.</string>
+    <string name="cal_settings_remove_title">Remove all calendar events for this person?</string>
+    <string name="cal_settings_remove_body">MedSilo removes the events it added for this person. The appointments stay here.</string>
+    <string name="cal_settings_remove_confirm">Remove</string>
+    <string name="cal_settings_removing">Removing calendar events…</string>
+    <string name="cal_settings_nothing_removed">No calendar events were removed.</string>
+    <string name="cal_settings_failed">That did not work. Try again.</string>
+    <string name="cal_settings_off_title">Calendar updates are off</string>
+    <string name="cal_settings_off_revoke_body">This person\'s events stay in the calendar, and MedSilo no longer changes them. You can also remove MedSilo\'s calendar access. This turns off calendar updates for everyone in MedSilo, not only this person. It takes effect when MedSilo closes.</string>
+    <string name="cal_settings_off_open_body">This person\'s events stay in the calendar, and MedSilo no longer changes them. MedSilo\'s calendar access can be removed in this app\'s settings. This turns off calendar updates for everyone in MedSilo, not only this person.</string>
+    <string name="cal_settings_revoke">Remove calendar access</string>
+    <string name="cal_settings_keep">Keep access</string>
+    <plurals name="cal_report_removed">
+        <item quantity="one">%d calendar event removed.</item>
+        <item quantity="other">%d calendar events removed.</item>
+    </plurals>
+    <plurals name="cal_report_failed">
+        <item quantity="one">%d calendar event is not removed yet.</item>
+        <item quantity="other">%d calendar events are not removed yet.</item>
+    </plurals>
+    <plurals name="cal_report_not_ready">
+        <item quantity="one">%d calendar event was left because the calendar could not be reached.</item>
+        <item quantity="other">%d calendar events were left because the calendar could not be reached.</item>
+    </plurals>
+
+    <!-- Record detail: the visit's appointment -->
+    <string name="cal_record_from">From the appointment of %1$s</string>
+</resources>

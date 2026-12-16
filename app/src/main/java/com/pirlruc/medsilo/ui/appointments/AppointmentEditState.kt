@@ -6,7 +6,9 @@ import com.pirlruc.medsilo.domain.appointment.AppointmentDraft
 import com.pirlruc.medsilo.domain.appointment.AppointmentIssue
 import com.pirlruc.medsilo.domain.appointment.AppointmentTime
 import com.pirlruc.medsilo.domain.appointment.AppointmentValidator
+import com.pirlruc.medsilo.domain.appointment.EventLabels
 import com.pirlruc.medsilo.domain.appointment.EventShare
+import com.pirlruc.medsilo.domain.appointment.EventText
 import com.pirlruc.medsilo.domain.appointment.ReminderChoice
 import java.time.LocalDate
 import java.time.ZoneId
@@ -14,7 +16,7 @@ import java.time.ZoneOffset
 
 /**
  * The appointment form. [id] and [revision] are null for a new appointment; [revision] is what an update must name.
- * [duration] is the typed text. [share] is kept as loaded: the calendar opt-ins are edited with the calendar screens.
+ * [duration] is the typed text. [share] holds the calendar opt-ins and the typed own title (cleaned at save).
  * [minuteOfDay] and [duration] are kept while [allDay] is on, so switching back does not lose them. [showIssues] turns
  * on after the first Save, so an untouched form is not shown as wrong.
  */
@@ -84,7 +86,14 @@ object AppointmentForms {
 
     /** The gap or overlap note of the typed time, if any. */
     fun note(form: AppointmentForm): TimeNote? = AppointmentText.timeNote(time(form))
+
+    /** The exact lines the calendar event or file would carry, from the typed fields and opt-ins: the live preview. */
+    fun preview(form: AppointmentForm, labels: EventLabels): List<String> =
+        EventText.build(form.share, form.reason, form.provider, form.place, form.notes, form.reminder, labels).lines()
 }
+
+/** One calendar opt-in of the form. */
+enum class ShareField { REASON, PROVIDER, PLACE, NOTES }
 
 /** The appointment form screen (CUI-ARCH-001). [Closed] is terminal. */
 sealed interface AppointmentEditUiState {
@@ -108,6 +117,12 @@ sealed interface AppointmentEditUiState {
 
     /** [created] is true for the first save of a new appointment. */
     data class Saved(val id: String, val created: Boolean) : AppointmentEditUiState
+
+    /**
+     * Saved, but the text MedSilo keeps in the calendar changed: [warning] shows the new text. Continue updates the event;
+     * Cancel leaves it as it was ("Calendar not updated" on the detail). [busy] is true while the update runs.
+     */
+    data class CalendarCheck(val id: String, val warning: CalendarWarning, val busy: Boolean = false) : AppointmentEditUiState
 
     data object Closed : AppointmentEditUiState
 }
@@ -138,6 +153,16 @@ sealed interface AppointmentEditEvent : AppointmentEditAction {
 
     data class SetReminder(val choice: ReminderChoice) : AppointmentEditEvent
 
+    data class SetShare(val field: ShareField, val on: Boolean) : AppointmentEditEvent
+
+    data class SetOwnTitle(val text: String) : AppointmentEditEvent
+
+    /** In [AppointmentEditUiState.CalendarCheck]: update the calendar with the new text. */
+    data object CalendarContinue : AppointmentEditEvent
+
+    /** In [AppointmentEditUiState.CalendarCheck]: leave the calendar event as it was. */
+    data object CalendarCancel : AppointmentEditEvent
+
     data object Save : AppointmentEditEvent
 
     /** After "Changed elsewhere": drop the edits and read the stored appointment again. */
@@ -153,8 +178,11 @@ sealed interface AppointmentEditResult : AppointmentEditAction {
 
     data class DirectMode(val on: Boolean) : AppointmentEditResult
 
-    /** [result] null: the save threw. */
-    data class SaveDone(val result: AppointmentSaveResult?) : AppointmentEditResult
+    /** [result] null: the save threw. [check] is the warning to show when the calendar text changed with the save. */
+    data class SaveDone(val result: AppointmentSaveResult?, val check: CalendarWarning? = null) : AppointmentEditResult
+
+    /** The calendar update after a [AppointmentEditUiState.CalendarCheck] finished, whatever it came to. */
+    data object CheckDone : AppointmentEditResult
 }
 
 /** The one reducer of the appointment form. Pure; property-tested. */
@@ -162,6 +190,14 @@ object AppointmentEditReducer {
     fun reduce(state: AppointmentEditUiState, action: AppointmentEditAction): AppointmentEditUiState = when (state) {
         AppointmentEditUiState.Loading -> if (action is AppointmentEditResult.Loaded) loaded(action) else state
         is AppointmentEditUiState.Editing -> editing(state, action)
+        is AppointmentEditUiState.CalendarCheck -> check(state, action)
+        else -> state
+    }
+
+    private fun check(state: AppointmentEditUiState.CalendarCheck, action: AppointmentEditAction): AppointmentEditUiState = when {
+        state.busy -> if (action == AppointmentEditResult.CheckDone) AppointmentEditUiState.Saved(state.id, false) else state
+        action == AppointmentEditEvent.CalendarContinue -> state.copy(busy = true)
+        action == AppointmentEditEvent.CalendarCancel -> AppointmentEditUiState.Saved(state.id, false)
         else -> state
     }
 
@@ -173,8 +209,8 @@ object AppointmentEditReducer {
 
     private fun editing(state: AppointmentEditUiState.Editing, action: AppointmentEditAction): AppointmentEditUiState = when (action) {
         is AppointmentEditResult.DirectMode -> state.copy(directMode = action.on)
-        is AppointmentEditResult.SaveDone -> saved(state, action.result)
-        is AppointmentEditResult.Loaded -> state
+        is AppointmentEditResult.SaveDone -> saved(state, action.result, action.check)
+        is AppointmentEditResult.Loaded, AppointmentEditResult.CheckDone -> state
         is AppointmentEditEvent -> if (state.busy) state else event(state, action)
     }
 
@@ -199,7 +235,16 @@ object AppointmentEditReducer {
         is AppointmentEditEvent.SetPlace -> form.copy(place = event.text)
         is AppointmentEditEvent.SetNotes -> form.copy(notes = event.text)
         is AppointmentEditEvent.SetReminder -> form.copy(reminder = event.choice)
+        is AppointmentEditEvent.SetOwnTitle -> form.copy(share = form.share.copy(ownTitle = event.text))
+        is AppointmentEditEvent.SetShare -> form.copy(share = share(form.share, event.field, event.on))
         else -> null
+    }
+
+    private fun share(share: EventShare, field: ShareField, on: Boolean): EventShare = when (field) {
+        ShareField.REASON -> share.copy(reason = on)
+        ShareField.PROVIDER -> share.copy(provider = on)
+        ShareField.PLACE -> share.copy(place = on)
+        ShareField.NOTES -> share.copy(notes = on)
     }
 
     private fun command(state: AppointmentEditUiState.Editing, event: AppointmentEditEvent): AppointmentEditUiState = when (event) {
@@ -209,8 +254,13 @@ object AppointmentEditReducer {
         else -> state
     }
 
-    private fun saved(state: AppointmentEditUiState.Editing, result: AppointmentSaveResult?): AppointmentEditUiState = when (result) {
-        is AppointmentSaveResult.Saved -> AppointmentEditUiState.Saved(result.id, state.form.isNew)
+    private fun saved(
+        state: AppointmentEditUiState.Editing,
+        result: AppointmentSaveResult?,
+        check: CalendarWarning?,
+    ): AppointmentEditUiState = when (result) {
+        is AppointmentSaveResult.Saved ->
+            check?.let { AppointmentEditUiState.CalendarCheck(result.id, it) } ?: AppointmentEditUiState.Saved(result.id, state.form.isNew)
         is AppointmentSaveResult.Invalid -> state.copy(issues = state.issues + result.issues, busy = false)
         AppointmentSaveResult.Changed -> state.copy(message = AppointmentMessage.CHANGED, busy = false)
         AppointmentSaveResult.NotFound -> state.copy(message = AppointmentMessage.NOT_FOUND, busy = false)

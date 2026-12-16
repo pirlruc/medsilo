@@ -4,17 +4,20 @@ import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -30,16 +33,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.domain.appointment.AppointmentIssue
+import com.pirlruc.medsilo.domain.appointment.EventLabels
 import com.pirlruc.medsilo.domain.appointment.ReminderChoice
 import com.pirlruc.medsilo.ui.lock.SecureFlagPolicy
 import com.pirlruc.medsilo.ui.medication.SwitchRow
@@ -62,23 +69,34 @@ fun AppointmentEditScreen(state: AppointmentEditUiState, isNew: Boolean, onEvent
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).testTag(AppointmentTags.FORM)) {
         RecordsTopBar(title, onBack)
         when (state) {
-            AppointmentEditUiState.Loading, is AppointmentEditUiState.Saved -> LoadingState()
+            AppointmentEditUiState.Loading, is AppointmentEditUiState.Saved, is AppointmentEditUiState.CalendarCheck -> LoadingState()
             AppointmentEditUiState.Missing -> MessageState(stringResource(R.string.appt_missing), AppointmentTags.MISSING)
             AppointmentEditUiState.Closed -> MessageState(stringResource(R.string.appt_closed), AppointmentTags.CLOSED)
             is AppointmentEditUiState.Editing -> Editing(state, onEvent, onPick = { picking = it })
         }
     }
+    if (state is AppointmentEditUiState.CalendarCheck && !state.busy) {
+        CalendarWarningDialog(
+            state.warning,
+            { onEvent(AppointmentEditEvent.CalendarContinue) },
+            { onEvent(AppointmentEditEvent.CalendarCancel) },
+        )
+    }
     val editing = state as? AppointmentEditUiState.Editing ?: return
-    when (picking) {
-        Picking.DATE -> DayPickerDialog(editing.form.dateEpochDay, onPick = {
+    picking?.let { which -> Picker(which, editing.form, onEvent) { picking = null } }
+}
+
+@Composable
+private fun Picker(which: Picking, form: AppointmentForm, onEvent: (AppointmentEditEvent) -> Unit, done: () -> Unit) {
+    when (which) {
+        Picking.DATE -> DayPickerDialog(form.dateEpochDay, onPick = {
             onEvent(AppointmentEditEvent.SetDate(it))
-            picking = null
-        }, onClear = null, onDismiss = { picking = null })
-        Picking.TIME -> TimeDialog(editing.form.minuteOfDay, onPick = {
+            done()
+        }, onClear = null, onDismiss = done)
+        Picking.TIME -> TimeDialog(form.minuteOfDay, onPick = {
             onEvent(AppointmentEditEvent.SetTime(it))
-            picking = null
-        }, onDismiss = { picking = null })
-        null -> Unit
+            done()
+        }, onDismiss = done)
     }
 }
 
@@ -91,6 +109,7 @@ private fun Editing(state: AppointmentEditUiState.Editing, onEvent: (Appointment
         When(state, shown, onEvent, onPick)
         Fields(form, shown, onEvent)
         if (state.directMode) Reminder(form.reminder, onEvent)
+        ShareOptions(form, AppointmentIssue.OWN_TITLE_INVALID in shown, onEvent)
         Issues(shown)
         if (state.busy) {
             CircularProgressIndicator(Modifier.padding(8.dp).testTag(AppointmentTags.SAVING))
@@ -239,6 +258,61 @@ private fun Reminder(choice: ReminderChoice, onEvent: (AppointmentEditEvent) -> 
             }
         }
         Text(stringResource(R.string.appt_reminder_hint), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/**
+ * What may leave in a calendar event or file: the opt-ins, the own title, and a live preview of the exact lines and the
+ * time. Everything is off by default; the person's name is never part of it (owner decisions 2 and 3).
+ */
+@Composable
+private fun ShareOptions(form: AppointmentForm, titleError: Boolean, onEvent: (AppointmentEditEvent) -> Unit) {
+    val share = form.share
+    Text(
+        stringResource(R.string.cal_share_heading),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.semantics {
+            heading()
+        },
+    )
+    Text(stringResource(R.string.cal_share_hint), style = MaterialTheme.typography.bodySmall)
+    listOf(
+        Triple(ShareField.REASON, R.string.cal_share_reason, share.reason),
+        Triple(ShareField.PROVIDER, R.string.cal_share_provider, share.provider),
+        Triple(ShareField.PLACE, R.string.cal_share_place, share.place),
+        Triple(ShareField.NOTES, R.string.cal_share_notes, share.notes),
+    ).forEach { (field, label, on) ->
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = TouchTarget).toggleable(
+                value = on,
+                role = Role.Checkbox,
+                onValueChange = { onEvent(AppointmentEditEvent.SetShare(field, it)) },
+            ).testTag(AppointmentTags.share(field)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = on, onCheckedChange = null)
+            Text(stringResource(label), modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+    AppointmentField(
+        share.ownTitle.orEmpty(),
+        stringResource(R.string.cal_own_title),
+        AppointmentTags.SHARE_OWN_TITLE,
+        titleError,
+        { onEvent(AppointmentEditEvent.SetOwnTitle(it)) },
+    )
+    Preview(form)
+}
+
+@Composable
+private fun Preview(form: AppointmentForm) {
+    val labels = EventLabels(stringResource(R.string.event_default_title), stringResource(R.string.event_provider_prefix))
+    Card(Modifier.fillMaxWidth().testTag(AppointmentTags.SHARE_PREVIEW)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(R.string.cal_preview), style = MaterialTheme.typography.labelLarge)
+            AppointmentForms.preview(form, labels).forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            Text(whenText(AppointmentForms.time(form)), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

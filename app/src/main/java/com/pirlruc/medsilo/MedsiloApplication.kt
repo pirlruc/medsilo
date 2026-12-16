@@ -175,7 +175,7 @@ class AppContainer internal constructor(
     remindersFactory: (Keyring) -> ReminderServices = { ReminderServices.production(application, it) },
     private val afterStep: (PersonStep) -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
-    private val calendar: CalendarServices = CalendarServices.production(application),
+    internal val calendar: CalendarServices = CalendarServices.production(application),
 ) {
     val personSelection = PersonSelection()
     private val slots = PrefsSlotStore(credentials, credentialSync)

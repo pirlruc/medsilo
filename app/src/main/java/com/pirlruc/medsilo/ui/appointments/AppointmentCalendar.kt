@@ -1,0 +1,116 @@
+package com.pirlruc.medsilo.ui.appointments
+
+import com.pirlruc.medsilo.domain.appointment.CalendarSection
+import com.pirlruc.medsilo.domain.appointment.DirectGate
+import com.pirlruc.medsilo.domain.appointment.EventLabels
+import com.pirlruc.medsilo.export.ExportFiles
+import kotlinx.coroutines.flow.Flow
+
+/** What a calendar operation came to, as the screens see it. It names no event, calendar or account. */
+sealed interface CalendarOutcome {
+    /** The operation ran, or there was nothing to do. */
+    data object Done : CalendarOutcome
+
+    /** The event was removed ([failed] 0), or the removal stays pending ([failed] 1). [extraCopies] were left alone. */
+    data class Removed(val extraCopies: Int, val failed: Int) : CalendarOutcome
+
+    /** No provider call was made, for [gate]'s reason. */
+    data class NotReady(val gate: DirectGate) : CalendarOutcome
+
+    /** The shared text is not what the person accepted; show the warning again. */
+    data object NeedsConfirmation : CalendarOutcome
+
+    /** No such appointment, link or calendar. */
+    data object NotFound : CalendarOutcome
+
+    /** Another operation owns this link, or the writer is paused for a delete. */
+    data object Busy : CalendarOutcome
+
+    /** A provider call did not run. */
+    data object Failed : CalendarOutcome
+
+    /** The records locked; whatever was half done is finished by the next reconcile. */
+    data object Locked : CalendarOutcome
+}
+
+/** One calendar the picker offers: an owned, visible calendar. [onPhoneOnly] is a `LOCAL` calendar that never syncs. */
+data class CalendarChoice(val id: Long, val displayName: String, val accountName: String, val onPhoneOnly: Boolean, val fingerprint: String)
+
+/**
+ * This person's calendar setting as the screens show it. [fingerprint] is the identity of the chosen calendar when it was
+ * picked; a listed calendar with the same id and another fingerprint is not the same calendar any more.
+ */
+data class CalendarSettingView(
+    val directEnabled: Boolean = false,
+    val calendarId: Long? = null,
+    val displayName: String? = null,
+    val accountName: String? = null,
+    val onPhoneOnly: Boolean = false,
+    val fingerprint: String? = null,
+)
+
+/** What "Remove all calendar events for this person" did. [notReady] events were left because the calendar was out of reach. */
+data class RemoveAllReport(val removed: Int, val failed: Int, val extraCopies: Int, val notReady: Int) {
+    val hasProblems: Boolean get() = failed > 0 || extraCopies > 0 || notReady > 0
+}
+
+/** How an appointment delete went. [CALENDAR_BLOCKED] means MedSilo's event could not be removed, so nothing was deleted. */
+enum class DeleteOutcome { DELETED, MISSING, CALENDAR_BLOCKED, NOT_DONE }
+
+/**
+ * The calendar side of one person's appointments, for the screens. The production one forwards to the session's calendar
+ * writer, so every write is serialised there and runs only in direct mode with consented text; tests pass fakes. Nothing
+ * here takes or returns a person's name.
+ */
+interface AppointmentCalendar {
+    /** The default title and the provider prefix, in the device language. */
+    fun labels(): EventLabels
+
+    /** The detail's calendar section for [appointmentId]; null while the appointment does not exist. */
+    fun observeSection(appointmentId: String): Flow<CalendarSection?>
+
+    /** This person's setting. */
+    fun observeSetting(): Flow<CalendarSettingView>
+
+    /** True when the phone has calendar storage. Ask only after the permission was granted. */
+    suspend fun providerAvailable(): Boolean
+
+    /** The calendars the picker offers; empty without the permission. */
+    suspend fun ownedCalendars(): List<CalendarChoice>
+
+    /** Finishes pending work and flags what changed in the calendar. Direct mode only; otherwise nothing happens. */
+    suspend fun reconcile(appointmentId: String): CalendarOutcome
+
+    /** Adds the event in direct mode with the text whose hash the person accepted. */
+    suspend fun add(appointmentId: String, acceptedHash: String): CalendarOutcome
+
+    /** Records that the calendar app was opened with the event (hand-off). */
+    suspend fun markHandedOff(appointmentId: String, acceptedHash: String): CalendarOutcome
+
+    /** After a save: pushes a time-only change, or answers [CalendarOutcome.NeedsConfirmation] for a text change. */
+    suspend fun onSaved(appointmentId: String): CalendarOutcome
+
+    /** Pushes the changed text the person accepted. */
+    suspend fun confirmUpdate(appointmentId: String, acceptedHash: String): CalendarOutcome
+
+    /**
+     * A pending add whose text changed before it reached the calendar: removes whatever of it may be there, then adds the
+     * event again with the text the person just accepted.
+     */
+    suspend fun confirmPending(appointmentId: String, acceptedHash: String): CalendarOutcome
+
+    /** Removes the event and its exact copies; anything else is left and counted. */
+    suspend fun remove(appointmentId: String): CalendarOutcome
+
+    /** Turns "Keep calendar events up to date" on or off for this person. */
+    suspend fun setDirectEnabled(on: Boolean): CalendarOutcome
+
+    /** Makes calendar [calendarId] the target of new events. */
+    suspend fun chooseCalendar(calendarId: Long): CalendarOutcome
+
+    /** Removes every event MedSilo keeps for this person. */
+    suspend fun removeAll(): RemoveAllReport
+
+    /** Writes the `.ics` file of [appointmentId] after the person accepted the warning; null when it could not be written. */
+    suspend fun exportIcs(appointmentId: String): ExportFiles.Export?
+}

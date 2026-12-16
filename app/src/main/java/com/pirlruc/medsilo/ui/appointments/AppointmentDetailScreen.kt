@@ -2,15 +2,18 @@ package com.pirlruc.medsilo.ui.appointments
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -19,9 +22,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -59,7 +64,12 @@ fun AppointmentDetailScreen(
             is AppointmentDetailUiState.Shown -> Shown(state, onEvent, navigation)
         }
     }
-    if (state is AppointmentDetailUiState.Shown) Confirmation(state.confirm, onEvent)
+    if (state is AppointmentDetailUiState.Shown) {
+        Confirmation(state, onEvent)
+        state.calendar.warning?.let { warning ->
+            CalendarWarningDialog(warning, { onEvent(CalendarPanelEvent.Continue) }, { onEvent(CalendarPanelEvent.CancelWarning) })
+        }
+    }
 }
 
 @Composable
@@ -74,8 +84,9 @@ private fun Shown(
         Facts(view)
         Visit(view, navigation)
         Heading(stringResource(R.string.appt_calendar))
-        // The calendar link states arrive with MS-050-T2; until then nothing leaves the app.
-        Text(stringResource(R.string.appt_calendar_none), modifier = Modifier.testTag(AppointmentTags.CALENDAR))
+        Column(Modifier.testTag(AppointmentTags.CALENDAR)) {
+            AppointmentCalendarSection(view, state.calendar, onEvent, navigation.calendarSettings)
+        }
         if (state.busy) {
             CircularProgressIndicator(Modifier.padding(8.dp).testTag(AppointmentTags.BUSY))
         } else {
@@ -171,15 +182,24 @@ private fun Actions(view: AppointmentView, onEvent: (AppointmentDetailEvent) -> 
 }
 
 @Composable
-private fun Confirmation(confirm: DetailConfirm?, onEvent: (AppointmentDetailEvent) -> Unit) {
+private fun Confirmation(state: AppointmentDetailUiState.Shown, onEvent: (AppointmentDetailEvent) -> Unit) {
     val dismiss = { onEvent(AppointmentDetailEvent.DismissConfirm) }
-    when (confirm) {
+    when (state.confirm) {
         DetailConfirm.CANCEL -> AppointmentConfirm(
             title = stringResource(R.string.appt_cancel_title),
             body = stringResource(R.string.appt_cancel_body),
             confirm = stringResource(R.string.appt_cancel),
             dismiss = stringResource(R.string.appt_keep),
             onConfirm = { onEvent(AppointmentDetailEvent.ConfirmCancel) },
+            onDismiss = dismiss,
+            extra = { CancelCalendar(state, onEvent) },
+        )
+        DetailConfirm.DELETE_ANYWAY -> AppointmentConfirm(
+            title = stringResource(R.string.cal_delete_anyway_title),
+            body = stringResource(R.string.cal_delete_anyway_body),
+            confirm = stringResource(R.string.cal_delete_anyway),
+            dismiss = stringResource(R.string.appt_keep),
+            onConfirm = { onEvent(AppointmentDetailEvent.ConfirmDeleteAnyway) },
             onDismiss = dismiss,
         )
         DetailConfirm.DELETE -> AppointmentConfirm(
@@ -191,5 +211,24 @@ private fun Confirmation(confirm: DetailConfirm?, onEvent: (AppointmentDetailEve
             onDismiss = dismiss,
         )
         null -> Unit
+    }
+}
+
+/** In the cancel dialog: remove MedSilo's event too (checked by default), or say a hand-off event stays in the calendar app. */
+@Composable
+private fun CancelCalendar(state: AppointmentDetailUiState.Shown, onEvent: (AppointmentDetailEvent) -> Unit) {
+    when {
+        state.calendar.managed -> Row(
+            Modifier.fillMaxWidth().heightIn(min = TouchTarget).toggleable(
+                value = state.removeOnCancel,
+                role = Role.Checkbox,
+                onValueChange = { onEvent(AppointmentDetailEvent.ToggleRemoveOnCancel) },
+            ).testTag(AppointmentTags.CAL_CANCEL_REMOVE),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = state.removeOnCancel, onCheckedChange = null)
+            Text(stringResource(R.string.cal_cancel_remove), modifier = Modifier.padding(start = 8.dp))
+        }
+        state.calendar.handedOff -> Text(stringResource(R.string.cal_cancel_handed_off))
     }
 }

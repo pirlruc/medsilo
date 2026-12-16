@@ -15,8 +15,8 @@ data class AppointmentView(val appointment: Appointment, val recordId: String?, 
     val canRecordVisit: Boolean get() = past && !cancelled && recordId == null
 }
 
-/** Which confirmation the detail shows. */
-enum class DetailConfirm { CANCEL, DELETE }
+/** Which confirmation the detail shows. [DELETE_ANYWAY] follows a delete whose calendar event could not be removed. */
+enum class DetailConfirm { CANCEL, DELETE, DELETE_ANYWAY }
 
 /** The appointment detail (CUI-ARCH-001). [Closed] is terminal. */
 sealed interface AppointmentDetailUiState {
@@ -27,12 +27,17 @@ sealed interface AppointmentDetailUiState {
 
     data object Missing : AppointmentDetailUiState
 
-    /** [busy] is true while a cancel or delete runs. */
+    /**
+     * [busy] is true while a cancel or delete runs. [calendar] is the calendar section. [removeOnCancel] is the "Remove it
+     * from the calendar too" box of the cancel dialog, checked by default.
+     */
     data class Shown(
         val view: AppointmentView,
         val confirm: DetailConfirm? = null,
         val busy: Boolean = false,
         val message: AppointmentMessage? = null,
+        val calendar: CalendarPanel = CalendarPanel(),
+        val removeOnCancel: Boolean = true,
     ) : AppointmentDetailUiState
 
     /** The delete went through; the screen leaves. */
@@ -56,6 +61,11 @@ sealed interface AppointmentDetailEvent : AppointmentDetailAction {
 
     data object ConfirmDelete : AppointmentDetailEvent
 
+    /** Deletes without the calendar step, after a delete whose event could not be removed. */
+    data object ConfirmDeleteAnyway : AppointmentDetailEvent
+
+    data object ToggleRemoveOnCancel : AppointmentDetailEvent
+
     data object DismissMessage : AppointmentDetailEvent
 
     data object Retry : AppointmentDetailEvent
@@ -71,8 +81,8 @@ sealed interface AppointmentDetailResult : AppointmentDetailAction {
     /** [result] null: the cancel threw. */
     data class CancelDone(val result: AppointmentSaveResult?) : AppointmentDetailResult
 
-    /** [deleted] null: the delete threw; false: it was already gone. */
-    data class DeleteDone(val deleted: Boolean?) : AppointmentDetailResult
+    /** [outcome] null: the delete threw. */
+    data class DeleteDone(val outcome: DeleteOutcome?) : AppointmentDetailResult
 }
 
 /** The one reducer of the detail. Pure. */
@@ -91,34 +101,51 @@ object AppointmentDetailReducer {
     }
 
     private fun shown(state: AppointmentDetailUiState.Shown, action: AppointmentDetailAction): AppointmentDetailUiState = when (action) {
-        // While a delete runs the row disappears before the delete returns; the result decides.
-        is AppointmentDetailResult.Loaded -> when {
-            action.view != null -> state.copy(view = action.view)
-            state.busy -> state
-            else -> AppointmentDetailUiState.Missing
-        }
+        is CalendarPanelAction -> state.copy(calendar = CalendarPanelReducer.reduce(state.calendar, action))
+        is AppointmentDetailResult.Loaded -> loaded(state, action.view)
         AppointmentDetailResult.LoadFailed -> AppointmentDetailUiState.Failed
         is AppointmentDetailResult.CancelDone -> cancelled(state, action.result)
-        is AppointmentDetailResult.DeleteDone -> deleted(state, action.deleted)
+        is AppointmentDetailResult.DeleteDone -> deleted(state, action.outcome)
         is AppointmentDetailEvent -> if (state.busy) state else event(state, action)
     }
 
-    private fun event(state: AppointmentDetailUiState.Shown, event: AppointmentDetailEvent): AppointmentDetailUiState = when (event) {
-        AppointmentDetailEvent.AskCancel -> state.copy(confirm = if (state.view.cancelled) null else DetailConfirm.CANCEL)
-        AppointmentDetailEvent.AskDelete -> state.copy(confirm = DetailConfirm.DELETE)
-        AppointmentDetailEvent.DismissConfirm -> state.copy(confirm = null)
-        AppointmentDetailEvent.ConfirmCancel -> confirmed(state, DetailConfirm.CANCEL)
-        AppointmentDetailEvent.ConfirmDelete -> confirmed(state, DetailConfirm.DELETE)
-        AppointmentDetailEvent.DismissMessage -> state.copy(message = null)
-        AppointmentDetailEvent.Retry -> state
+    /** While a delete runs the row disappears before the delete returns; the result decides. */
+    private fun loaded(state: AppointmentDetailUiState.Shown, view: AppointmentView?): AppointmentDetailUiState = when {
+        view != null -> state.copy(view = view)
+        state.busy -> state
+        else -> AppointmentDetailUiState.Missing
+    }
+
+    /** The confirmations, and the dialog each one belongs to. */
+    private val confirms: Map<AppointmentDetailEvent, DetailConfirm> = mapOf(
+        AppointmentDetailEvent.ConfirmCancel to DetailConfirm.CANCEL,
+        AppointmentDetailEvent.ConfirmDelete to DetailConfirm.DELETE,
+        AppointmentDetailEvent.ConfirmDeleteAnyway to DetailConfirm.DELETE_ANYWAY,
+    )
+
+    private fun event(state: AppointmentDetailUiState.Shown, event: AppointmentDetailEvent): AppointmentDetailUiState {
+        confirms[event]?.let { return confirmed(state, it) }
+        return when (event) {
+            AppointmentDetailEvent.AskCancel -> state.copy(confirm = if (state.view.cancelled) null else DetailConfirm.CANCEL)
+            AppointmentDetailEvent.AskDelete -> state.copy(confirm = DetailConfirm.DELETE)
+            AppointmentDetailEvent.DismissConfirm -> state.copy(confirm = null)
+            AppointmentDetailEvent.ToggleRemoveOnCancel -> state.copy(removeOnCancel = !state.removeOnCancel)
+            AppointmentDetailEvent.DismissMessage -> state.copy(message = null)
+            // Calendar events go to the panel reducer above; Retry means nothing once shown.
+            else -> state
+        }
     }
 
     /** Starts the work only when [which] is the confirmation on screen, so a stray tap does nothing. */
     private fun confirmed(state: AppointmentDetailUiState.Shown, which: DetailConfirm) =
         state.copy(confirm = null, busy = state.confirm == which, message = null)
 
-    private fun deleted(state: AppointmentDetailUiState.Shown, deleted: Boolean?): AppointmentDetailUiState =
-        if (deleted == null) state.copy(busy = false, message = AppointmentMessage.NOT_DONE) else AppointmentDetailUiState.Deleted
+    /** A missing appointment counts as deleted; a blocked calendar step offers "Delete anyway". */
+    private fun deleted(state: AppointmentDetailUiState.Shown, outcome: DeleteOutcome?): AppointmentDetailUiState = when (outcome) {
+        DeleteOutcome.DELETED, DeleteOutcome.MISSING -> AppointmentDetailUiState.Deleted
+        DeleteOutcome.CALENDAR_BLOCKED -> state.copy(busy = false, confirm = DetailConfirm.DELETE_ANYWAY)
+        DeleteOutcome.NOT_DONE, null -> state.copy(busy = false, message = AppointmentMessage.NOT_DONE)
+    }
 
     private fun cancelled(state: AppointmentDetailUiState.Shown, result: AppointmentSaveResult?): AppointmentDetailUiState = when (result) {
         is AppointmentSaveResult.Saved -> state.copy(busy = false)

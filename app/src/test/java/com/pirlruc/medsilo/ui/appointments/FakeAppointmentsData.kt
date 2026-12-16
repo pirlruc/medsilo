@@ -17,6 +17,7 @@ import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
@@ -102,7 +103,10 @@ internal class FakeAppointmentsData : AppointmentsData {
 
     /** Forced results; null runs the in-memory behaviour. */
     var saveResult: AppointmentSaveResult? = null
-    var deleteResult: Boolean? = null
+    var deleteResult: DeleteOutcome? = null
+    var deleteAnywayResult: DeleteOutcome? = null
+    val deletedAnyway = mutableListOf<String>()
+    override val calendar = FakeAppointmentCalendar(this)
     var failRead: Throwable? = null
     var failWrite: Throwable? = null
 
@@ -121,7 +125,7 @@ internal class FakeAppointmentsData : AppointmentsData {
         pending.forEach { it() }
     }
 
-    private fun <T> guarded(source: Flow<T>): Flow<T> = flow {
+    internal fun <T> guarded(source: Flow<T>): Flow<T> = flow {
         failRead?.let { throw it }
         source.collect { emit(it) }
     }
@@ -175,16 +179,32 @@ internal class FakeAppointmentsData : AppointmentsData {
         return AppointmentSaveResult.Saved(id, expectedRevision + 1)
     }
 
-    override suspend fun delete(id: String): Boolean {
+    override suspend fun delete(id: String): DeleteOutcome {
         gate?.await()
         failWrite?.let { throw it }
         deleted += id
         deleteResult?.let { return it }
+        return remove(id)
+    }
+
+    override suspend fun deleteAnyway(id: String): DeleteOutcome {
+        gate?.await()
+        failWrite?.let { throw it }
+        deletedAnyway += id
+        deleteAnywayResult?.let { return it }
+        return remove(id)
+    }
+
+    private fun remove(id: String): DeleteOutcome {
         val existed = appointments.value.any { it.id == id }
         appointments.value = appointments.value.filterNot { it.id == id }
         links.value = links.value - id
-        return existed
+        return if (existed) DeleteOutcome.DELETED else DeleteOutcome.MISSING
     }
+
+    override fun observeVisitOf(recordId: String): Flow<Appointment?> = guarded(
+        combine(links, appointments) { links, list -> links.entries.firstOrNull { it.value == recordId }?.key?.let { id -> list.firstOrNull { it.id == id } } },
+    )
 
     private fun stored(id: String, revision: Int, status: AppointmentStatus, draft: AppointmentDraft): Appointment {
         val clean = AppointmentValidator.clean(draft)

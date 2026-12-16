@@ -60,7 +60,7 @@ class RepositoryAppointmentsTest {
     private val repository = AppointmentRepository(database, vault)
     private val port = FakeCalendarPort()
     private val writer = CalendarWriter(database, vault, port, { true }, { EventLabels("Appointment", "With:") })
-    private val data = RepositoryAppointments(repository, writer)
+    private val data = RepositoryAppointments(repository, writer, FakeAppointmentsData().calendar)
 
     @After
     fun close() {
@@ -95,8 +95,8 @@ class RepositoryAppointmentsTest {
         assertEquals(visit.id, data.observeRecordOf(created.id).first())
         assertEquals(setOf(created.id), data.observeLinked().first())
 
-        assertTrue(data.delete(created.id))
-        assertFalse(data.delete(created.id))
+        assertEquals(DeleteOutcome.DELETED, data.delete(created.id))
+        assertEquals(DeleteOutcome.MISSING, data.delete(created.id))
         assertEquals(emptySet<String>(), data.observeLinked().first())
         assertEquals(listOf(other.id), data.observeList("").first().map { it.id })
     }
@@ -109,7 +109,7 @@ class RepositoryAppointmentsTest {
         val text = com.pirlruc.medsilo.domain.appointment.EventText.of(data.observe(id).first()!!, EventLabels("Appointment", "With:"))
         writer.add(id, text.hash())
         assertEquals(1, port.events.size)
-        assertTrue(data.delete(id))
+        assertEquals(DeleteOutcome.DELETED, data.delete(id))
         assertEquals(0, port.events.size)
         assertNull(data.observe(id).first())
     }
@@ -122,10 +122,11 @@ class RepositoryAppointmentsTest {
         val text = com.pirlruc.medsilo.domain.appointment.EventText.of(data.observe(id).first()!!, EventLabels("Appointment", "With:"))
         writer.add(id, text.hash())
         writer.setDirectEnabled(false)
-        assertFalse(data.delete(id))
+        assertEquals(DeleteOutcome.CALENDAR_BLOCKED, data.delete(id))
         assertEquals(1, port.events.size)
         assertEquals(id, data.observe(id).first()?.id)
-        assertTrue(data.deleteAnyway(id))
+        assertEquals(DeleteOutcome.DELETED, data.deleteAnyway(id))
+        assertEquals(DeleteOutcome.MISSING, data.deleteAnyway(id))
         assertEquals(1, port.events.size)
         assertNull(data.observe(id).first())
     }

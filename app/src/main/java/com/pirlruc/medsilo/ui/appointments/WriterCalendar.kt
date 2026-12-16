@@ -1,0 +1,155 @@
+package com.pirlruc.medsilo.ui.appointments
+
+import com.pirlruc.medsilo.calendar.CalendarInfo
+import com.pirlruc.medsilo.calendar.CalendarPort
+import com.pirlruc.medsilo.calendar.CalendarPortException
+import com.pirlruc.medsilo.calendar.CalendarResult
+import com.pirlruc.medsilo.calendar.CalendarRows
+import com.pirlruc.medsilo.calendar.CalendarWriter
+import com.pirlruc.medsilo.calendar.GuardedCalendarPort
+import com.pirlruc.medsilo.data.AppointmentRepository
+import com.pirlruc.medsilo.data.local.CalendarSettingEntity
+import com.pirlruc.medsilo.domain.appointment.AppointmentStatus
+import com.pirlruc.medsilo.domain.appointment.CalendarSection
+import com.pirlruc.medsilo.domain.appointment.EventLabels
+import com.pirlruc.medsilo.export.ExportFiles
+import com.pirlruc.medsilo.export.IcsExport
+import java.io.IOException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+/**
+ * The screens' [AppointmentCalendar] over one session's [CalendarWriter]. It adds no calendar rule of its own: every
+ * write is one writer call. Three pieces are thin glue the writer does not offer: [providerAvailable] asks the port
+ * directly (read only, behind the permission), [confirmPending] is [CalendarWriter.remove] then [CalendarWriter.add], and
+ * [removeAll] is [CalendarWriter.remove] for every appointment of the person. [exportIcs] writes through [IcsExport] with
+ * the session's [scope] for the expiry timer.
+ */
+internal class WriterCalendar(
+    private val repository: AppointmentRepository,
+    private val writer: CalendarWriter,
+    port: CalendarPort,
+    private val labels: () -> EventLabels,
+    private val ics: IcsExport,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : AppointmentCalendar {
+    private val port = GuardedCalendarPort(port)
+
+    override fun labels(): EventLabels = labels.invoke()
+
+    override fun observeSection(appointmentId: String): Flow<CalendarSection?> = writer.observeSection(appointmentId)
+
+    override fun observeSetting(): Flow<CalendarSettingView> = writer.observeSetting().map(::viewOf)
+
+    override suspend fun providerAvailable(): Boolean = withContext(io) {
+        try {
+            port.available()
+        } catch (_: CalendarPortException) {
+            // Without the permission or with a broken provider there is no storage to use; the screen says so.
+            false
+        }
+    }
+
+    override suspend fun ownedCalendars(): List<CalendarChoice> = writer.ownedCalendars().map(::choiceOf)
+
+    override suspend fun reconcile(appointmentId: String): CalendarOutcome = outcomeOf(writer.reconcile(appointmentId))
+
+    override suspend fun add(appointmentId: String, acceptedHash: String): CalendarOutcome =
+        outcomeOf(writer.add(appointmentId, acceptedHash))
+
+    override suspend fun markHandedOff(appointmentId: String, acceptedHash: String): CalendarOutcome =
+        outcomeOf(writer.markHandedOff(appointmentId, acceptedHash))
+
+    override suspend fun onSaved(appointmentId: String): CalendarOutcome = outcomeOf(writer.onSaved(appointmentId))
+
+    override suspend fun confirmUpdate(appointmentId: String, acceptedHash: String): CalendarOutcome =
+        outcomeOf(writer.confirmUpdate(appointmentId, acceptedHash))
+
+    override suspend fun confirmPending(appointmentId: String, acceptedHash: String): CalendarOutcome {
+        val removed = outcomeOf(writer.remove(appointmentId))
+        val cleared =
+            removed is CalendarOutcome.Removed &&
+                removed.failed == 0 ||
+                removed == CalendarOutcome.Done ||
+                removed == CalendarOutcome.NotFound
+        return if (cleared) outcomeOf(writer.add(appointmentId, acceptedHash)) else removed
+    }
+
+    override suspend fun remove(appointmentId: String): CalendarOutcome = outcomeOf(writer.remove(appointmentId))
+
+    override suspend fun setDirectEnabled(on: Boolean): CalendarOutcome = outcomeOf(writer.setDirectEnabled(on))
+
+    override suspend fun chooseCalendar(calendarId: Long): CalendarOutcome {
+        val calendar = writer.ownedCalendars().firstOrNull { it.id == calendarId } ?: return CalendarOutcome.NotFound
+        return outcomeOf(writer.chooseCalendar(calendar))
+    }
+
+    override suspend fun removeAll(): RemoveAllReport {
+        var report = RemoveAllReport(0, 0, 0, 0)
+        for (appointment in repository.observeList().first()) {
+            report = when (val outcome = outcomeOf(writer.remove(appointment.id))) {
+                is CalendarOutcome.Removed -> report.copy(
+                    removed = report.removed + (if (outcome.failed == 0) 1 else 0),
+                    failed = report.failed + outcome.failed,
+                    extraCopies = report.extraCopies + outcome.extraCopies,
+                )
+                is CalendarOutcome.NotReady -> report.copy(notReady = report.notReady + 1)
+                CalendarOutcome.Failed, CalendarOutcome.Busy -> report.copy(failed = report.failed + 1)
+                CalendarOutcome.Locked -> return report
+                else -> report
+            }
+        }
+        return report
+    }
+
+    override suspend fun exportIcs(appointmentId: String): ExportFiles.Export? {
+        val appointment = repository.observe(appointmentId).first()?.takeIf { it.status == AppointmentStatus.PLANNED } ?: return null
+        return withContext(io) {
+            try {
+                ics.export(appointment, labels(), scope)
+            } catch (_: IOException) {
+                // Nothing is left behind; the screen says the file could not be made.
+                null
+            }
+        }
+    }
+
+    companion object {
+        fun viewOf(setting: CalendarSettingEntity?): CalendarSettingView = CalendarSettingView(
+            directEnabled = setting?.directEnabled == true,
+            calendarId = setting?.calendarId,
+            displayName = setting?.calendarDisplayName,
+            accountName = setting?.accountName,
+            onPhoneOnly = setting?.accountType == CalendarInfo.LOCAL,
+            fingerprint = CalendarRows.fingerprintOf(setting),
+        )
+
+        fun choiceOf(info: CalendarInfo): CalendarChoice =
+            CalendarChoice(info.id, info.displayName, info.accountName, info.onPhoneOnly, info.fingerprint)
+
+        fun outcomeOf(result: CalendarResult): CalendarOutcome = when (result) {
+            CalendarResult.Done, is CalendarResult.Deleted -> CalendarOutcome.Done
+            is CalendarResult.Removed -> CalendarOutcome.Removed(result.extraCopies, result.failed)
+            is CalendarResult.NotReady -> CalendarOutcome.NotReady(result.gate)
+            CalendarResult.NeedsConfirmation -> CalendarOutcome.NeedsConfirmation
+            CalendarResult.NotFound -> CalendarOutcome.NotFound
+            CalendarResult.Busy, CalendarResult.Quiesced -> CalendarOutcome.Busy
+            is CalendarResult.Failed -> CalendarOutcome.Failed
+            CalendarResult.Locked -> CalendarOutcome.Locked
+        }
+
+        /** How a writer delete reads on the detail: [DeleteOutcome.CALENDAR_BLOCKED] offers "Delete anyway". */
+        fun deleteOf(result: CalendarResult): DeleteOutcome = when (result) {
+            is CalendarResult.Deleted -> DeleteOutcome.DELETED
+            CalendarResult.NotFound -> DeleteOutcome.MISSING
+            is CalendarResult.NotReady, is CalendarResult.Failed, is CalendarResult.Removed -> DeleteOutcome.CALENDAR_BLOCKED
+            else -> DeleteOutcome.NOT_DONE
+        }
+    }
+}

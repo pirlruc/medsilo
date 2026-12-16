@@ -295,8 +295,8 @@ class AppointmentLogicTest {
         assertTrue(deleting.busy)
         // The row vanishes before the delete returns; the screen waits for the result.
         assertSame(deleting, detail(AppointmentDetailResult.Loaded(null), from = deleting))
-        assertEquals(AppointmentDetailUiState.Deleted, detail(AppointmentDetailResult.DeleteDone(true), from = deleting))
-        assertEquals(AppointmentDetailUiState.Deleted, detail(AppointmentDetailResult.DeleteDone(false), from = deleting))
+        assertEquals(AppointmentDetailUiState.Deleted, detail(AppointmentDetailResult.DeleteDone(DeleteOutcome.DELETED), from = deleting))
+        assertEquals(AppointmentDetailUiState.Deleted, detail(AppointmentDetailResult.DeleteDone(DeleteOutcome.MISSING), from = deleting))
         assertEquals(AppointmentMessage.NOT_DONE, (detail(AppointmentDetailResult.DeleteDone(null), from = deleting) as AppointmentDetailUiState.Shown).message)
     }
 
