@@ -14,6 +14,7 @@ import com.pirlruc.medsilo.domain.record.FtsQuery
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -72,6 +73,12 @@ class AppointmentRepository internal constructor(
 
     /** The id of the appointment [recordId] was made from, or null. */
     fun observeAppointmentOf(recordId: String): Flow<String?> = links.observeAppointmentOf(recordId)
+
+    /** The ids of the appointments that have a visit record. */
+    fun observeLinkedIds(): Flow<Set<String>> = links.observeLinkedAppointments().map { it.toSet() }
+
+    /** See [Vault.onVaultClosed]. */
+    fun onVaultClosed(action: () -> Unit): DisposableHandle = vault.onVaultClosed(action)
 
     /**
      * Creates an appointment at revision 1. A time inside a spring-forward gap is stored as the shifted wall time, so the

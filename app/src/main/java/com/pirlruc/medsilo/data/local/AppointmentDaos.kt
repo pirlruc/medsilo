@@ -90,6 +90,10 @@ interface AppointmentRecordDao {
     @Query("SELECT appointment_id FROM appointment_record WHERE record_id = :recordId")
     fun observeAppointmentOf(recordId: String): Flow<String?>
 
+    /** The ids of every appointment that has a record. */
+    @Query("SELECT appointment_id FROM appointment_record")
+    fun observeLinkedAppointments(): Flow<List<String>>
+
     @Query("SELECT COUNT(*) FROM appointment_record WHERE appointment_id = :appointmentId OR record_id = :recordId")
     suspend fun countFor(appointmentId: String, recordId: String): Int
 }
