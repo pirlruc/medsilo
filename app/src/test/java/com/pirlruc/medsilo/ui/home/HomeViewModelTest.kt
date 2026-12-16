@@ -233,6 +233,40 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun theDeleteOutcomeSurvivesARefreshUntilClearedOrReplaced() {
+        val (source, model) = withAnna()
+        source.cleanup = { CleanupResult.TimedOut(CleanupReport(failed = 1), null) }
+        model.onEvent(HomeEvent.Delete("anna"))
+        val report = CleanupReport(failed = 1)
+        assertEquals(report, model.state.value.calendarReport)
+        model.refresh()
+        assertEquals(report, model.state.value.calendarReport)
+        model.onEvent(HomeEvent.ClearErrors)
+        model.refresh()
+        assertNull(model.state.value.calendarReport)
+        model.onEvent(HomeEvent.Add("Bob"))
+        model.onEvent(HomeEvent.Delete("bob"))
+        assertEquals(report, model.state.value.calendarReport)
+        model.onEvent(HomeEvent.Add("Cy"))
+        source.cleanup = { CleanupResult.TimedOut(CleanupReport(notReached = 2), null) }
+        model.onEvent(HomeEvent.Delete("cy"))
+        model.refresh()
+        assertEquals(CleanupReport(notReached = 2), model.state.value.calendarReport)
+    }
+
+    @Test
+    fun deleteNotFinishedSurvivesARefreshUntilCleared() {
+        val (source, model) = withAnna()
+        source.cleanup = { CleanupResult.Cancelled(null) }
+        model.onEvent(HomeEvent.Delete("anna"))
+        model.refresh()
+        assertTrue(model.state.value.deleteNotFinished)
+        model.onEvent(HomeEvent.ClearErrors)
+        model.refresh()
+        assertFalse(model.state.value.deleteNotFinished)
+    }
+
+    @Test
     fun aCancelledCleanupStopsTheDeleteAndLetsTheWriterGo() {
         val (source, model) = withAnna()
         val resumed = IntArray(1)

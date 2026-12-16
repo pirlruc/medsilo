@@ -112,9 +112,17 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
         }
     }
 
-    /** Reads everything again. Unlock calls it: this model outlives a lock, and unlock may open another person than before. */
+    /**
+     * Reads everything again. Unlock calls it: this model outlives a lock, and unlock may open another person than before.
+     * The delete outcome (counts only, no PHI) stays in memory across it, so a lock during the cleanup wait does not
+     * hide "events may remain". `ClearErrors`, the next delete, or process death clears it.
+     */
     fun refresh() {
-        _state.value = snapshot()
+        val current = _state.value
+        _state.value = snapshot().copy(
+            calendarReport = current.calendarReport,
+            deleteNotFinished = current.deleteNotFinished,
+        )
     }
 
     fun select(id: String): Selection {

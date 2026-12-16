@@ -149,7 +149,7 @@ class AppContainerTest {
         com.pirlruc.medsilo.ui.records.resetFileProviderRoots()
     }
 
-    private fun container(dispatcher: CoroutineDispatcher = Dispatchers.IO, over: SharedPreferences = prefs, random: java.security.SecureRandom = java.security.SecureRandom(), afterStepHook: (PersonStep) -> Unit = {}): AppContainer = AppContainer(application, over, { fileName, passphrase, guard ->
+    private fun container(dispatcher: CoroutineDispatcher = Dispatchers.IO, over: SharedPreferences = prefs, random: java.security.SecureRandom = java.security.SecureRandom(), afterStepHook: (PersonStep) -> Unit = {}, calendar: com.pirlruc.medsilo.calendar.CalendarServices? = null): AppContainer = AppContainer(application, over, { fileName, passphrase, guard ->
         opened += fileName to passphrase
         if (failOpen || fileName in failFiles) error("not a database")
         val builder = if (onDisk) {
@@ -162,7 +162,7 @@ class AppContainerTest {
     }, credentialSync = { syncOk }, storage = storage, vaultDispatcher = dispatcher, remindersFactory = { keyring -> engine(keyring::hasPerson) }, afterStep = { step ->
         if (step == stopAt) throw Killed()
         afterStepHook(step)
-    }, random = random)
+    }, random = random, calendar = calendar ?: com.pirlruc.medsilo.calendar.CalendarServices.production(application))
 
     private class Killed : RuntimeException()
 
@@ -492,6 +492,48 @@ class AppContainerTest {
         assertEquals(com.pirlruc.medsilo.calendar.SkipReason.NOT_READY, unknown.reason)
         val owner = container.personCleanup.run("default") as com.pirlruc.medsilo.calendar.CleanupResult.Skipped
         assertEquals(com.pirlruc.medsilo.calendar.SkipReason.NOT_READY, owner.reason)
+    }
+
+    @Test
+    fun theSessionEndingDuringTheCleanupGivesCancelledKeepsThePersonAndALaterDeleteWorks() = runBlocking {
+        onDisk = true
+        val reached = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var pause = true
+        val services = com.pirlruc.medsilo.calendar.CalendarServices(
+            port = com.pirlruc.medsilo.calendar.FakeCalendarPort(),
+            permission = com.pirlruc.medsilo.calendar.CalendarPermission { true },
+            reader = com.pirlruc.medsilo.calendar.PersonDatabaseReader { _, _ -> com.pirlruc.medsilo.calendar.PersonLinks(true, emptyList()) },
+            hook = com.pirlruc.medsilo.calendar.CalendarHook { point ->
+                if (pause && point == com.pirlruc.medsilo.calendar.CalendarPoints.CLEANUP_READ) {
+                    reached.complete(Unit)
+                    awaitCancellation()
+                }
+            },
+            labels = { com.pirlruc.medsilo.domain.appointment.EventLabels("t", "p") },
+        )
+        val container = container(calendar = services).also { assertTrue(it.keyring.provision("1234", recovery)) }
+        val anna = container.add("Anna")
+        container.switchPerson(anna.id)
+        val files = listOf("", "-wal", "-shm", "-journal").map { File(directory, anna.fileName + it) }
+        files.forEach { if (!it.exists()) it.writeText("x") }
+        val cleanup = CoroutineScope(Dispatchers.Default).async { container.personCleanup.run(anna.id) }
+        reached.await()
+        // Exactly what the lock's 15-minute eviction runs.
+        container.closeDatabase()
+        container.keyring.close()
+        val result = cleanup.await()
+        assertTrue(result is com.pirlruc.medsilo.calendar.CleanupResult.Cancelled)
+        assertTrue(File(directory, anna.fileName).isFile)
+        assertTrue(container.people().any { it.id == anna.id })
+        // After the unlock the delete the user tries again goes through.
+        pause = false
+        assertEquals(com.pirlruc.medsilo.domain.lock.Unlock.Ok, container.keyring.unlockWithPin("1234"))
+        assertTrue(container.keyring.hasPerson(anna.id))
+        result.quiesced?.resume()
+        val again = container.personCleanup.run(anna.id)
+        assertFalse(again is com.pirlruc.medsilo.calendar.CleanupResult.Cancelled)
+        assertTrue(container.deletePerson(anna.id))
+        assertEquals(listOf("default"), container.people().map { it.id })
     }
 
     @Test
