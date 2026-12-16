@@ -213,6 +213,13 @@ class AppointmentCalendarScreenshotTest {
         content = detail(shown(CalendarPanel(CalendarSection(Kind.OPENED_IN_CALENDAR_APP, openedAtMs = openedAt)), DetailConfirm.CANCEL)),
     )
 
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun detailCancelHandedOffPortuguese() = snap(
+        "appointment_detail_cancel_handed_off_pt",
+        content = detail(shown(CalendarPanel(CalendarSection(Kind.OPENED_IN_CALENDAR_APP, openedAtMs = openedAt)), DetailConfirm.CANCEL)),
+    )
+
     // The "leaves encryption" warning
 
     private val setting = CalendarSettingView(true, 7, "Synthetic", "synthetic@example.invalid", false, "fp-synthetic")

@@ -14,6 +14,6 @@
     <string name="export_warning_share_copy">Uma cópia deste ficheiro não está encriptada. O MedSilo não a consegue apagar depois de enviada. A aplicação que a recebe consegue ver que foi o MedSilo a enviá-la.</string>
     <string name="export_warning_continue">Continuar</string>
     <string name="export_warning_cancel">Cancelar</string>
-    <string name="export_share_title">Partilhar ficheiro do compromisso</string>
+    <string name="export_share_title">Partilhar ficheiro da marcação</string>
     <string name="export_share_no_app">Não foi encontrada nenhuma aplicação para abrir este ficheiro.</string>
 </resources>

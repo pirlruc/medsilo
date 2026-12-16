@@ -164,7 +164,7 @@ class AppointmentCalendarScreensTest {
     fun cancellingAHandedOffEventSaysMedSiloCannotRemoveIt() {
         detail(CalendarPanel(CalendarSection(Kind.OPENED_IN_CALENDAR_APP, openedAtMs = 0)), DetailConfirm.CANCEL)
         missing(AppointmentTags.CAL_CANCEL_REMOVE)
-        compose.onNodeWithText("It stays in your calendar app. Remove it there.").assertExists()
+        compose.onNodeWithText("The event stays in your calendar app. Remove it there.").assertExists()
     }
 
     // Edit

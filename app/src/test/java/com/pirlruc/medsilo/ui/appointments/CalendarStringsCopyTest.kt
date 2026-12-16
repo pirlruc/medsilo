@@ -45,6 +45,16 @@ class CalendarStringsCopyTest {
         return (plain + plurals).mapValues { it.value.replace("\\'", "'") }
     }
 
+    /** Every plain string of every resource file of [locale], for wording that spans the screens. */
+    private fun everyString(locale: String): Map<String, String> {
+        val files = File("src/main/res/$locale").listFiles { file -> file.extension == "xml" }.orEmpty()
+        assertTrue(files.size > 1)
+        return files.flatMap { file ->
+            val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement
+            elements(root, "string").map { it.getAttribute("name") to it.textContent.replace("\\'", "'") }
+        }.toMap()
+    }
+
     private fun plurals(locale: String): Map<String, Set<String>> = elements(root(locale), "plurals").associate { plural ->
         plural.getAttribute("name") to elements(plural, "item").map { it.getAttribute("quantity") }.toSet()
     }
@@ -97,6 +107,26 @@ class CalendarStringsCopyTest {
         assertTrue(en.getValue("cal_settings_off_revoke_body").contains("everyone in MedSilo"))
         assertTrue(pt.getValue("cal_settings_off_revoke_body").contains("todas as pessoas no MedSilo"))
         assertEquals("On this phone only (not synced)", en["cal_settings_local"])
+        // Owner decision 3: MedSilo adds no name, whoever the appointment is for.
+        assertTrue(en.getValue("cal_share_hint").endsWith("MedSilo never adds a name."))
+        assertTrue(pt.getValue("cal_share_hint").endsWith("O MedSilo nunca adiciona um nome."))
+        // A hand-off event is out of MedSilo's reach: the line names the event and where to remove it.
+        assertEquals(
+            "The event stays in your calendar app. Remove it there." to
+                "O evento continua na sua aplicação de calendário. Remova-o na aplicação de calendário.",
+            en["cal_cancel_handed_off"] to pt["cal_cancel_handed_off"],
+        )
+    }
+
+    @Test
+    fun portugueseCallsTheAppointmentMarcacaoAndOnlyTheEventTitleCompromisso() {
+        val title = "Compromisso"
+        val pt = everyString("values-pt-rPT")
+        // Owner decision 2: the event's default title; quoted as that title, it is the only place the word appears.
+        assertEquals(title, pt["event_default_title"])
+        assertEquals("Partilhar ficheiro da marcação", pt["export_share_title"])
+        val others = pt.filterKeys { it != "event_default_title" }.mapValues { it.value.replace("“$title”", "") }
+        assertEquals(emptyMap<String, String>(), others.filterValues { it.contains("compromisso", ignoreCase = true) })
     }
 
     @Test

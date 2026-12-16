@@ -42,14 +42,14 @@
 
     <!-- Detail: cancel and delete -->
     <string name="cal_cancel_remove">Remove it from the calendar too</string>
-    <string name="cal_cancel_handed_off">It stays in your calendar app. Remove it there.</string>
+    <string name="cal_cancel_handed_off">The event stays in your calendar app. Remove it there.</string>
     <string name="cal_delete_anyway_title">The calendar event was not removed</string>
     <string name="cal_delete_anyway_body">MedSilo could not reach the calendar, so nothing was deleted. Delete anyway removes the appointment here and leaves its event in your calendar.</string>
     <string name="cal_delete_anyway">Delete anyway</string>
 
     <!-- Edit: what the calendar sees -->
     <string name="cal_share_heading">In the calendar</string>
-    <string name="cal_share_hint">By default an event or file shows only “Appointment” and the time. Choose what else it shows. Your name is never added.</string>
+    <string name="cal_share_hint">By default an event or file shows only “Appointment” and the time. Choose what else it shows. MedSilo never adds a name.</string>
     <string name="cal_share_reason">Reason, as the title</string>
     <string name="cal_share_provider">Doctor or service</string>
     <string name="cal_share_place">Place</string>

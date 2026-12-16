@@ -40,13 +40,13 @@
     </plurals>
 
     <string name="cal_cancel_remove">Removê-la também do calendário</string>
-    <string name="cal_cancel_handed_off">Continua na sua aplicação de calendário. Remova-a lá.</string>
+    <string name="cal_cancel_handed_off">O evento continua na sua aplicação de calendário. Remova-o na aplicação de calendário.</string>
     <string name="cal_delete_anyway_title">O evento do calendário não foi removido</string>
     <string name="cal_delete_anyway_body">O MedSilo não conseguiu chegar ao calendário, por isso nada foi apagado. Apagar mesmo assim remove a marcação daqui e deixa o evento no seu calendário.</string>
     <string name="cal_delete_anyway">Apagar mesmo assim</string>
 
     <string name="cal_share_heading">No calendário</string>
-    <string name="cal_share_hint">Por omissão, um evento ou ficheiro mostra só “Compromisso” e a hora. Escolha o que mais mostra. O seu nome nunca é adicionado.</string>
+    <string name="cal_share_hint">Por omissão, um evento ou ficheiro mostra só “Compromisso” e a hora. Escolha o que mais mostra. O MedSilo nunca adiciona um nome.</string>
     <string name="cal_share_reason">Motivo, como título</string>
     <string name="cal_share_provider">Médico ou serviço</string>
     <string name="cal_share_place">Local</string>
