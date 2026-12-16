@@ -1,0 +1,21 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//ics-export//1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:6f1c9a7e-2b44-4d1e-9a51-0c2f5b7d8e90
+DTSTAMP:20261215T101500Z
+SEQUENCE:3
+DTSTART:20261218T093000Z
+DTEND:20261218T100000Z
+SUMMARY:Consulta de revisão\, 2ª fase
+LOCATION:Clínica São João\; Rua das Flores\, 12
+DESCRIPTION:Motivo de teste\nCom: Dra. Sintética\nLevar análises\, exames
+  e a lista de medicação\; jejum de 8 horas\, sem café\, chá ou açúca
+ r.\nChegar 15 minutos antes\, por favor.
+CLASS:PRIVATE
+TRANSP:OPAQUE
+STATUS:CONFIRMED
+END:VEVENT
+END:VCALENDAR
