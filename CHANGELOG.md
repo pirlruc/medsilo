@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - Unreleased
+
+### Added
+
+- Appointments per person (MS-050): a list of upcoming and past appointments, a detail screen and an edit screen, with a time or all-day, a reason, provider, place and preparation notes, and search. A past appointment offers "Record this visit", and the visit record links back to its appointment.
+- Open an appointment in your calendar app. MedSilo asks your calendar app to add the event; it needs no permission, and you save the event there. By default the event says only "Appointment" and the time, marked private and busy. The reason, provider, place, notes or a title you type are added only if you switch them on for that appointment. MedSilo never adds anyone's name.
+- Share an appointment as a calendar file (`.ics`) through the share sheet. The file has no reminder. MedSilo deletes its own temporary copy 15 minutes after it is made, at the next start if MedSilo was closed, and whenever the records are locked or another person is opened.
+- Optional "Keep calendar events up to date" for each person, off by default. When on, Android asks for calendar permission, you pick a calendar, and MedSilo adds, changes and removes its own events there. Android notes on those events that MedSilo created them, and other apps that can read your calendar may see that. Turning it off stops MedSilo using the calendar at once.
+- MedSilo shows what it knows about each event: opened in your calendar app, in your calendar, removed from it, or changed in your calendar app (never copied back). The list shows a small badge per appointment, and "Remove all calendar events" is in the calendar settings.
+- Before any text leaves MedSilo, a warning shows the exact lines and where they go, and shows again whenever the shared text changes. A change of time alone updates the event without a new warning.
+
+### Changed
+
+- The database moves to version 6 with new appointment tables; existing data is kept.
+- Deleting a person first removes that person's calendar events MedSilo made, and says so when it could not. Deleting an appointment removes its calendar event; "Delete anyway" is offered when that cannot be done.
+- The privacy policy and data-handling notes describe the calendar and `.ics` paths, and the app declares the calendar permissions, which Android asks for only when you turn on calendar updates.
+- Uninstalling MedSilo does not remove events from your calendar. Use "Remove all calendar events" first, or delete them in your calendar app.
+
+### Fixed
+
+- A calendar file can no longer stay on the phone after the records lock, a person is switched or a person is deleted while it is being made.
+- An open appointment no longer says "In your calendar" after the calendar was cleared, the account was removed or another calendar was chosen; it asks you to choose a calendar again.
+- "Not added: confirm the calendar text" no longer shows "In calendar" in the list, and confirming it tells you when an event you edited in your calendar app was left in place.
+- A shared calendar file is made only from the text shown in its warning.
+- "Remove all calendar events" with updates off says that updates are off, instead of saying the calendar could not be reached.
+
 ## [0.5.1] - 2026-12-15
 
 > **Uninstall 0.5.0 or earlier first.** This version does not migrate older installs: it cannot open their records, shows a fixed explanation and deletes nothing. Uninstalling MedSilo deletes the old records.
