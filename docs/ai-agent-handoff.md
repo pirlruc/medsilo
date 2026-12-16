@@ -47,6 +47,7 @@ python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml do
 
 All of finsilo's apply. The ones most likely to bite:
 
+- `.ics` and `.csv` test files must live under `fixtures/synthetic/` and carry the `SYNTHETIC-FIXTURE` marker, or `scripts/check-no-data-files.sh` fails; the ICS golden loader drops that one marker line.
 - Stay on Room 2 with `SupportOpenHelperFactory`. Use `@Upsert`, never `@Insert(REPLACE)` on parent rows.
 - No `androidx.security-crypto`. Robolectric has no `AndroidKeyStore`, so logic takes an injected AEAD.
 - Do not set `jvmToolchain(17)`; target 17 through `compilerOptions`. `org.gradle.warning.mode=fail` needs `gradle/kover-visibility`.
@@ -169,4 +170,4 @@ All of finsilo's apply. The ones most likely to bite:
 - MS-050 final review L4, L6, L8 (ui-designer, branch `feature-calendar`): `fix(appointments)` second-event line on a direct add after a hand-off; copy ("MedSilo never adds a name", pt-PT "marcação" outside the event title, the handed-off cancel line); calendar dialogs secure on their own with a window-flag test
 - MS-050-T2b (ui-designer, branch `feature-calendar`): `feat(domain)` `CalendarSection.holdsEvent`; `feat(appointments)` calendar section, warning, opt-ins, settings, delete anyway, record back-link; goldens; `test(maestro)` calendar and `.ics` flows
 
-*Last updated: 2026-12-16 (MS-050 final-review fixes L1-L8, 0.6.0 version bump and changelog)*
+*Last updated: 2026-12-16 (ICS goldens moved under fixtures/synthetic/ics)*

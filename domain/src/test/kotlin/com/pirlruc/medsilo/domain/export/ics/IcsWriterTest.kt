@@ -15,6 +15,7 @@ import io.kotest.property.arbitrary.choice
 import io.kotest.property.arbitrary.int
 import io.kotest.property.arbitrary.string
 import io.kotest.property.checkAll
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -56,7 +57,14 @@ class IcsWriterTest {
         updatedAt = 1,
     )
 
-    private fun golden(name: String): ByteArray = checkNotNull(javaClass.getResourceAsStream("/ics/$name")) { name }.use { it.readBytes() }
+    /** Reads a golden from `fixtures/synthetic/ics`, dropping exactly the one marker line and keeping every other byte. */
+    private fun golden(name: String): ByteArray {
+        val raw = File("../fixtures/synthetic/ics/$name").readBytes()
+        val marker = "SYNTHETIC-FIXTURE".toByteArray(Charsets.US_ASCII)
+        val end = raw.indexOf('\n'.code.toByte())
+        check(end >= marker.size && raw.copyOfRange(0, marker.size).contentEquals(marker)) { "$name lacks the SYNTHETIC-FIXTURE marker line" }
+        return raw.copyOfRange(end + 1, raw.size)
+    }
 
     private fun export(appointment: Appointment, labels: EventLabels) = writer.write(appointment, EventText.of(appointment, labels))
 

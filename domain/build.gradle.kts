@@ -30,6 +30,8 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // The golden files are read by path, so Gradle must see them as inputs to re-run on a change.
+    inputs.dir(rootProject.file("fixtures/synthetic/ics")).withPropertyName("icsGoldens")
 }
 
 tasks.register("jazzerClasspath") {
