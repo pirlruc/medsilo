@@ -107,6 +107,7 @@ Appointments (MS-050) can leave MedSilo in three ways: the `ACTION_INSERT` hand-
 - **C9: logs.** No title, text, calendar or account name, or UID is logged (APP-LOG-001); a failure logs the error class name only.
 - **C10: scope of the review.** MASVS-PRIVACY (what leaves, and the warning), MASVS-PLATFORM (the `FileProvider` grant is one URI, read only, with no text extras; the manifest check pins every provider) and MASVS-STORAGE (plaintext only in the app cache, short lived).
 - **C11: restore on another phone.** A backup restore (MS-060) must clear `appointment_event` and `calendar_setting`: event ids and the target calendar belong to one device.
+- **C12: the permission-refusal counter.** The plain preferences file `medsilo_calendar_ui` holds one integer, `calendar_denials`: how often Android's calendar permission was refused, app-wide. After two refusals the screen offers "Open settings" instead of asking again. It holds nothing about a person, an appointment or a calendar, like the sibling `medsilo_reminder_ui`.
 
 ## Health Connect and CSV import
 
