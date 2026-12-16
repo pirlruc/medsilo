@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.pirlruc.medsilo.domain.appointment.Appointment
+import com.pirlruc.medsilo.domain.appointment.AppointmentBuckets
+import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
 import com.pirlruc.medsilo.domain.appointment.CalendarSection.Kind
 import com.pirlruc.medsilo.domain.appointment.EventLabels
@@ -27,6 +29,7 @@ import com.pirlruc.medsilo.domain.appointment.PermissionAsk
 import com.pirlruc.medsilo.domain.appointment.ReminderChoice
 import com.pirlruc.medsilo.domain.export.ExportDestination
 import com.pirlruc.medsilo.domain.export.PlainExportWarning
+import com.pirlruc.medsilo.ui.records.Load
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
 import java.time.Instant
 import org.junit.Rule
@@ -289,6 +292,47 @@ class AppointmentCalendarScreenshotTest {
         val warning = CalendarWarnings.of(CalendarWork.UPDATE, everything, labels, setting, false)
         snap("appointment_edit_text_check", content = edit(AppointmentEditUiState.CalendarCheck(AppointmentSamples.UPCOMING_ID, warning)))
     }
+
+    // List: one row per calendar badge, with cancelled and visit-recorded rows beside them.
+
+    private val listBadges = @Composable {
+        val zone = AppointmentSamples.LISBON
+        val rows = listOf(
+            AppointmentSamples.upcoming,
+            AppointmentSamples.allDay,
+            AppointmentSamples.cancelled,
+            AppointmentSamples.otherZone,
+            AppointmentSamples.past,
+        )
+        val content = AppointmentListContent(
+            AppointmentBuckets.split(rows, AppointmentSamples.NOW, zone),
+            setOf(AppointmentSamples.PAST_ID),
+            zone,
+            mapOf(
+                AppointmentSamples.UPCOMING_ID to CalendarBadge.IN_CALENDAR,
+                AppointmentSamples.ALL_DAY_ID to CalendarBadge.OPENED_IN_CALENDAR_APP,
+                AppointmentSamples.CANCELLED_ID to CalendarBadge.GONE,
+                AppointmentSamples.OTHER_ZONE_ID to CalendarBadge.CHANGED_IN_CALENDAR,
+            ),
+        )
+        AppointmentListScreen(AppointmentListUiState.Open(content = Load.Ready(content)), {}, AppointmentListNavigation({}, {}, {}))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    fun listCalendarBadges() = snap("appointments_list_calendar_badges", content = listBadges)
+
+    @Test
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    fun listCalendarBadgesDark() = snap("appointments_list_calendar_badges_dark", dark = true, content = listBadges)
+
+    @Test
+    @Config(qualifiers = "w360dp-h2000dp-xhdpi")
+    fun listCalendarBadgesLargeFont() = snap("appointments_list_calendar_badges_large_font", fontScale = 2f, content = listBadges)
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h1100dp-xhdpi")
+    fun listCalendarBadgesPortuguese() = snap("appointments_list_calendar_badges_pt", content = listBadges)
 
     // Calendar settings
 
