@@ -41,7 +41,7 @@ python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml do
 
 ## Coverage
 
-`:domain` 99.3% line / 96.4% branch (after MS-050-T2b). `:app` 97.8% line / 80.9% branch (after MS-050-T2b; 80.7 after the T2a-2 review fixes) under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
+`:domain` 99.3% line / 96.4% branch (after MS-050-T2b). `:app` 97.96% line / 80.98% branch (after the MS-050-T2b list badges; 80.7 after the T2a-2 review fixes) under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
 
 ## Known pitfalls
 
@@ -131,6 +131,7 @@ All of finsilo's apply. The ones most likely to bite:
 - Robolectric keeps one sandbox (an instrumented android-all class loader) per SDK level for the whole test JVM. The suite uses 27, 28, 30, 34 and the default 37; a test on a new level (32 and 36 were tried) pushed the default test heap over and showed up as an `OutOfMemoryError`, or as `testDebugUnitTest` hanging with no output (Gradle's `TestWorker` deadlocks when an `Error` escapes a test). Pick an existing level that sits on the right side of the API threshold you test.
 - `svc power stayon true` holds only while the emulator reports a power source. After a `dumpsys battery unplug` (T0) it reported none, the screen slept during `check-ci-local.sh`, and every Maestro flow failed at its first step (`setup_pin` not found). `adb emu power ac on` restores it; check `dumpsys power | grep mStayOn` reads true before a device run.
 - One emulator at a time: `scripts/check-ci-local.sh` installs the app on, and `pm clear`s it on, every attached device for Maestro. Keep exactly one device attached while it runs.
+- Maestro `launchApp` grants every runtime permission unless the flow says otherwise. A flow that must see Android ask (`appointments_calendar.yaml`) sets `permissions: all: deny`, and waits for the system dialog with `extendedWaitUntil: notVisible` rather than `assertNotVisible`, because the dialog may still be animating out.
 - Calendar writer and person cleanup (MS-050-T2a-2): code in `calendar/` (port, adapter, writer, reaper, resolver, cleanup) with the pure rules in `:domain` `appointment/CalendarPlan.kt`. The one deletion/adoption rule is `CalendarPlan.planCopies` / `planAdoption`; do not add a second delete path. `AppointmentEventDao` is an abstract class (`replaceIf` is a `@Transaction`); never `@Upsert` an event row. The debug build reads `files/calendar-step` (`FileCalendarHook`, `CalendarStep` in `src/debug`) and pauses at the named point (`AFTER_PENDING`, `AFTER_INSERT`, `AFTER_COMMIT`, `AFTER_UPDATE`, `BEFORE_DELETE`, `CLEANUP_READ`, `CLEANUP_DONE`); the release dex does not contain either class (checked with dexdump). The SQLCipher open in `SqlCipherPersonDatabaseReader` cannot run on the JVM; its SQL and mapping are `LinkQueries`, tested on plain SQLite, and the real open is a device check (D10a-h). Identity step 4 (strong adoption) is not built; add it only if V11 shows the provider rewrites the hidden id.
 - L-r2-5 (record for the Phase 7 security review, no MS-050 code change): `Keyring.personKeys` is a plain `HashMap`; `LockViewModel` calls `keyring.close()` without the container monitor; `PersonCalendarCleanup` adds one more IO-thread caller of `personKeyCopy`.
 
@@ -164,4 +165,4 @@ All of finsilo's apply. The ones most likely to bite:
 - MS-050-T1b (ui-designer, branch `feature-calendar`): `feat(appointments)` list, detail and edit screens with "Record this visit", goldens, and `.maestro/appointments.yaml`
 - MS-050-T2b (ui-designer, branch `feature-calendar`): `feat(domain)` `CalendarSection.holdsEvent`; `feat(appointments)` calendar section, warning, opt-ins, settings, delete anyway, record back-link; goldens; `test(maestro)` calendar and `.ics` flows
 
-*Last updated: 2026-12-16 (MS-050-T2b calendar screens)*
+*Last updated: 2026-12-16 (MS-050-T2b list badges, list-open reconcile, Home delete goldens; Maestro 9/9)*
