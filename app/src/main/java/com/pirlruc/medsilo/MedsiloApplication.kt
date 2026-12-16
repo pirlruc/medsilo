@@ -10,6 +10,10 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import com.pirlruc.medsilo.calendar.CalendarServices
+import com.pirlruc.medsilo.calendar.CalendarWriter
+import com.pirlruc.medsilo.calendar.CleanupHost
+import com.pirlruc.medsilo.calendar.PersonCalendarCleanup
 import com.pirlruc.medsilo.data.AppointmentRepository
 import com.pirlruc.medsilo.data.MedicationRepository
 import com.pirlruc.medsilo.data.PersonProfileRepository
@@ -135,6 +139,7 @@ internal class OpenVault(
     val readings: ReadingRepository,
     val medications: MedicationRepository,
     val appointments: AppointmentRepository,
+    val calendarWriter: CalendarWriter,
 )
 
 /** Points inside creating and deleting a person where a test may stop the process, to prove every half-way state is safe. */
@@ -170,6 +175,7 @@ class AppContainer internal constructor(
     remindersFactory: (Keyring) -> ReminderServices = { ReminderServices.production(application, it) },
     private val afterStep: (PersonStep) -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
+    private val calendar: CalendarServices = CalendarServices.production(application),
 ) {
     val personSelection = PersonSelection()
     private val slots = PrefsSlotStore(credentials, credentialSync)
@@ -209,6 +215,33 @@ class AppContainer internal constructor(
     /** Published by one write per session and cleared on close, so a reader never sees repositories of two sessions. */
     @Volatile
     private var openVault: OpenVault? = null
+
+    /**
+     * Removes a person's calendar events before [deletePerson]. It is never part of that delete: it reads the named file
+     * read-only, runs in the vault's scope under a timeout and answers with what it did.
+     */
+    internal val personCleanup = PersonCalendarCleanup(
+        object : CleanupHost {
+            override fun ready(id: String): Boolean {
+                val ready = peopleState() as? PeopleState.Ready
+                return ready != null && id != PersonRegistry.DEFAULT_ID && PersonRegistry.contains(ready.rows, id) && keyring.isOpen()
+            }
+
+            override fun scope(): CoroutineScope = this@AppContainer.scope()
+
+            override fun openWriter(id: String): CalendarWriter? = openVault?.takeIf { it.personId == id }?.calendarWriter
+
+            override fun databaseFile(id: String): File = File(databaseDirectory(), PersonRegistry.fileName(id))
+
+            override fun recordsIntact(id: String): Boolean = this@AppContainer.recordsIntact(id)
+
+            override fun personKeyCopy(id: String): ByteArray? = this@AppContainer.personKeyCopy(id)
+        },
+        calendar.reader,
+        calendar.port,
+        calendar.permission,
+        calendar.hook,
+    )
 
     /** Owner of the encrypted attachment files. Works while the database is closed; it needs only a key copy. */
     val attachmentStore = AttachmentStore(storage, ::personKeyCopy, Build.VERSION.SDK_INT >= HEIF_API)
@@ -535,8 +568,17 @@ class AppContainer internal constructor(
         val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
         val personId = active.id
         val medications = MedicationRepository(db, vault, onChanged = { repository -> reminders.publish(personId, repository) })
-        openVault =
-            OpenVault(vault, vaultScope, personId, records, ReadingRepository(db, vault), medications, AppointmentRepository(db, vault))
+        val writer = CalendarWriter(db, vault, calendar.port, calendar.permission, calendar.labels, calendar.hook)
+        openVault = OpenVault(
+            vault,
+            vaultScope,
+            personId,
+            records,
+            ReadingRepository(db, vault),
+            medications,
+            AppointmentRepository(db, vault),
+            writer,
+        )
         // A database that was missing, empty or just created has nothing to compare with: its attachments are never taken for orphans.
         if (!fresh && !guard.created) vaultScope.launch { runCatching { records.sweep() } }
         vaultScope.launch { runCatching { exportFiles.sweepOnIo() } }

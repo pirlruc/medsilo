@@ -3,6 +3,8 @@ package com.pirlruc.medsilo.ui.appointments
 import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.pirlruc.medsilo.calendar.CalendarWriter
+import com.pirlruc.medsilo.calendar.FakeCalendarPort
 import com.pirlruc.medsilo.data.AppointmentRepository
 import com.pirlruc.medsilo.data.AppointmentSaveResult
 import com.pirlruc.medsilo.data.RecordRepository
@@ -15,6 +17,7 @@ import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.domain.appointment.AppointmentDraft
 import com.pirlruc.medsilo.domain.appointment.AppointmentStatus
 import com.pirlruc.medsilo.domain.appointment.AppointmentTime
+import com.pirlruc.medsilo.domain.appointment.EventLabels
 import com.pirlruc.medsilo.domain.appointment.VisitRecord
 import com.pirlruc.medsilo.ui.records.RepositoryRecords
 import java.time.Duration
@@ -55,7 +58,9 @@ class RepositoryAppointmentsTest {
     private val job = SupervisorJob()
     private val vault = Vault(CoroutineScope(job + Dispatchers.IO))
     private val repository = AppointmentRepository(database, vault)
-    private val data = RepositoryAppointments(repository)
+    private val port = FakeCalendarPort()
+    private val writer = CalendarWriter(database, vault, port, { true }, { EventLabels("Appointment", "With:") })
+    private val data = RepositoryAppointments(repository, writer)
 
     @After
     fun close() {
@@ -76,6 +81,8 @@ class RepositoryAppointmentsTest {
         assertEquals(AppointmentSaveResult.Saved(created.id, 3), data.cancel(created.id, 2))
         assertEquals(AppointmentStatus.CANCELLED, data.observe(created.id).first()?.status)
         assertFalse(data.observeDirectMode().first())
+        writer.setDirectEnabled(true)
+        assertTrue(data.observeDirectMode().first())
         assertNull(data.observeRecordOf(created.id).first())
         assertEquals(emptySet<String>(), data.observeLinked().first())
 
@@ -92,6 +99,35 @@ class RepositoryAppointmentsTest {
         assertFalse(data.delete(created.id))
         assertEquals(emptySet<String>(), data.observeLinked().first())
         assertEquals(listOf(other.id), data.observeList("").first().map { it.id })
+    }
+
+    @Test
+    fun aDeleteGoesThroughTheWriterSoTheEventLeavesTheCalendarFirst() = runBlocking {
+        writer.setDirectEnabled(true)
+        writer.chooseCalendar(port.calendars.first())
+        val id = (data.create(draft("Synthetic check-up")) as AppointmentSaveResult.Saved).id
+        val text = com.pirlruc.medsilo.domain.appointment.EventText.of(data.observe(id).first()!!, EventLabels("Appointment", "With:"))
+        writer.add(id, text.hash())
+        assertEquals(1, port.events.size)
+        assertTrue(data.delete(id))
+        assertEquals(0, port.events.size)
+        assertNull(data.observe(id).first())
+    }
+
+    @Test
+    fun aDeleteThatCannotReachTheCalendarKeepsTheAppointmentUntilTheOptionToDeleteAnyway() = runBlocking {
+        writer.setDirectEnabled(true)
+        writer.chooseCalendar(port.calendars.first())
+        val id = (data.create(draft("Synthetic check-up")) as AppointmentSaveResult.Saved).id
+        val text = com.pirlruc.medsilo.domain.appointment.EventText.of(data.observe(id).first()!!, EventLabels("Appointment", "With:"))
+        writer.add(id, text.hash())
+        writer.setDirectEnabled(false)
+        assertFalse(data.delete(id))
+        assertEquals(1, port.events.size)
+        assertEquals(id, data.observe(id).first()?.id)
+        assertTrue(data.deleteAnyway(id))
+        assertEquals(1, port.events.size)
+        assertNull(data.observe(id).first())
     }
 
     @Test

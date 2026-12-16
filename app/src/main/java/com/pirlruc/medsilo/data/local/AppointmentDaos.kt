@@ -56,27 +56,51 @@ abstract class AppointmentDao {
     }
 }
 
-/** Written only by the calendar writer. No `@Upsert` and no REPLACE: a state moves by compare-and-set. */
+/**
+ * Written only by the calendar writer. No `@Upsert` and no REPLACE: a row is inserted once (a duplicate throws), and every
+ * later change is a compare-and-set on the state the writer last saw.
+ */
 @Dao
-interface AppointmentEventDao {
+abstract class AppointmentEventDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insert(row: AppointmentEventEntity)
+    abstract suspend fun insert(row: AppointmentEventEntity)
+
+    @Update
+    abstract suspend fun update(row: AppointmentEventEntity): Int
 
     @Query("SELECT * FROM appointment_event WHERE appointment_id = :appointmentId")
-    suspend fun find(appointmentId: String): AppointmentEventEntity?
+    abstract suspend fun find(appointmentId: String): AppointmentEventEntity?
 
     @Query("SELECT * FROM appointment_event WHERE appointment_id = :appointmentId")
-    fun observe(appointmentId: String): Flow<AppointmentEventEntity?>
+    abstract fun observe(appointmentId: String): Flow<AppointmentEventEntity?>
 
     /** Moves the state from [from] to [to]; 0 when the row is gone or its state is no longer [from]. */
     @Query("UPDATE appointment_event SET state = :to, changed_at = :changedAt WHERE appointment_id = :appointmentId AND state = :from")
-    suspend fun transition(appointmentId: String, from: String, to: String, changedAt: Long): Int
+    abstract suspend fun transition(appointmentId: String, from: String, to: String, changedAt: Long): Int
 
     /** Sets the notice mask of a row that is still in [state]; 0 when it is not. */
     @Query(
         "UPDATE appointment_event SET notices = :notices, changed_at = :changedAt WHERE appointment_id = :appointmentId AND state = :state",
     )
-    suspend fun setNotices(appointmentId: String, state: String, notices: Int, changedAt: Long): Int
+    abstract suspend fun setNotices(appointmentId: String, state: String, notices: Int, changedAt: Long): Int
+
+    /** Sets the bits in [set] and clears the bits in [clear] of a row that is still in [state]; no other bit changes. */
+    @Query(
+        "UPDATE appointment_event SET notices = (notices | :set) & ~:clear WHERE appointment_id = :appointmentId AND state = :state",
+    )
+    abstract suspend fun changeNotices(appointmentId: String, state: String, set: Int, clear: Int): Int
+
+    /** Deletes the row when it is still in [state]; 0 when it is not. The appointment is not touched. */
+    @Query("DELETE FROM appointment_event WHERE appointment_id = :appointmentId AND state = :state")
+    abstract suspend fun deleteIf(appointmentId: String, state: String): Int
+
+    /** Replaces the row only while its stored state is [expected]; false when the row is gone or has moved on. */
+    @Transaction
+    open suspend fun replaceIf(expected: String, row: AppointmentEventEntity): Boolean {
+        val stored = find(row.appointmentId) ?: return false
+        if (stored.state != expected) return false
+        return update(row) > 0
+    }
 }
 
 @Dao

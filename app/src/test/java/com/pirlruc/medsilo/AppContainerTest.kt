@@ -472,6 +472,29 @@ class AppContainerTest {
     }
 
     @Test
+    fun theOpenVaultHasACalendarWriterThatIsOffUntilTheTogglesTurnedOnAndRetiresWithTheVault() = runBlocking {
+        val container = unlocked()
+        container.openDatabase()
+        val open = checkNotNull(container.openVault())
+        assertFalse(open.calendarWriter.observeDirectMode().first())
+        assertEquals(com.pirlruc.medsilo.calendar.CalendarResult.Done, open.calendarWriter.setDirectEnabled(true))
+        container.closeDatabase()
+        assertEquals(com.pirlruc.medsilo.calendar.CalendarResult.Locked, open.calendarWriter.setDirectEnabled(false))
+    }
+
+    @Test
+    fun thePersonCleanupSkipsAPersonWithoutAFileAndAnUnknownOne() = runBlocking {
+        val container = unlocked()
+        val person = container.add("Maria")
+        val missing = container.personCleanup.run(person.id)
+        assertEquals(com.pirlruc.medsilo.calendar.SkipReason.NO_FILE, (missing as com.pirlruc.medsilo.calendar.CleanupResult.Skipped).reason)
+        val unknown = container.personCleanup.run("ghost") as com.pirlruc.medsilo.calendar.CleanupResult.Skipped
+        assertEquals(com.pirlruc.medsilo.calendar.SkipReason.NOT_READY, unknown.reason)
+        val owner = container.personCleanup.run("default") as com.pirlruc.medsilo.calendar.CleanupResult.Skipped
+        assertEquals(com.pirlruc.medsilo.calendar.SkipReason.NOT_READY, owner.reason)
+    }
+
+    @Test
     fun keyCopiesAreIndependentAndLockedKeyringGivesNone() {
         val container = unlocked()
         val first = checkNotNull(container.personKeyCopy("default"))

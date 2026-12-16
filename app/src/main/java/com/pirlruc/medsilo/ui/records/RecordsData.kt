@@ -162,7 +162,11 @@ fun AppContainer.recordsSession(): RecordsSession? {
         RepositoryReadings(
             open.readings,
         ),
-        healthReader, csvFiles, RepositoryMedication(open.medications), reminderAccess, RepositoryAppointments(open.appointments),
+        healthReader, csvFiles,
+        RepositoryMedication(
+            open.medications,
+        ),
+        reminderAccess, RepositoryAppointments(open.appointments, open.calendarWriter),
     )
 }
 

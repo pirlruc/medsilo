@@ -28,7 +28,7 @@ Version 0.1.0 has none: no internet permission, no server, no file import. Later
 | Document picker and camera (no Play-services document scanner) | 1–2 | In |
 | ML Kit text recognition (bundled, on-device) | 2 | Local |
 | Health Connect (read only, Android 14 and later, framework client) and meter CSV files | 3 | In |
-| `CalendarContract` device calendars (direct mode; `AppointmentRepository`, `CalendarWriter`, `PersonCalendarCleanup` and the calendar port come in MS-050-T2a-2) and `.ics` files through `ExportFiles` | 5 | Out |
+| `CalendarContract` device calendars (direct mode, through `CalendarPort` / `ContentResolverCalendar`, owned by `CalendarWriter` and `PersonCalendarCleanup`) and `.ics` files through `ExportFiles` | 5 | Out |
 | Share sheet, email, `.msl` bundle, opt-in HTTPS WebDAV | 6 | Out |
 
 ## Reminder engine
@@ -38,7 +38,9 @@ Reminders must fire while the vault is closed, so they do not read the SQLCipher
 | Piece | Role |
 | --- | --- |
 | `MedicationRepository` | After each write, publishes the person's rules; drains the queue into `dose_log` through `DoseLogWriter.merge` on open |
-| `AppointmentRepository` | Appointments of the open person (MS-050, schema v6): create, update by revision, cancel, delete, search, and upcoming/past buckets. `AppointmentEventDao` and `CalendarSettingDao` are for the calendar writer that comes in T2 |
+| `AppointmentRepository` | Appointments of the open person (MS-050, schema v6): create, update by revision, cancel, delete, search, and upcoming/past buckets. `AppointmentEventDao` and `CalendarSettingDao` belong to `CalendarWriter` |
+| `CalendarWriter` | One per open vault (`OpenVault.calendarWriter`), one mutex, every call through `Vault`. Pending link first, then the provider insert, then a compare-and-set commit with read-back (a lost commit deletes its own insert). Recovery by hidden event id. Pure decisions (deletion, adoption, consent, gates, section state) live in `:domain` (`CalendarPlan`, `CalendarAccessRules`, `CalendarSection`) |
+| `PersonCalendarCleanup` | Before a person is deleted: quiesces the open writer, reads the links from the named file read-only (`PersonDatabaseReader`), zeroes the key, removes events, returns `Done`, `Skipped`, `TimedOut` or `Cancelled` |
 | `ExportFiles`, `IcsExport`, `ShareSheet` | `com.pirlruc.medsilo.export` (MS-050-T2a-1). `ExportFiles` is the only owner of `cache/export/<random>/event.ics`: it sweeps files older than 15 minutes (or with a negative age) at start, on every activity start, at unlock and before each export, on a session-scoped timer, and wipes all at session close. `IcsExport` builds the warning and the file from the domain `EventText` and `IcsWriter`; `ShareSheet` is an `ACTION_SEND` chooser with a one-off read grant through the `FileProvider` and no text extras |
 | `AlarmScheduler` | Exact alarm if `canScheduleExactAlarms()`, otherwise inexact, plus an inexact backup under a separate request code |
 | `AlarmReceiver`, `DoseActionReceiver`, `SystemEventReceiver` | Not exported, no `directBootAware`, no `android:process`; the manifest allow-list is exactly five actions. Work runs under `goAsync` with an 8 s timeout |

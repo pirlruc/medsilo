@@ -1,5 +1,7 @@
 package com.pirlruc.medsilo.ui.appointments
 
+import com.pirlruc.medsilo.calendar.CalendarResult
+import com.pirlruc.medsilo.calendar.CalendarWriter
 import com.pirlruc.medsilo.data.AppointmentRepository
 import com.pirlruc.medsilo.data.AppointmentSaveResult
 import com.pirlruc.medsilo.domain.appointment.Appointment
@@ -10,7 +12,6 @@ import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 
 /**
  * What the appointment screens read and write. [RepositoryAppointments] is the production one; tests pass fakes. A view
@@ -38,19 +39,26 @@ interface AppointmentsData {
 
     suspend fun cancel(id: String, expectedRevision: Int): AppointmentSaveResult
 
-    /** False when there was no such appointment. */
+    /**
+     * Deletes the appointment, and first its event in the calendar when MedSilo keeps one. False when there was no such
+     * appointment, and also when the event could not be removed (access off, no calendar storage): nothing is deleted then.
+     */
     suspend fun delete(id: String): Boolean
+
+    /** Deletes the appointment and skips the calendar step ("Delete anyway"). An event MedSilo wrote stays in the calendar. */
+    suspend fun deleteAnyway(id: String): Boolean = delete(id)
 
     /** Runs [action] once, off the main thread, when the vault closes or the handle is disposed. It must not block. */
     fun onVaultClosed(action: () -> Unit): DisposableHandle
 }
 
 /**
- * Forwards every call to one person's [AppointmentRepository]. Direct mode arrives with the calendar writer
- * (MS-050-T2), which owns `calendar_setting`; until then it is off and the reminder choice stays hidden. Delete goes
- * straight to the repository until the writer reroutes it.
+ * Forwards every call to one person's [AppointmentRepository], and the calendar parts to that session's [CalendarWriter]:
+ * direct mode is the person's setting together with the permission, and a delete goes through
+ * [CalendarWriter.forgetAndDelete] so the event leaves the calendar first.
  */
-class RepositoryAppointments(private val repository: AppointmentRepository) : AppointmentsData {
+internal class RepositoryAppointments(private val repository: AppointmentRepository, private val writer: CalendarWriter) :
+    AppointmentsData {
     override fun observeList(text: String): Flow<List<Appointment>> = repository.observeList(text)
 
     override fun observe(id: String): Flow<Appointment?> = repository.observe(id)
@@ -59,7 +67,7 @@ class RepositoryAppointments(private val repository: AppointmentRepository) : Ap
 
     override fun observeLinked(): Flow<Set<String>> = repository.observeLinkedIds()
 
-    override fun observeDirectMode(): Flow<Boolean> = flowOf(false)
+    override fun observeDirectMode(): Flow<Boolean> = writer.observeDirectMode()
 
     override suspend fun create(draft: AppointmentDraft): AppointmentSaveResult = repository.create(draft)
 
@@ -68,7 +76,9 @@ class RepositoryAppointments(private val repository: AppointmentRepository) : Ap
 
     override suspend fun cancel(id: String, expectedRevision: Int): AppointmentSaveResult = repository.cancel(id, expectedRevision)
 
-    override suspend fun delete(id: String): Boolean = repository.delete(id)
+    override suspend fun delete(id: String): Boolean = writer.forgetAndDelete(id) is CalendarResult.Deleted
+
+    override suspend fun deleteAnyway(id: String): Boolean = writer.forgetAndDelete(id, anyway = true) is CalendarResult.Deleted
 
     override fun onVaultClosed(action: () -> Unit): DisposableHandle = repository.onVaultClosed(action)
 }
