@@ -170,6 +170,7 @@ All of finsilo's apply. The ones most likely to bite:
 - MS-050-T1b (ui-designer, branch `feature-calendar`): `feat(appointments)` list, detail and edit screens with "Record this visit", goldens, and `.maestro/appointments.yaml`
 - MS-050 final review (app-engineer, branch `feature-calendar`): `fix(export)` one lock and a refused write after the session; `fix(calendar)` live provider facts, confirm-pending note, share hash, pending badge, remove-all cause; docs; `chore(release)` 0.6.0
 - MS-050 final review L4, L6, L8 (ui-designer, branch `feature-calendar`): `fix(appointments)` second-event line on a direct add after a hand-off; copy ("MedSilo never adds a name", pt-PT "marcação" outside the event title, the handed-off cancel line); calendar dialogs secure on their own with a window-flag test
+- D10a timeout report (branch `feature-calendar`): `fix(calendar)` `CleanupReport.notReached` and `unchecked` (app-engineer); `fix(home)` (ui-designer) adds the "may still be in the calendar" plural and the "ran out of time" line in en and pt-PT, makes the calendar report the first item of the people list so it scrolls at 200% font, and lets the person name wrap so "Delete" does not break. Each report line has a test tag (`HomeTags`); `HomeCalendarReportTest` covers the lines, the live region and scrolling.
 - MS-050-T2b (ui-designer, branch `feature-calendar`): `feat(domain)` `CalendarSection.holdsEvent`; `feat(appointments)` calendar section, warning, opt-ins, settings, delete anyway, record back-link; goldens; `test(maestro)` calendar and `.ics` flows
 
-*Last updated: 2026-12-16 (ICS goldens moved under fixtures/synthetic/ics)*
+*Last updated: 2026-12-16 (Home timeout report lines for D10a)*
