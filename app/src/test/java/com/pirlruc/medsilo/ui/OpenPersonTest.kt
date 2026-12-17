@@ -1,7 +1,6 @@
 package com.pirlruc.medsilo.ui
 
 import android.app.Application
-import android.content.Context
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag

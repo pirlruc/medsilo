@@ -471,7 +471,10 @@ class LockViewModel(
                 status = if (stored) {
                     text.get(R.string.lock_rotated, "Save this new recovery code. The previous code no longer works.")
                 } else {
-                    text.get(R.string.lock_rotate_uncertain, "The new code may or may not be active. Keep both your old and your new recovery code, because either may be the one that works.")
+                    text.get(
+                        R.string.lock_rotate_uncertain,
+                        "The new code may or may not be active. Keep both your old and your new recovery code, because either may be the one that works.",
+                    )
                 },
             )
         }
