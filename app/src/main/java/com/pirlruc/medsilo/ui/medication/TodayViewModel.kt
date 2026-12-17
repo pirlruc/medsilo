@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.ui.medication
 
+import com.pirlruc.medsilo.data.AsNeededEntry
 import com.pirlruc.medsilo.data.DoseLogResult
 import com.pirlruc.medsilo.data.SlotEntry
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
@@ -21,6 +22,7 @@ sealed interface TodayUiState {
         val slots: Load<List<SlotEntry>> = Load.Loading,
         val pending: Set<DoseSlot> = emptySet(),
         val message: MedicationMessage? = null,
+        val asNeeded: Load<List<AsNeededEntry>> = Load.Loading,
     ) : TodayUiState
 
     data object Closed : TodayUiState
@@ -38,7 +40,7 @@ sealed interface TodayEvent {
 
 /**
  * The open person's doses planned for today, each with what was recorded: Taken, Skipped, or nothing yet ("Not
- * logged"). As-needed medicines have no planned doses and do not appear. Writes go to [data], the session's own
+ * logged"), and below them each active as-needed medicine with the times logged today. Writes go to [data], the session's own
  * [MedicationData], through the last-writer-wins `logDose`.
  */
 class TodayViewModel(
@@ -53,6 +55,9 @@ class TodayViewModel(
     @Volatile
     private var reader: Job? = null
 
+    @Volatile
+    private var asNeededReader: Job? = null
+
     init {
         read()
     }
@@ -61,7 +66,7 @@ class TodayViewModel(
         when (event) {
             is TodayEvent.Log -> log(event.slot, event.outcome)
             TodayEvent.Retry -> {
-                open { it.copy(slots = Load.Loading) }
+                open { it.copy(slots = Load.Loading, asNeeded = Load.Loading) }
                 read()
             }
             TodayEvent.DismissMessage -> open { it.copy(message = null) }
@@ -87,6 +92,7 @@ class TodayViewModel(
 
     private fun read() {
         reader?.cancel()
+        asNeededReader?.cancel()
         val day = (state.value as? TodayUiState.Open)?.day ?: return
         val zoneNow = zone()
         reader = track {
@@ -94,6 +100,12 @@ class TodayViewModel(
                 .map<List<SlotEntry>, Load<List<SlotEntry>>> { Load.Ready(it) }
                 .catch { emit(Load.Failed) }
                 .collect { loaded -> open { it.copy(slots = loaded) } }
+        }
+        asNeededReader = track {
+            data.observeAsNeededDay(day)
+                .map<List<AsNeededEntry>, Load<List<AsNeededEntry>>> { Load.Ready(it) }
+                .catch { emit(Load.Failed) }
+                .collect { loaded -> open { it.copy(asNeeded = loaded) } }
         }
     }
 

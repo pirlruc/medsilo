@@ -6,6 +6,8 @@ import com.pirlruc.medsilo.domain.medication.MedFixtures.schedule
 import com.pirlruc.medsilo.domain.medication.MedFixtures.stock
 import java.math.BigDecimal
 import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -108,5 +110,50 @@ class MedicationValidatorTest {
         assertTrue(MedicationIssue.ID_INVALID in MedicationValidator.check(stock(r, "1", 1, id = "x")))
         assertTrue(MedicationIssue.MEDICATION_ID_INVALID in MedicationValidator.check(stock(r, "1", 1).copy(medicationId = "x")))
         assertEquals(BigDecimal("30"), stock(r, "30", 1).units)
+    }
+
+    private val now = 1_800_000_000_000L // 2027-01-15T08:00:00Z
+    private val lisbon = "Europe/Lisbon"
+
+    private fun dose(takenAt: Long = now, units: String? = null, zone: String = lisbon): AsNeededDose = AsNeededDose(MedFixtures.LOG, MedFixtures.MED, takenAt, zone, units?.let(::BigDecimal), now)
+
+    private fun startOfYesterday(): Long {
+        val zone = ZoneId.of(lisbon)
+        return Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+
+    @Test
+    fun asNeededDoseAcceptsNowYesterdayNoAmountAndASmallAmount() {
+        assertEquals(emptySet<MedicationIssue>(), MedicationValidator.check(dose(), now))
+        assertEquals(emptySet<MedicationIssue>(), MedicationValidator.check(dose(startOfYesterday()), now))
+        assertEquals(emptySet<MedicationIssue>(), MedicationValidator.check(dose(now + 60_000), now))
+        assertEquals(emptySet<MedicationIssue>(), MedicationValidator.check(dose(units = "0.001"), now))
+        assertEquals(emptySet<MedicationIssue>(), MedicationValidator.check(dose(units = "1000"), now))
+        assertEquals(emptySet<MedicationIssue>(), MedicationValidator.check(dose(units = null), now))
+    }
+
+    @Test
+    fun asNeededDoseRefusesTheFutureTwoDaysAgoAndBadAmounts() {
+        val time = setOf(MedicationIssue.TIME_INVALID)
+        val units = setOf(MedicationIssue.UNITS_INVALID)
+        assertEquals(time, MedicationValidator.check(dose(now + 61_000), now))
+        assertEquals(time, MedicationValidator.check(dose(startOfYesterday() - 1), now))
+        assertEquals(time, MedicationValidator.check(dose(now - 2 * 86_400_000L), now))
+        assertEquals(time, MedicationValidator.check(dose(-1), now))
+        assertEquals(time, MedicationValidator.check(dose().copy(loggedAtMs = -1), now))
+        assertEquals(units, MedicationValidator.check(dose(units = "0"), now))
+        assertEquals(units, MedicationValidator.check(dose(units = "-1"), now))
+        assertEquals(units, MedicationValidator.check(dose(units = "1000.0001"), now))
+        assertEquals(units, MedicationValidator.check(dose(units = "0.0001"), now))
+        assertEquals(units, MedicationValidator.check(dose(units = "1000.5"), now))
+    }
+
+    @Test
+    fun asNeededDoseChecksIdsAndZone() {
+        val bad = dose(zone = "Mars/Base").copy(id = "x", medicationId = "y")
+        assertEquals(
+            setOf(MedicationIssue.ID_INVALID, MedicationIssue.MEDICATION_ID_INVALID, MedicationIssue.ZONE_INVALID),
+            MedicationValidator.check(bad, now),
+        )
     }
 }

@@ -1,5 +1,7 @@
 package com.pirlruc.medsilo.ui.medication
 
+import com.pirlruc.medsilo.data.AsNeededEntry
+import com.pirlruc.medsilo.data.AsNeededResult
 import com.pirlruc.medsilo.data.DeleteResult
 import com.pirlruc.medsilo.data.DoseHistoryEntry
 import com.pirlruc.medsilo.data.DoseLogResult
@@ -12,6 +14,7 @@ import com.pirlruc.medsilo.domain.medication.DoseSlot
 import com.pirlruc.medsilo.domain.medication.Medication
 import com.pirlruc.medsilo.domain.medication.RefillEstimate
 import com.pirlruc.medsilo.domain.medication.StockEvent
+import java.math.BigDecimal
 import java.time.ZoneId
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +41,9 @@ interface MedicationData {
     /** Recorded outcomes of one medicine, newest planned dose first. */
     fun observeHistory(medicationId: String): Flow<List<DoseHistoryEntry>>
 
+    /** Active as-needed medicines with the doses logged on local day [day], newest first. */
+    fun observeAsNeededDay(day: Long): Flow<List<AsNeededEntry>>
+
     suspend fun saveMedication(medication: Medication): MedicationSaveResult
 
     suspend fun saveSchedule(schedule: DoseSchedule): MedicationSaveResult
@@ -52,6 +58,12 @@ interface MedicationData {
 
     /** Records [outcome] for [slot]; a later call for the same slot replaces it (last writer wins). */
     suspend fun logDose(slot: DoseSlot, outcome: DoseOutcome, zone: ZoneId): DoseLogResult
+
+    /** Records a dose of an as-needed medicine; it changes no stock and no reminder. */
+    suspend fun logAsNeeded(medicationId: String, takenAtMs: Long, units: BigDecimal?, zone: ZoneId): AsNeededResult
+
+    /** Removes one as-needed dose; a planned dose's outcome is never removed. */
+    suspend fun removeAsNeeded(id: String): DeleteResult
 
     /** Runs [action] once, off the main thread, when the vault closes or the handle is disposed. It must not block. */
     fun onVaultClosed(action: () -> Unit): DisposableHandle
@@ -71,6 +83,8 @@ class RepositoryMedication(private val repository: MedicationRepository) : Medic
 
     override fun observeHistory(medicationId: String): Flow<List<DoseHistoryEntry>> = repository.observeHistory(medicationId)
 
+    override fun observeAsNeededDay(day: Long): Flow<List<AsNeededEntry>> = repository.observeAsNeededDay(day)
+
     override suspend fun saveMedication(medication: Medication): MedicationSaveResult = repository.saveMedication(medication)
 
     override suspend fun saveSchedule(schedule: DoseSchedule): MedicationSaveResult = repository.saveSchedule(schedule)
@@ -83,6 +97,11 @@ class RepositoryMedication(private val repository: MedicationRepository) : Medic
 
     override suspend fun logDose(slot: DoseSlot, outcome: DoseOutcome, zone: ZoneId): DoseLogResult =
         repository.logDose(slot, outcome, zone)
+
+    override suspend fun logAsNeeded(medicationId: String, takenAtMs: Long, units: BigDecimal?, zone: ZoneId): AsNeededResult =
+        repository.logAsNeeded(medicationId, takenAtMs, units, zone)
+
+    override suspend fun removeAsNeeded(id: String): DeleteResult = repository.removeAsNeeded(id)
 
     override fun onVaultClosed(action: () -> Unit): DisposableHandle = repository.onVaultClosed(action)
 }

@@ -6,7 +6,7 @@ import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 
 /** Forces one file, or one directory entry list, to storage. */
-internal interface StorageSync {
+interface StorageSync {
     fun file(file: File): Boolean
 
     fun directory(directory: File): Boolean

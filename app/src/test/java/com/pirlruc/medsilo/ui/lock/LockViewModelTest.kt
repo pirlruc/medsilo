@@ -37,8 +37,6 @@ internal class MemorySlots : SlotStore {
     }
 
     override fun names(): Set<String> = slots.keys.toSet()
-
-    override fun sync(): Boolean = true
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -229,13 +227,21 @@ class LockViewModelTest {
     }
 
     @Test
-    fun rotationWriteFailureIsReported() {
+    fun aFailedRotationStillShowsTheNewCodeAndARetryReusesIt() {
         val model = unlocked()
         model.requestRotateRecovery()
         model.setPin("2468")
         store.failOn = "lock.recovery"
         model.confirmSensitiveAction()
-        assertEquals("Could not rotate recovery code.", model.state.value.error)
+        val shown = checkNotNull(model.state.value.newRecoveryCode)
+        assertTrue(model.state.value.rotationUncertain)
+        assertNull(model.state.value.error)
+        assertNull(model.state.value.pendingSensitiveAction)
+        store.failOn = null
+        model.retryRotateRecovery()
+        assertEquals(shown, model.state.value.newRecoveryCode)
+        assertFalse(model.state.value.rotationUncertain)
+        assertEquals(com.pirlruc.medsilo.domain.lock.Unlock.Ok, keyring().unlockWithRecovery(shown))
     }
 
     @Test

@@ -288,7 +288,7 @@ class MedsiloScreensTest {
 
     @Test
     fun appShowsSetupFirstAndOpensHomeAfterUnlock() {
-        val prefs = application.getSharedPreferences("app-test", android.content.Context.MODE_PRIVATE)
+        val prefs = com.pirlruc.medsilo.data.security.TestCredentials.prefs(application, "app-test")
         prefs.edit().clear().commit()
         val container = com.pirlruc.medsilo.AppContainer(application, prefs, { _, _, _ ->
             androidx.room.Room.inMemoryDatabaseBuilder(application, com.pirlruc.medsilo.data.local.MedsiloDatabase::class.java)

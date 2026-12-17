@@ -21,6 +21,7 @@ import com.pirlruc.medsilo.R
 fun LockViewModel.securityActions(): SecurityActions = SecurityActions(
     onToggleBiometric = ::requestToggleBiometric,
     onRotateRecovery = ::requestRotateRecovery,
+    onRetryRotate = ::retryRotateRecovery,
     onChangePin = ::requestChangePin,
     onDismissRecovery = ::clearNewRecovery,
     onConfirm = ::confirmSensitiveAction,
@@ -46,6 +47,11 @@ fun SecuritySettingsCard(state: LockUiState, actions: SecurityActions) {
             }
             if (state.newRecoveryCode != null) {
                 RecoveryCodeRow(state.newRecoveryCode, enabled = !state.working)
+                if (state.rotationUncertain) {
+                    Button(onClick = actions.onRetryRotate, enabled = !state.working, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.lock_rotate_retry))
+                    }
+                }
                 TextButton(onClick = actions.onDismissRecovery) { Text(stringResource(R.string.lock_saved)) }
             }
             state.status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }

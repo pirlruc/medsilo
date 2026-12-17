@@ -1,6 +1,7 @@
 package com.pirlruc.medsilo.ui.medication
 
 import androidx.lifecycle.ViewModelStore
+import com.pirlruc.medsilo.data.AsNeededResult
 import com.pirlruc.medsilo.data.DeleteResult
 import com.pirlruc.medsilo.data.DoseLogResult
 import com.pirlruc.medsilo.data.MedicationSaveResult
@@ -21,6 +22,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -292,7 +294,7 @@ class MedicationViewModelsTest {
         val model = createdIn(store) { DoseHistoryViewModel(MedSamples.MED_A, data) }
         val view = ((model.state.value as DoseHistoryUiState.Open).view as Load.Ready).value
         assertEquals(MedSamples.tabletA, view.medication)
-        assertEquals(listOf(MedSamples.uuid(0xd2), MedSamples.uuid(0xd1)), view.entries.map { it.log.id })
+        assertEquals(listOf(MedSamples.uuid(0xd2), MedSamples.uuid(0xd1)), view.entries.map { it.id })
         data.medications.value = emptyList()
         assertNull((((model.state.value as DoseHistoryUiState.Open).view as Load.Ready).value).medication)
         data.closeVault()
@@ -305,7 +307,7 @@ class MedicationViewModelsTest {
         val model = createdIn(store) { DoseHistoryViewModel(MedSamples.MED_A, data) }
         assertEquals(DoseHistoryUiState.Open(Load.Failed), model.state.value)
         data.failRead = null
-        model.retry()
+        model.onEvent(DoseHistoryEvent.Retry)
         assertTrue((model.state.value as DoseHistoryUiState.Open).view is Load.Ready)
     }
 
@@ -383,5 +385,213 @@ class MedicationViewModelsTest {
         assertEquals(StockUiState.Closed, model.state.value)
         model.onEvent(StockScreenEvent.SetKind(StockEventKind.REFILL))
         assertEquals(StockUiState.Closed, model.state.value)
+    }
+
+    // As-needed doses: Today section
+
+    @Test
+    fun todayListsEachActiveAsNeededMedicineWithTheTimesLoggedToday() {
+        data.logs.value = listOf(MedSamples.prnEntry(0xe1, today, 14 * 60 + 5, "1"), MedSamples.prnEntry(0xe2, today, 9 * 60), MedSamples.prnEntry(0xe3, today - 1, 8 * 60))
+        val model = today()
+        val entries = (model.open().asNeeded as Load.Ready).value
+        assertEquals(listOf(MedSamples.MED_PRN), entries.map { it.medicationId })
+        assertEquals(listOf(MedSamples.uuid(0xe1), MedSamples.uuid(0xe2)), entries.single().doses.map { it.id })
+        data.logs.value = emptyList()
+        assertTrue((model.open().asNeeded as Load.Ready).value.single().doses.isEmpty())
+        data.medications.value = listOf(MedSamples.tabletA)
+        assertTrue((model.open().asNeeded as Load.Ready).value.isEmpty())
+        data.closeVault()
+        assertEquals(TodayUiState.Closed, model.state.value)
+    }
+
+    @Test
+    fun todayShowsAFailedAsNeededReadAndRetriesIt() {
+        data.failRead = IOException("synthetic")
+        val model = today()
+        assertEquals(Load.Failed, model.open().asNeeded)
+        data.failRead = null
+        model.onEvent(TodayEvent.Retry)
+        assertTrue(model.open().asNeeded is Load.Ready)
+    }
+
+    // As-needed doses: the log screen
+
+    private fun prnLog(id: String = MedSamples.MED_PRN) = createdIn(ViewModelStore()) { AsNeededLogViewModel(id, data, { MedSamples.NOW }, { MedSamples.ZONE }) }
+
+    private fun AsNeededLogViewModel.open() = state.value as AsNeededLogUiState.Open
+
+    @Test
+    fun theLogStartsTodayAtNowWithNoAmountAndNothingPrefilled() {
+        val model = prnLog()
+        val open = model.open()
+        assertEquals(MedSamples.prn, open.medication)
+        assertEquals(AsNeededForm(DayChoice.TODAY, 12 * 60, ""), open.form)
+        assertTrue(open.issues.isEmpty())
+        assertFalse(open.busy)
+    }
+
+    @Test
+    fun savingLogsTheChosenInstantAndAmountAndHandsBack() {
+        val model = prnLog()
+        model.onEvent(AsNeededLogEvent.SetMinute(9 * 60 + 30))
+        model.onEvent(AsNeededLogEvent.SetAmount("1,5"))
+        model.onEvent(AsNeededLogEvent.Save)
+        assertEquals(AsNeededLogUiState.Saved, model.state.value)
+        val call = data.asNeededCalls.single()
+        assertEquals(MedSamples.MED_PRN, call.medicationId)
+        assertEquals(MedSamples.NOW.toEpochMilli() - (150 * 60_000L), call.takenAtMs)
+        assertEquals(BigDecimal("1.5"), call.units)
+        val yesterday = prnLog()
+        yesterday.onEvent(AsNeededLogEvent.SetDay(DayChoice.YESTERDAY))
+        yesterday.onEvent(AsNeededLogEvent.SetMinute(23 * 60))
+        yesterday.onEvent(AsNeededLogEvent.Save)
+        assertEquals(MedSamples.NOW.toEpochMilli() - 13 * 3_600_000L, data.asNeededCalls.last().takenAtMs)
+        assertNull(data.asNeededCalls.last().units)
+    }
+
+    @Test
+    fun aFutureTimeAndABadAmountAreRefusedBeforeAnyWrite() {
+        val model = prnLog()
+        model.onEvent(AsNeededLogEvent.SetMinute(13 * 60))
+        assertEquals(setOf(MedicationIssue.TIME_INVALID), model.open().issues)
+        model.onEvent(AsNeededLogEvent.Save)
+        assertTrue(model.open().form.showIssues)
+        assertTrue(data.asNeededCalls.isEmpty())
+        model.onEvent(AsNeededLogEvent.SetDay(DayChoice.YESTERDAY))
+        assertTrue(model.open().issues.isEmpty())
+        model.onEvent(AsNeededLogEvent.SetAmount("lots"))
+        assertEquals(setOf(MedicationIssue.UNITS_INVALID), model.open().issues)
+        model.onEvent(AsNeededLogEvent.SetAmount("0"))
+        assertEquals(setOf(MedicationIssue.UNITS_INVALID), model.open().issues)
+        model.onEvent(AsNeededLogEvent.Save)
+        assertTrue(data.asNeededCalls.isEmpty())
+        model.onEvent(AsNeededLogEvent.SetAmount(""))
+        assertTrue(model.open().issues.isEmpty())
+    }
+
+    @Test
+    fun aSecondSaveWhileOneIsInFlightWritesNothingMore() {
+        val model = prnLog()
+        val gate = CompletableDeferred<Unit>()
+        data.gate = gate
+        model.onEvent(AsNeededLogEvent.Save)
+        assertTrue(model.open().busy)
+        model.onEvent(AsNeededLogEvent.Save)
+        model.onEvent(AsNeededLogEvent.SetAmount("5"))
+        assertEquals("", model.open().form.amount)
+        gate.complete(Unit)
+        data.gate = null
+        assertEquals(1, data.asNeededCalls.size)
+        assertEquals(AsNeededLogUiState.Saved, model.state.value)
+    }
+
+    @Test
+    fun refusalsAndFailuresOfTheWriteAreShownAndTheScreenStaysOpen() {
+        val model = prnLog()
+        data.asNeededResult = AsNeededResult.Invalid(setOf(MedicationIssue.TIME_INVALID))
+        model.onEvent(AsNeededLogEvent.Save)
+        assertEquals(setOf(MedicationIssue.TIME_INVALID), model.open().issues)
+        assertFalse(model.open().busy)
+        val messages = listOf(AsNeededResult.NotFound, AsNeededResult.Locked).map { result ->
+            data.asNeededResult = result
+            model.onEvent(AsNeededLogEvent.Save)
+            model.open().message
+        }
+        assertEquals(listOf(MedicationMessage.NOT_FOUND, MedicationMessage.LOCKED), messages)
+        data.asNeededResult = null
+        data.failWrite = IllegalStateException("closed")
+        model.onEvent(AsNeededLogEvent.Save)
+        assertEquals(MedicationMessage.FAILED, model.open().message)
+        model.onEvent(AsNeededLogEvent.DismissMessage)
+        assertNull(model.open().message)
+    }
+
+    @Test
+    fun aScheduledArchivedOrMissingMedicineIsMissingAndAVaultCloseIsTerminal() {
+        assertEquals(AsNeededLogUiState.Missing, prnLog(MedSamples.MED_A).state.value)
+        assertEquals(AsNeededLogUiState.Missing, prnLog(MedSamples.MED_OLD).state.value)
+        assertEquals(AsNeededLogUiState.Missing, prnLog(MedSamples.uuid(0x99)).state.value)
+        data.failRead = IOException("synthetic")
+        assertEquals(AsNeededLogUiState.Missing, prnLog().state.value)
+        data.failRead = null
+        val model = prnLog()
+        val gate = CompletableDeferred<Unit>()
+        data.gate = gate
+        model.onEvent(AsNeededLogEvent.Save)
+        data.closeVault()
+        gate.complete(Unit)
+        assertEquals(AsNeededLogUiState.Closed, model.state.value)
+        model.onEvent(AsNeededLogEvent.SetAmount("1"))
+        assertEquals(AsNeededLogUiState.Closed, model.state.value)
+    }
+
+    @Test
+    fun theLogIsWipedWhenTheVaultClosesBeforeTheMedicineLoaded() {
+        val gate = CompletableDeferred<Unit>()
+        data.medicationsGate = gate
+        val model = prnLog()
+        assertEquals(AsNeededLogUiState.Loading, model.state.value)
+        data.closeVault()
+        gate.complete(Unit)
+        assertEquals(AsNeededLogUiState.Closed, model.state.value)
+    }
+
+    // As-needed doses: removal from the history
+
+    private fun history() = createdIn(ViewModelStore()) { DoseHistoryViewModel(MedSamples.MED_PRN, data) }
+
+    private fun DoseHistoryViewModel.open() = state.value as DoseHistoryUiState.Open
+
+    @Test
+    fun historyRemovesAnAsNeededDoseOnlyAfterTheConfirmation() {
+        data.logs.value = listOf(MedSamples.prnEntry(0xe1, today, 600), MedSamples.prnEntry(0xe2, today, 700))
+        val model = history()
+        assertEquals(listOf(MedSamples.uuid(0xe2), MedSamples.uuid(0xe1)), ((model.open().view as Load.Ready).value).entries.map { it.id })
+        model.onEvent(DoseHistoryEvent.ConfirmRemove)
+        assertTrue(data.removed.isEmpty())
+        model.onEvent(DoseHistoryEvent.AskRemove(MedSamples.uuid(0xe1)))
+        assertEquals(MedSamples.uuid(0xe1), model.open().confirmRemove)
+        model.onEvent(DoseHistoryEvent.DismissRemove)
+        assertNull(model.open().confirmRemove)
+        assertTrue(data.removed.isEmpty())
+        model.onEvent(DoseHistoryEvent.AskRemove(MedSamples.uuid(0xe1)))
+        model.onEvent(DoseHistoryEvent.ConfirmRemove)
+        assertEquals(listOf(MedSamples.uuid(0xe1)), data.removed)
+        assertNull(model.open().confirmRemove)
+        assertEquals(listOf(MedSamples.uuid(0xe2)), ((model.open().view as Load.Ready).value).entries.map { it.id })
+    }
+
+    @Test
+    fun aRemovalInFlightIsNotRepeatedAndFailuresShowAMessage() {
+        data.logs.value = listOf(MedSamples.prnEntry(0xe1, today, 600))
+        val model = history()
+        val gate = CompletableDeferred<Unit>()
+        data.gate = gate
+        model.onEvent(DoseHistoryEvent.AskRemove(MedSamples.uuid(0xe1)))
+        model.onEvent(DoseHistoryEvent.ConfirmRemove)
+        model.onEvent(DoseHistoryEvent.ConfirmRemove)
+        model.onEvent(DoseHistoryEvent.DismissRemove)
+        assertTrue(model.open().busy)
+        assertEquals(MedSamples.uuid(0xe1), model.open().confirmRemove)
+        gate.complete(Unit)
+        data.gate = null
+        assertEquals(1, data.removed.size)
+        val messages = listOf(DeleteResult.Locked, DeleteResult.NotFound).map { result ->
+            data.removeResult = result
+            model.onEvent(DoseHistoryEvent.AskRemove(MedSamples.uuid(0xe1)))
+            model.onEvent(DoseHistoryEvent.ConfirmRemove)
+            model.open().message
+        }
+        assertEquals(listOf(MedicationMessage.REMOVE_LOCKED, null), messages)
+        data.removeResult = null
+        data.failWrite = IllegalStateException("closed")
+        model.onEvent(DoseHistoryEvent.AskRemove(MedSamples.uuid(0xe1)))
+        model.onEvent(DoseHistoryEvent.ConfirmRemove)
+        assertEquals(MedicationMessage.REMOVE_FAILED, model.open().message)
+        model.onEvent(DoseHistoryEvent.DismissMessage)
+        assertNull(model.open().message)
+        data.closeVault()
+        model.onEvent(DoseHistoryEvent.AskRemove(MedSamples.uuid(0xe1)))
+        assertEquals(DoseHistoryUiState.Closed, model.state.value)
     }
 }

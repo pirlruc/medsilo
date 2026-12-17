@@ -32,6 +32,8 @@ class Keyring(
     private val store: SlotStore,
     private val clock: () -> LockoutSample,
     private val random: SecureRandom = SecureRandom(),
+    /** Opens a slot blob with a secret. A seam so a test can prove the attempt is on storage before the secret is checked. */
+    private val opener: (String, Purpose, ByteArray) -> ByteArray? = SecretWrap::open,
     private val setupAllowed: () -> Boolean = { true },
 ) {
     private var master: ByteArray? = null
@@ -53,9 +55,8 @@ class Keyring(
 
     /**
      * First-run setup: generates K_m and the owner's K_p and writes the PIN, recovery, owner and empty registry slots in one
-     * commit, then syncs it. Refused while [setupAllowed] says no, so a damaged credentials file is never overwritten. When
-     * the sync fails the new slots are removed again. If that removal also fails to be written, setup still answers false and
-     * the slots stay, in memory and on disk alike: memory is never ahead of the file, and a later start sees an app that is set up.
+     * durable commit. Refused while [setupAllowed] says no, so a damaged credentials file is never overwritten. A commit that
+     * fails leaves the store as it was (the store owns that promise) and setup answers false.
      */
     fun provision(pin: String, recovery: String): Boolean {
         val code = AppLockCrypto.normalizeRecovery(recovery)
@@ -69,8 +70,7 @@ class Keyring(
                 Slots.vault(PersonRegistry.DEFAULT_ID) to VaultKeyWrap.seal(newMaster, PersonRegistry.DEFAULT_ID, owner, random),
                 Slots.PEOPLE to EMPTY_PEOPLE,
             ),
-        ) &&
-            (store.sync() || undo(provisionedSlots()))
+        )
         if (!written) {
             newMaster.fill(0)
             owner.fill(0)
@@ -113,19 +113,16 @@ class Keyring(
     fun hasPerson(id: String): Boolean = store.present(Slots.vault(id))
 
     /**
-     * Create a random key for a new person and write it together with the whole new registry [people] in one commit, then
-     * sync. Only while open; false when the id is empty or `default`, the person exists, or a step fails. A failed step removes
-     * the slot and the new row again. If that removal cannot be written either, the answer is still false but the person stays,
-     * in memory and on disk alike (memory is never ahead of the file); nothing is lost, and they show at the next start.
+     * Create a random key for a new person and write it together with the whole new registry [people] in one durable commit.
+     * Only while open; false when the id is empty or `default`, the person exists, or the commit fails (memory is then as it
+     * was, and storage holds the old or the new values).
      */
     fun addPerson(id: String, people: ByteArray): Boolean {
         val key = master ?: return false
         if (id.isEmpty() || id == PersonRegistry.DEFAULT_ID || hasPerson(id)) return false
-        val before = store.read(Slots.PEOPLE)
         val fresh = randomKey()
         val slot = Slots.vault(id)
-        val written = store.commit(mapOf(slot to VaultKeyWrap.seal(key, id, fresh, random), Slots.PEOPLE to people)) &&
-            (store.sync() || undo(mapOf(slot to null, Slots.PEOPLE to before)))
+        val written = store.commit(mapOf(slot to VaultKeyWrap.seal(key, id, fresh, random), Slots.PEOPLE to people))
         if (!written) {
             fresh.fill(0)
             return false
@@ -134,12 +131,15 @@ class Keyring(
         return true
     }
 
-    /** Remove a person's key slot and sync. The owner can never be removed. Safe to repeat. */
+    /**
+     * Remove a person's key slot in one durable commit. The owner can never be removed. Safe to repeat. The cached key is
+     * dropped and zeroed even when the commit answers false, because storage may then already hold the removal.
+     */
     fun removePerson(id: String): Boolean {
         if (id == PersonRegistry.DEFAULT_ID) return false
-        if (!store.commit(mapOf(Slots.vault(id) to null))) return false
+        val written = store.commit(mapOf(Slots.vault(id) to null))
         personKeys.remove(id)?.fill(0)
-        return store.sync()
+        return written
     }
 
     /** Reseal only the PIN slot. The caller re-verified the current PIN first. */
@@ -195,8 +195,9 @@ class Keyring(
         if (remaining > 0L) return Unlock.LockedOut(remaining)
         val blob = store.read(slot)
         if (blob == null || !SecretWrap.supports(blob) || !recordAttempt()) return Unlock.Unsupported
-        val opened = SecretWrap.open(secret, purpose, blob) ?: return Unlock.Wrong
+        val opened = opener(secret, purpose, blob) ?: return Unlock.Wrong
         adopt(opened)
+        // A clear that fails leaves the count higher, the safe side; the next success clears it.
         store.commit(mapOf(Slots.LOCKOUT to null))
         return Unlock.Ok
     }
@@ -215,15 +216,6 @@ class Keyring(
         master?.fill(0)
         master = key
     }
-
-    /** Put [slots] back after a sync failed. Always false, so the caller reports the failure. */
-    private fun undo(slots: Map<String, ByteArray?>): Boolean {
-        store.commit(slots)
-        return false
-    }
-
-    private fun provisionedSlots(): Map<String, ByteArray?> =
-        listOf(Slots.PIN, Slots.RECOVERY, Slots.vault(PersonRegistry.DEFAULT_ID), Slots.PEOPLE).associateWith { null }
 
     private fun randomKey(): ByteArray = ByteArray(SecretWrap.KEY_BYTES).also { random.nextBytes(it) }
 

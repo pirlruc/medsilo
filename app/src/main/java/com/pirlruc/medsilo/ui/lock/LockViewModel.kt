@@ -46,6 +46,8 @@ data class LockUiState(
     val status: String? = null,
     val recovering: Boolean = false,
     val newRecoveryCode: String? = null,
+    /** True when the write of [newRecoveryCode] failed: storage may hold the old or the new code, so the person keeps both. */
+    val rotationUncertain: Boolean = false,
     val pendingSensitiveAction: SensitiveLockAction? = null,
     val pendingBiometricEnabled: Boolean = false,
     val working: Boolean = false,
@@ -344,7 +346,13 @@ class LockViewModel(
         }
     }
 
-    fun clearNewRecovery() = _state.update { it.copy(newRecoveryCode = null, status = null) }
+    fun clearNewRecovery() = _state.update { it.copy(newRecoveryCode = null, rotationUncertain = false, status = null) }
+
+    /** Writes the code that is already shown again, so a failed rotation never leaves the person with a third code. */
+    fun retryRotateRecovery() {
+        val code = _state.value.newRecoveryCode ?: return
+        runLockAction { storeRecovery(code) }
+    }
 
     /**
      * Opens the database. When that fails (a migration, a damaged file) the app ends fully locked: the session is
@@ -445,19 +453,29 @@ class LockViewModel(
         }
     }
 
-    private fun rotateRecoveryAfterPin() {
-        val code = AppLockCrypto.generateRecoveryCode()
-        if (!keyring.rotateRecovery(code)) {
-            _state.update { it.copy(error = text.get(R.string.lock_rotate_failed, "Could not rotate recovery code.")) }
-            return
-        }
+    private fun rotateRecoveryAfterPin() = storeRecovery(AppLockCrypto.generateRecoveryCode())
+
+    /**
+     * Seals [code] as the recovery code. A false answer can leave either the old or the new code on storage, so [code] is
+     * shown anyway and the person is told to keep both until a retry succeeds.
+     */
+    private fun storeRecovery(code: String) {
+        val stored = keyring.rotateRecovery(code)
         _state.update {
             it.copy(
                 pendingSensitiveAction = null,
                 pin = "",
                 error = null,
                 newRecoveryCode = code,
-                status = text.get(R.string.lock_rotated, "Save this new recovery code. The previous code no longer works."),
+                rotationUncertain = !stored,
+                status = if (stored) {
+                    text.get(R.string.lock_rotated, "Save this new recovery code. The previous code no longer works.")
+                } else {
+                    text.get(
+                        R.string.lock_rotate_uncertain,
+                        "The new code may or may not be active. Keep both your old and your new recovery code, because either may be the one that works.",
+                    )
+                },
             )
         }
     }

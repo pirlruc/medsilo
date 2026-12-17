@@ -2,6 +2,8 @@ package com.pirlruc.medsilo.domain.medication
 
 import java.math.BigDecimal
 import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * One medicine the person keeps track of. [doseUnitsText] names the stock unit ("tablets", "ml") and is display
@@ -91,6 +93,30 @@ data class DoseLog(
     val zoneId: String,
     val schedUtcMs: Long,
 )
+
+/**
+ * A dose of an as-needed medicine, recorded by the person. [units] is what they entered, in stock units, or null when
+ * they entered nothing. [takenAtMs] is the instant they say it was taken, [zoneId] the zone they were in, and [loggedAtMs]
+ * when it was recorded. It has no slot: each one is its own entry and none changes the stock.
+ */
+data class AsNeededDose(
+    val id: String,
+    val medicationId: String,
+    val takenAtMs: Long,
+    val zoneId: String,
+    val units: BigDecimal?,
+    val loggedAtMs: Long,
+) {
+    /** The local calendar day the person was in when it was taken. */
+    fun localDay(): Long = ScheduleExpander.localDay(takenAtMs, ZoneId.of(zoneId))
+
+    /** The minute of that local day, 0 to 1439. */
+    fun localMinute(): Int = Instant.ofEpochMilli(takenAtMs).atZone(ZoneId.of(zoneId)).let { it.hour * MINUTES_PER_HOUR + it.minute }
+
+    private companion object {
+        const val MINUTES_PER_HOUR = 60
+    }
+}
 
 /** How a [StockEvent] changes the stock count. */
 enum class StockEventKind {

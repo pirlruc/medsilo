@@ -1,0 +1,108 @@
+# CUI-TEST-002 (MS-072-T1): add an as-needed medicine, log a dose from the medicine screen, see its time on Today and in
+# the history, then remove it through the confirmation. Run with scripts/run-maestro.sh, which installs the debug build first and
+# every flow in this folder. Synthetic names only: no real person or medicine.
+appId: com.pirlruc.medsilo
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+- tapOn:
+    id: person_row_default
+- tapOn:
+    id: records_medications
+- assertVisible:
+    id: med_empty
+- tapOn:
+    id: med_add
+- tapOn:
+    id: med_edit_label
+- inputText: "Test drops C"
+- tapOn:
+    id: med_edit_unit
+- inputText: "drops"
+- hideKeyboard
+- tapOn:
+    id: med_edit_as_needed
+- tapOn:
+    id: med_edit_save
+# A new medicine reopens as an existing one; an as-needed one offers "Log a dose".
+- extendedWaitUntil:
+    visible:
+      id: med_prn_log_open
+    timeout: 10000
+- tapOn:
+    id: med_prn_log_open
+- tapOn:
+    id: prn_amount
+- inputText: "1"
+- hideKeyboard
+- tapOn:
+    id: prn_save
+- extendedWaitUntil:
+    visible:
+      id: med_prn_log_open
+    timeout: 10000
+- tapOn:
+    id: records_back
+- tapOn:
+    id: med_today_open
+- extendedWaitUntil:
+    visible:
+      id: "today_prn_time_[0-9a-f-]{36}"
+    timeout: 10000
+- assertVisible:
+    id: "today_prn_time_[0-9a-f-]{36}"
+- assertVisible:
+    text: ".* · 1 drops"
+# Log a second dose from Today, with no amount.
+- tapOn:
+    id: "today_prn_log_[0-9a-f-]{36}"
+- tapOn:
+    id: prn_save
+- extendedWaitUntil:
+    visible:
+      id: "today_prn_log_[0-9a-f-]{36}"
+    timeout: 10000
+- tapOn:
+    id: records_back
+- tapOn:
+    id: "med_row_[0-9a-f-]{36}"
+- scrollUntilVisible:
+    element:
+      id: med_history_open
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: med_history_open
+- extendedWaitUntil:
+    visible:
+      id: "history_row_[0-9a-f-]{36}"
+    timeout: 10000
+- assertVisible:
+    text: "Taken (as needed)"
+- tapOn:
+    id: "history_remove_[0-9a-f-]{36}"
+- tapOn:
+    id: record_confirm_yes
+- extendedWaitUntil:
+    visible:
+      id: "history_row_[0-9a-f-]{36}"
+    timeout: 10000
+- tapOn:
+    id: "history_remove_[0-9a-f-]{36}"
+- tapOn:
+    id: record_confirm_yes
+- extendedWaitUntil:
+    visible:
+      id: history_empty
+    timeout: 10000

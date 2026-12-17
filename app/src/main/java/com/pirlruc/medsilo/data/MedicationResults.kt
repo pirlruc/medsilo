@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.data
 
+import com.pirlruc.medsilo.domain.medication.AsNeededDose
 import com.pirlruc.medsilo.domain.medication.DoseLog
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSlot
@@ -54,5 +55,33 @@ sealed interface DrainResult {
     data object Locked : DrainResult
 }
 
-/** One recorded outcome for the history screen. [fromReminder] is true when it came from a notification action. */
-data class DoseHistoryEntry(val log: DoseLog, val fromReminder: Boolean)
+/** Outcome of [MedicationRepository.logAsNeeded]. */
+sealed interface AsNeededResult {
+    /** The dose was written under [id]. */
+    data class Logged(val id: String) : AsNeededResult
+
+    data class Invalid(val issues: Set<MedicationIssue>) : AsNeededResult
+
+    /** The medicine is missing, archived, or not an as-needed one. Nothing was written. */
+    data object NotFound : AsNeededResult
+
+    data object Locked : AsNeededResult
+}
+
+/** One active as-needed medicine with the doses logged on the day asked for, newest first. */
+data class AsNeededEntry(val medicationId: String, val label: String, val unitsText: String, val doses: List<AsNeededDose>)
+
+/** One recorded dose for the history screen. [id] is unique in a list and is the key of its row. */
+sealed interface DoseHistoryEntry {
+    val id: String
+
+    /** An outcome for a planned dose. [fromReminder] is true when it came from a notification action. */
+    data class Planned(val log: DoseLog, val fromReminder: Boolean) : DoseHistoryEntry {
+        override val id: String get() = log.id
+    }
+
+    /** A dose of an as-needed medicine. */
+    data class AsNeeded(val dose: AsNeededDose) : DoseHistoryEntry {
+        override val id: String get() = dose.id
+    }
+}

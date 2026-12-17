@@ -3,6 +3,7 @@ package com.pirlruc.medsilo
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -26,6 +27,7 @@ import com.pirlruc.medsilo.data.files.AttachmentStore
 import com.pirlruc.medsilo.data.files.CaptureFiles
 import com.pirlruc.medsilo.data.files.ContentImporter
 import com.pirlruc.medsilo.data.files.DecryptedPdf
+import com.pirlruc.medsilo.data.files.PersonLeftovers
 import com.pirlruc.medsilo.data.files.StorageDirs
 import com.pirlruc.medsilo.data.files.ThumbnailCache
 import com.pirlruc.medsilo.data.health.HealthConnectReader
@@ -112,7 +114,7 @@ sealed interface PersonCreation {
     /** The name is empty, too long, or the same as another person's or the owner's, in any language of the app. */
     data object NameRefused : PersonCreation
 
-    /** The name was fine but storage failed. The step was undone; only when the undo failed too does the person stay in the list. */
+    /** The name was fine but storage failed. Memory is as it was; after a power loss storage may still hold the new values, so the person can appear at the next start. */
     data object StorageFailed : PersonCreation
 }
 
@@ -159,6 +161,9 @@ internal enum class PersonStep {
     /** Delete: the database files are gone. */
     DATABASE_REMOVED,
 
+    /** Delete: the directories that held the person's files are on storage. */
+    FILES_SYNCED,
+
     /** Delete: the registry row is gone. */
     ROW_REMOVED,
 }
@@ -176,6 +181,7 @@ class AppContainer internal constructor(
     private val afterStep: (PersonStep) -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
     internal val calendar: CalendarServices = CalendarServices.production(application),
+    private val storageSync: StorageSync = PosixSync,
 ) {
     val personSelection = PersonSelection()
     private val slots = PrefsSlotStore(credentials, credentialSync)
@@ -217,6 +223,12 @@ class AppContainer internal constructor(
     private var openVault: OpenVault? = null
 
     /**
+     * People whose delete reached the key removal and has not removed the row. Memory only: after a restart the key slot and
+     * the registry decide again. A key removal that answers false may still be on storage, so such a person is unavailable.
+     */
+    private val deleting: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
      * Removes a person's calendar events before [deletePerson]. It is never part of that delete: it reads the named file
      * read-only, runs in the vault's scope under a timeout and answers with what it did.
      */
@@ -246,7 +258,7 @@ class AppContainer internal constructor(
     )
 
     /** Owner of the encrypted attachment files. Works while the database is closed; it needs only a key copy. */
-    val attachmentStore = AttachmentStore(storage, ::personKeyCopy, Build.VERSION.SDK_INT >= HEIF_API)
+    val attachmentStore = AttachmentStore(storage, ::personKeyCopy, Build.VERSION.SDK_INT >= HEIF_API, sync = storageSync)
 
     /** Picker results to import sources. */
     val contentImporter = ContentImporter(application.contentResolver)
@@ -306,6 +318,7 @@ class AppContainer internal constructor(
         { fileName, passphrase, guard -> medsiloDatabase(application, fileName, SupportOpenHelperFactory(passphrase), guard) },
         PrefsFileSync(File(application.dataDir, "shared_prefs"), CredentialKeys.FILE, storageSync)::sync,
         BiometricMasterWrap(KeystoreBiometricCipherSource()),
+        storageSync = storageSync,
     )
 
     fun isDatabaseOpen(): Boolean = database != null
@@ -346,15 +359,19 @@ class AppContainer internal constructor(
         }
     }
 
-    /** True when the person's key slot exists. A row without one is unavailable and can only be deleted. */
-    fun isAvailable(id: String): Boolean = keyring.hasPerson(id)
+    /**
+     * True when the person's key slot exists and their delete has not started. A row without a slot, or a person whose delete
+     * reached the key removal and was not finished, is unavailable and can only be deleted: a key removal that answered false
+     * may still have reached storage, so memory alone cannot say the key is safe.
+     */
+    fun isAvailable(id: String): Boolean = id !in deleting && keyring.hasPerson(id)
 
     /**
      * Adds a person while unlocked and the registry is readable: one commit holds the key slot and the row, then the file and
      * its directory are synced. The answer says why nothing was created: [PersonCreation.NameRefused] for the name alone,
-     * [PersonCreation.StorageFailed] for anything else. A failed step is undone, and only when that undo cannot be written
-     * either does the person stay (see [Keyring.addPerson]); the answer is still [PersonCreation.StorageFailed] then. The id is
-     * random and proven free of rows, key slots, database files and attachment directories.
+     * [PersonCreation.StorageFailed] for anything else. A failed commit leaves memory as it was and the store puts its old
+     * values back (see [Keyring.addPerson]); storage then holds the old or the new values, and the answer is
+     * [PersonCreation.StorageFailed]. The id is random and proven free of rows, key slots, database files and attachment directories.
      */
     @Synchronized
     fun createPerson(name: String): PersonCreation {
@@ -377,7 +394,8 @@ class AppContainer internal constructor(
     /**
      * Deletes a non-owner person while the registry is readable. Order matters so a crash leaves a visible, finishable row:
      * leave the person (which ends their session, and only theirs), join every coroutine that was working for them, drop the
-     * key slot and sync, remove reminder state, delete the files and check they are gone, then the registry row. Safe to
+     * key slot (durable), remove reminder state, delete the attachment files and the database files, sync the directories that held
+     * them, then the registry row. Safe to
      * repeat. The join runs outside the monitor, because a coroutine may be waiting in [personKeyCopy]. The open person's
      * own session is never touched.
      */
@@ -402,13 +420,22 @@ class AppContainer internal constructor(
     @Synchronized
     private fun finishDelete(id: String): Boolean = !isInUse(id) &&
         retiredFor(id).all { it.isCompleted } &&
+        markDeleting(id) &&
         listOf<Pair<PersonStep, () -> Boolean>>(
             PersonStep.KEY_REMOVED to { keyring.removePerson(id) },
             PersonStep.REMINDERS_REMOVED to { reminders.removePerson(id) },
             PersonStep.ATTACHMENTS_REMOVED to { attachmentStore.wipe(id) },
             PersonStep.DATABASE_REMOVED to { deleteDatabaseFiles(id) },
+            PersonStep.FILES_SYNCED to { databaseDirectory().let { !it.exists() || storageSync.directory(it) } },
             PersonStep.ROW_REMOVED to { peopleStore.remove(id) },
         ).all { (step, run) -> run().also { done -> if (done) afterStep(step) } }
+            .also { finished -> if (finished) deleting.remove(id) }
+
+    /** Pins [id] as unavailable from the key removal until the row is removed; always true so it can sit in the step chain. */
+    private fun markDeleting(id: String): Boolean {
+        deleting.add(id)
+        return true
+    }
 
     /**
      * True when [id] was opened again between leaving them and the key removal. Their files must not go from under a
@@ -443,8 +470,30 @@ class AppContainer internal constructor(
         val ready = peopleState() as? PeopleState.Ready
         val registered = ready?.takeUnless { installState().blocked }?.rows?.map { it.id }?.toSet()?.plus(PersonRegistry.DEFAULT_ID)
         bestEffort { attachmentStore.startupSweep(registered, keyring::hasPerson, System.currentTimeMillis()) }
+        bestEffort { sweepOrphanDatabases() }
         if (registered != null) reminders.pruneAsync(registered)
     }
+
+    /**
+     * Removes database files of a person who has no registry row and no key slot (a delete that lost its files to a power cut).
+     * Under the monitor of create and delete, and only when the registry reads cleanly and the app is not blocked. The owner,
+     * the selected person and the open person are never touched.
+     */
+    @Synchronized
+    private fun sweepOrphanDatabases() {
+        val ready = peopleState() as? PeopleState.Ready
+        if (ready == null || installState().blocked) return
+        val registered = ready.rows.map { it.id }.toSet() + PersonRegistry.DEFAULT_ID
+        val keep = setOf(personSelection.id, openVault?.personId)
+        val orphans = databaseDirectory().listFiles().orEmpty().mapNotNull { orphanDatabaseId(it.name) }.toSet()
+            .filter { it !in keep && PersonLeftovers.removable(it, registered, keyring::hasPerson) }
+        orphans.forEach { SQLiteDatabase.deleteDatabase(File(databaseDirectory(), PersonRegistry.fileName(it))) }
+        // Best effort: the sweep runs again at the next start.
+        if (orphans.isNotEmpty()) storageSync.directory(databaseDirectory())
+    }
+
+    /** The person id of a `medsilo-<16 hex>.db` file or one of its journals, or null for any other name. */
+    private fun orphanDatabaseId(name: String): String? = ORPHAN_DATABASE.matchEntire(name)?.groupValues?.get(1)
 
     /**
      * Deletes plaintext export files that are too old, on IO and best effort. It needs no key and no unlocked state, so it
@@ -473,7 +522,7 @@ class AppContainer internal constructor(
      */
     @Synchronized
     fun switchPerson(id: String): Boolean {
-        if (!PersonRegistry.contains(people(), id) || !keyring.hasPerson(id) || !recordsIntact(id)) return false
+        if (!PersonRegistry.contains(people(), id) || !isAvailable(id) || !recordsIntact(id)) return false
         if (id == personSelection.id) return database != null || !keyring.isOpen() || openOrClose()
         val previous = personSelection.id
         val wasOpen = database != null
@@ -519,7 +568,7 @@ class AppContainer internal constructor(
         check(!installState().blocked) { "This install is blocked." }
         val chosen = personSelection.id
         val candidates = (listOf(chosen, PersonRegistry.DEFAULT_ID) + people().map { it.id }).distinct()
-            .filter { keyring.hasPerson(it) && recordsIntact(it) }
+            .filter { isAvailable(it) && recordsIntact(it) }
         var failure: Exception? = null
         for (id in candidates) {
             personSelection.id = id
@@ -669,6 +718,7 @@ class AppContainer internal constructor(
         const val VAULT_PREFIX = "vault."
         val CREDENTIAL_SLOTS = setOf(Slots.PIN, Slots.RECOVERY, Slots.PEOPLE)
         val DATABASE_SUFFIXES = listOf("-journal", "-wal", "-shm")
+        val ORPHAN_DATABASE = Regex("medsilo-([0-9a-f]{16})\\.db(-journal|-wal|-shm)?")
         const val HEIF_API = Build.VERSION_CODES.P
     }
 }

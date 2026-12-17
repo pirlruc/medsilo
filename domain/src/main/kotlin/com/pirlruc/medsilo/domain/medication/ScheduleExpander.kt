@@ -78,11 +78,11 @@ object ScheduleExpander {
     }
 
     /**
-     * The first [limit] fires of [rules] strictly after [afterMs] in [zone], ordered by instant. Stops two local days
-     * after it has [limit] candidates, so a long schedule list is not expanded for the whole horizon.
+     * The first [count] fires of [rules] strictly after [afterMs] in [zone], ordered by instant. Stops two local days
+     * after it has [count] candidates, so a long schedule list is not expanded for the whole horizon.
      */
-    fun nextFires(rules: List<ScheduleRule>, afterMs: Long, zone: ZoneId, limit: Int): List<FireInstant> {
-        if (limit <= 0 || rules.isEmpty()) return emptyList()
+    fun nextFires(rules: List<ScheduleRule>, afterMs: Long, zone: ZoneId, count: Int): List<FireInstant> {
+        if (count <= 0 || rules.isEmpty()) return emptyList()
         val first = localDay(afterMs, zone) - SLACK_DAYS
         val out = ArrayList<FireInstant>()
         var stopDay = first + HORIZON_DAYS + 2 * SLACK_DAYS
@@ -94,10 +94,10 @@ object ScheduleExpander {
                     if (at > afterMs) out += FireInstant(slot, at)
                 }
             }
-            if (out.size >= limit && stopDay > day + SLACK_DAYS) stopDay = day + SLACK_DAYS
+            if (out.size >= count && stopDay > day + SLACK_DAYS) stopDay = day + SLACK_DAYS
             day++
         }
-        return out.sortedWith(ORDER).take(limit)
+        return out.sortedWith(ORDER).take(count)
     }
 
     private fun appliesOn(pattern: SchedulePattern, epochDay: Long): Boolean = when (pattern) {

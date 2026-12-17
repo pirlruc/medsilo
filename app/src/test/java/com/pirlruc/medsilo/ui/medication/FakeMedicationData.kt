@@ -1,10 +1,13 @@
 package com.pirlruc.medsilo.ui.medication
 
+import com.pirlruc.medsilo.data.AsNeededEntry
+import com.pirlruc.medsilo.data.AsNeededResult
 import com.pirlruc.medsilo.data.DeleteResult
 import com.pirlruc.medsilo.data.DoseHistoryEntry
 import com.pirlruc.medsilo.data.DoseLogResult
 import com.pirlruc.medsilo.data.MedicationSaveResult
 import com.pirlruc.medsilo.data.SlotEntry
+import com.pirlruc.medsilo.domain.medication.AsNeededDose
 import com.pirlruc.medsilo.domain.medication.DoseLog
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSchedule
@@ -15,6 +18,7 @@ import com.pirlruc.medsilo.domain.medication.RefillEstimate
 import com.pirlruc.medsilo.domain.medication.RefillMath
 import com.pirlruc.medsilo.domain.medication.ScheduleExpander
 import com.pirlruc.medsilo.domain.medication.StockEvent
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
@@ -24,6 +28,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+
+/** One `logAsNeeded` call as the fake saw it. */
+internal data class AsNeededCall(val medicationId: String, val takenAtMs: Long, val units: BigDecimal?, val zone: ZoneId)
 
 /**
  * In-memory [MedicationData] with switches for every outcome the screens handle. Slots and refill estimates come from
@@ -37,11 +44,15 @@ internal class FakeMedicationData(private val now: () -> Instant = { MedSamples.
     val logCalls = mutableListOf<Pair<DoseSlot, DoseOutcome>>()
     val ended = mutableListOf<Pair<String, Long>>()
     val deleted = mutableListOf<String>()
+    val asNeededCalls = mutableListOf<AsNeededCall>()
+    val removed = mutableListOf<String>()
 
     /** Forced results; null runs the in-memory behaviour. */
     var saveResult: MedicationSaveResult? = null
     var deleteResult: DeleteResult? = null
     var logResult: DoseLogResult? = null
+    var asNeededResult: AsNeededResult? = null
+    var removeResult: DeleteResult? = null
     var failRead: Throwable? = null
     var failWrite: Throwable? = null
 
@@ -84,7 +95,7 @@ internal class FakeMedicationData(private val now: () -> Instant = { MedSamples.
     override fun observeSlots(day: Long, zone: ZoneId): Flow<List<SlotEntry>> = guardedFlow(
         combine(medications, schedules, logs) { meds, plans, rows ->
             val active = meds.filter { !it.archived && !it.asNeeded }.associateBy { it.id }
-            val outcomes = rows.associate { it.log.slot to it.log.outcome }
+            val outcomes = rows.filterIsInstance<DoseHistoryEntry.Planned>().associate { it.log.slot to it.log.outcome }
             plans.flatMap { plan ->
                 val med = active[plan.medicationId] ?: return@flatMap emptyList()
                 ScheduleExpander.slotsOn(plan.rule(), day).map { slot ->
@@ -102,9 +113,33 @@ internal class FakeMedicationData(private val now: () -> Instant = { MedSamples.
 
     override fun observeHistory(medicationId: String): Flow<List<DoseHistoryEntry>> = guardedFlow(
         logs.map { rows ->
-            rows.filter { it.log.medicationId == medicationId }.sortedWith(compareByDescending<DoseHistoryEntry> { it.log.slot.epochDay }.thenByDescending { it.log.slot.minute })
+            rows.filter { medicationOf(it) == medicationId }.sortedWith(compareByDescending<DoseHistoryEntry> { dayOf(it) }.thenByDescending { minuteOf(it) })
         },
     )
+
+    override fun observeAsNeededDay(day: Long): Flow<List<AsNeededEntry>> = guardedFlow(
+        combine(medications, logs) { meds, rows ->
+            val doses = rows.filterIsInstance<DoseHistoryEntry.AsNeeded>().map { it.dose }.filter { it.localDay() == day }
+            meds.filter { it.asNeeded && !it.archived }.map { med ->
+                AsNeededEntry(med.id, med.label, med.doseUnitsText, doses.filter { it.medicationId == med.id }.sortedByDescending { it.takenAtMs })
+            }
+        },
+    )
+
+    private fun medicationOf(entry: DoseHistoryEntry) = when (entry) {
+        is DoseHistoryEntry.Planned -> entry.log.medicationId
+        is DoseHistoryEntry.AsNeeded -> entry.dose.medicationId
+    }
+
+    private fun dayOf(entry: DoseHistoryEntry) = when (entry) {
+        is DoseHistoryEntry.Planned -> entry.log.slot.epochDay
+        is DoseHistoryEntry.AsNeeded -> entry.dose.localDay()
+    }
+
+    private fun minuteOf(entry: DoseHistoryEntry) = when (entry) {
+        is DoseHistoryEntry.Planned -> entry.log.slot.minute
+        is DoseHistoryEntry.AsNeeded -> entry.dose.localMinute()
+    }
 
     private suspend fun write() {
         gate?.await()
@@ -156,8 +191,25 @@ internal class FakeMedicationData(private val now: () -> Instant = { MedSamples.
         val plan = schedules.value.first { it.id == slot.scheduleId }
         val id = "00000000-0000-4000-8000-%012x".format(0xd00 + logCalls.size)
         val log = DoseLog(id, plan.medicationId, slot, outcome, now().toEpochMilli(), zone.id, ScheduleExpander.resolve(slot, zone))
-        logs.value = logs.value.filterNot { it.log.slot == slot } + DoseHistoryEntry(log, fromReminder = false)
+        logs.value = logs.value.filterNot { it is DoseHistoryEntry.Planned && it.log.slot == slot } + DoseHistoryEntry.Planned(log, fromReminder = false)
         return DoseLogResult.Logged(MergeDecision.INSERT)
+    }
+
+    override suspend fun logAsNeeded(medicationId: String, takenAtMs: Long, units: BigDecimal?, zone: ZoneId): AsNeededResult {
+        write()
+        asNeededCalls += AsNeededCall(medicationId, takenAtMs, units, zone)
+        asNeededResult?.let { return it }
+        val id = "00000000-0000-4000-8000-%012x".format(0xe00 + asNeededCalls.size)
+        logs.value = logs.value + DoseHistoryEntry.AsNeeded(AsNeededDose(id, medicationId, takenAtMs, zone.id, units, now().toEpochMilli()))
+        return AsNeededResult.Logged(id)
+    }
+
+    override suspend fun removeAsNeeded(id: String): DeleteResult {
+        write()
+        removed += id
+        removeResult?.let { return it }
+        logs.value = logs.value.filterNot { it is DoseHistoryEntry.AsNeeded && it.id == id }
+        return DeleteResult.Deleted
     }
 
     override fun onVaultClosed(action: () -> Unit): DisposableHandle {

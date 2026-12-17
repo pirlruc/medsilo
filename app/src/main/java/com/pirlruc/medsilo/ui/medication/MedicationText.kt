@@ -37,6 +37,7 @@ class MedicationEditNavigation(
     val stock: () -> Unit,
     val history: () -> Unit,
     val back: () -> Unit,
+    val logDose: () -> Unit,
 )
 
 /**
@@ -87,6 +88,15 @@ object MedicationTags {
     const val HISTORY = "history_list"
     const val HISTORY_EMPTY = "history_empty"
 
+    const val PRN_LOG = "prn_log"
+    const val PRN_DAY_TODAY = "prn_day_today"
+    const val PRN_DAY_YESTERDAY = "prn_day_yesterday"
+    const val PRN_TIME = "prn_time"
+    const val PRN_AMOUNT = "prn_amount"
+    const val PRN_SAVE = "prn_save"
+    const val PRN_ISSUES = "prn_issues"
+    const val PRN_LOG_OPEN = "med_prn_log_open"
+
     const val STOCK = "stock_screen"
     const val AMOUNT = "stock_amount"
     const val STOCK_SAVE = "stock_save"
@@ -113,6 +123,16 @@ object MedicationTags {
     fun status(slot: DoseSlot): String = "today_status_${slot.scheduleId}_${slot.minute}"
 
     fun historyRow(logId: String): String = "history_row_$logId"
+
+    fun prnCard(medicationId: String): String = "today_prn_$medicationId"
+
+    fun prnLogDose(medicationId: String): String = "today_prn_log_$medicationId"
+
+    fun prnNone(medicationId: String): String = "today_prn_none_$medicationId"
+
+    fun prnTime(doseId: String): String = "today_prn_time_$doseId"
+
+    fun historyRemove(doseId: String): String = "history_remove_$doseId"
 
     fun stockKind(kind: StockEventKind): String = "stock_kind_${kind.name.lowercase()}"
 
@@ -171,6 +191,14 @@ object MedicationText {
         MedicationMessage.LOG_LOCKED -> R.string.med_log_locked
         MedicationMessage.LOG_FAILED -> R.string.med_log_failed
         MedicationMessage.STOCK_SAVED -> R.string.med_stock_saved
+        MedicationMessage.REMOVE_LOCKED -> R.string.med_prn_remove_locked
+        MedicationMessage.REMOVE_FAILED -> R.string.med_prn_remove_failed
+    }
+
+    /** The messages for what is wrong with an as-needed dose: its time and its amount, in that order. */
+    fun asNeededIssues(issues: Set<MedicationIssue>): List<Int> = buildList {
+        if (MedicationIssue.TIME_INVALID in issues) add(R.string.med_prn_issue_time)
+        if (MedicationIssue.UNITS_INVALID in issues) add(R.string.med_prn_issue_amount)
     }
 
     /** The distinct messages for [issues], in a stable order. */
@@ -191,4 +219,4 @@ object MedicationText {
 }
 
 /** A fixed message after a write did not go through, or after a stock entry was added. */
-enum class MedicationMessage { NOT_FOUND, LOCKED, FAILED, LOG_NOT_FOUND, LOG_LOCKED, LOG_FAILED, STOCK_SAVED }
+enum class MedicationMessage { NOT_FOUND, LOCKED, FAILED, LOG_NOT_FOUND, LOG_LOCKED, LOG_FAILED, STOCK_SAVED, REMOVE_LOCKED, REMOVE_FAILED }

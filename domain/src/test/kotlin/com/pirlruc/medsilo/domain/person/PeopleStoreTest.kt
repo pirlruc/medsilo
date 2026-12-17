@@ -23,8 +23,6 @@ private class FakeSlots : SlotStore {
     }
 
     override fun names(): Set<String> = slots.keys.toSet()
-
-    override fun sync(): Boolean = true
 }
 
 class PeopleStoreTest {

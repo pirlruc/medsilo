@@ -4,6 +4,7 @@ package com.pirlruc.medsilo.ui.lock
 class SecurityActions(
     val onToggleBiometric: () -> Unit,
     val onRotateRecovery: () -> Unit,
+    val onRetryRotate: () -> Unit,
     val onChangePin: () -> Unit,
     val onDismissRecovery: () -> Unit,
     val onConfirm: () -> Unit,

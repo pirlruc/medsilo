@@ -31,6 +31,7 @@ internal fun MedicationRouteContent(
         RecordsRoute.ReminderSettings -> ReminderSettingsRoute(reminders.access, reminders.externalUi, nav.back)
         is RecordsRoute.DoseHistory -> HistoryRoute(data, route.medicationId, nav.back)
         is RecordsRoute.Stock -> StockRoute(data, route.medicationId, nav.back)
+        is RecordsRoute.AsNeededLog -> AsNeededLogRoute(data, route.medicationId, nav.back)
     }
 }
 
@@ -67,6 +68,7 @@ private fun EditRoute(data: MedicationData, medicationId: String?, nav: Medicati
         stock = { nav.push(RecordsRoute.Stock(id)) },
         history = { nav.push(RecordsRoute.DoseHistory(id)) },
         back = nav.back,
+        logDose = { nav.push(RecordsRoute.AsNeededLog(id)) },
     )
     MedicationEditScreen(state, isNew = medicationId == null, onEvent = model::onEvent, navigation = navigation)
 }
@@ -86,14 +88,21 @@ private fun TodayRoute(data: MedicationData, access: ReminderAccessPort, nav: Me
     val model: TodayViewModel = viewModel(factory = viewModelFactory { initializer { TodayViewModel(data) } })
     val state by model.state.collectAsStateWithLifecycle()
     val attention = rememberReminderAccess(access).needsAttention
-    TodayScreen(state, model::onEvent, nav.back, reminderNote = attention, onReminders = { nav.push(RecordsRoute.ReminderSettings) })
+    TodayScreen(
+        state,
+        model::onEvent,
+        nav.back,
+        reminderNote = attention,
+        onReminders = { nav.push(RecordsRoute.ReminderSettings) },
+        onLogDose = { nav.push(RecordsRoute.AsNeededLog(it)) },
+    )
 }
 
 @Composable
 private fun HistoryRoute(data: MedicationData, medicationId: String, onBack: () -> Unit) {
     val model: DoseHistoryViewModel = viewModel(factory = viewModelFactory { initializer { DoseHistoryViewModel(medicationId, data) } })
     val state by model.state.collectAsStateWithLifecycle()
-    DoseHistoryScreen(state, model::retry, onBack)
+    DoseHistoryScreen(state, model::onEvent, onBack)
 }
 
 @Composable
@@ -101,4 +110,12 @@ private fun StockRoute(data: MedicationData, medicationId: String, onBack: () ->
     val model: StockViewModel = viewModel(factory = viewModelFactory { initializer { StockViewModel(medicationId, data) } })
     val state by model.state.collectAsStateWithLifecycle()
     StockScreen(state, model::onEvent, onBack)
+}
+
+@Composable
+private fun AsNeededLogRoute(data: MedicationData, medicationId: String, onBack: () -> Unit) {
+    val model: AsNeededLogViewModel = viewModel(factory = viewModelFactory { initializer { AsNeededLogViewModel(medicationId, data) } })
+    val state by model.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state) { if (state == AsNeededLogUiState.Saved) onBack() }
+    AsNeededLogScreen(state, model::onEvent, onBack)
 }

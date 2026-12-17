@@ -26,6 +26,53 @@ class PrefsSlotStoreTest {
 
     private fun prefs() = SecurePreferences.open(context, name, aead)
 
+    /** A new platform instance over the credentials file, as after a restart: it reads the file, not the cached memory. */
+    private fun onDisk(): android.content.SharedPreferences {
+        val credentials = java.io.File(context.dataDir, "shared_prefs/$name.xml")
+        val impl = Class.forName("android.app.SharedPreferencesImpl")
+        val constructor = impl.getDeclaredConstructor(java.io.File::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
+        return constructor.newInstance(credentials, android.content.Context.MODE_PRIVATE) as android.content.SharedPreferences
+    }
+
+    @Test
+    fun commitsAreSerializedSoARollbackCannotPutBackValuesAnotherCommitCaptured() {
+        val syncs = java.util.concurrent.atomic.AtomicInteger()
+        val firstInside = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val secondRan = java.util.concurrent.atomic.AtomicBoolean(false)
+        val store = PrefsSlotStore(prefs()) {
+            if (syncs.incrementAndGet() == 1) {
+                firstInside.countDown()
+                release.await()
+            } else {
+                secondRan.set(true)
+            }
+            true
+        }
+        val first = Thread { store.commit(mapOf("a" to byteArrayOf(1))) }
+        val second = Thread { store.commit(mapOf("b" to byteArrayOf(2))) }
+        first.start()
+        firstInside.await()
+        second.start()
+        // Wait without sleeping until the second thread is parked on the store's monitor, or finished (no lock).
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (second.state != Thread.State.BLOCKED && second.state != Thread.State.TERMINATED && System.nanoTime() < deadline) Thread.onSpinWait()
+        val blocked = second.state == Thread.State.BLOCKED
+        val ranInside = secondRan.get()
+        release.countDown()
+        first.join()
+        second.join()
+        assertTrue("the second commit must wait for the first", blocked && !ranInside)
+        assertTrue(store.present("a") && store.present("b"))
+    }
+
+    @Test
+    fun aPlainPreferencesFileIsNeverWrittenBecauseItCannotRollBack() {
+        val plain = context.getSharedPreferences("plain2_$name", android.content.Context.MODE_PRIVATE)
+        assertTrue(runCatching { PrefsSlotStore(plain) { true }.commit(mapOf("a" to byteArrayOf(1))) }.exceptionOrNull() is IllegalStateException)
+        assertFalse(plain.contains("a"))
+    }
+
     @Test
     fun commitWritesAndRemovesSlotsTogether() {
         val store = PrefsSlotStore(prefs()) { true }
@@ -77,12 +124,70 @@ class PrefsSlotStoreTest {
     }
 
     @Test
-    fun syncAsksTheStorageAndReportsItsAnswer() {
-        var answer = true
-        val store = PrefsSlotStore(prefs()) { answer }
-        assertTrue(store.sync())
-        answer = false
-        assertFalse(store.sync())
+    fun everyCommitSyncsTheFileThenTheDirectoryOnceAfterTheWrite() {
+        val events = mutableListOf<String>()
+        val store = PrefsSlotStore(prefs()) {
+            events += "sync:" + (prefs().getString("a", null) != null)
+            true
+        }
+        assertTrue(store.commit(mapOf("a" to byteArrayOf(1))))
+        assertTrue(store.commit(mapOf("a" to null)))
+        assertEquals(listOf("sync:true", "sync:false"), events)
+    }
+
+    @Test
+    fun aFailedSyncAnswersFalseAndPutsTheOldValuesBack() {
+        var syncOk = true
+        val store = PrefsSlotStore(prefs()) { syncOk }
+        assertTrue(store.commit(mapOf("keep" to byteArrayOf(1), "drop" to byteArrayOf(2))))
+        syncOk = false
+        assertFalse(store.commit(mapOf("keep" to byteArrayOf(9), "drop" to null, "new" to byteArrayOf(3))))
+        assertArrayEquals(byteArrayOf(1), store.read("keep"))
+        assertArrayEquals(byteArrayOf(2), store.read("drop"))
+        assertFalse(store.present("new"))
+        assertEquals(setOf("keep", "drop"), store.names())
+        // The file on disk holds the old values too, not only memory: a new platform instance reads it.
+        assertEquals(setOf("keep", "drop"), onDisk().all.keys)
+        syncOk = true
+        assertTrue(store.commit(mapOf("new" to byteArrayOf(3))))
+    }
+
+    @Test
+    fun aFailedSyncKeepsAnUnreadableSlotByteForByte() {
+        PrefsSlotStore(prefs()) { true }.commit(mapOf("lock.pin" to byteArrayOf(7, 7, 7), "other" to byteArrayOf(1)))
+        val raw = context.getSharedPreferences(name, android.content.Context.MODE_PRIVATE)
+        val sealed = raw.getString("lock.pin", null)
+        val other = AesGcmAead(KeyGenerator.getInstance("AES").apply { init(256) }.generateKey())
+        val wrongKey = PrefsSlotStore(SecurePreferences.open(context, name, other)) { false }
+        assertNull(wrongKey.read("lock.pin"))
+        assertFalse(wrongKey.commit(mapOf("lock.pin" to byteArrayOf(1), "other" to null)))
+        assertEquals(sealed, raw.getString("lock.pin", null))
+        assertTrue(wrongKey.present("lock.pin"))
+        assertTrue(wrongKey.present("other"))
+    }
+
+    @Test
+    fun aFailedSyncPutsAClearedFileBack() {
+        val sealed = prefs()
+        sealed.edit().putString("a", "1").putString("b", "2").commit()
+        assertFalse((sealed.edit().clear().putString("c", "3") as DurableEditor).commitDurably { false })
+        assertEquals("1", sealed.getString("a", null))
+        assertEquals("2", sealed.getString("b", null))
+        assertNull(sealed.getString("c", null))
+    }
+
+    @Test
+    fun theBackupFileWinsAtReopenSoAWholeOlderStateComesBack() {
+        val credentials = java.io.File(context.dataDir, "shared_prefs/$name.xml")
+        val store = PrefsSlotStore(prefs()) { true }
+        assertTrue(store.commit(mapOf("a" to byteArrayOf(1))))
+        val stateA = credentials.readBytes()
+        assertTrue(store.commit(mapOf("a" to byteArrayOf(2))))
+        java.io.File(credentials.path + ".bak").writeBytes(stateA)
+        // A new platform instance over the same path, as after a restart, loads the backup and drops the file that replaced it.
+        val reopened = onDisk()
+        val read = PrefsSlotStore(KeystoreAesGcmPreferences(reopened, aead)) { true }.read("a")
+        assertArrayEquals(byteArrayOf(1), read)
     }
 
     @Test

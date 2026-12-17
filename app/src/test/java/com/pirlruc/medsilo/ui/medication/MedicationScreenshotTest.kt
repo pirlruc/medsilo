@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.pirlruc.medsilo.data.AsNeededEntry
 import com.pirlruc.medsilo.data.SlotEntry
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSlot
@@ -48,7 +49,7 @@ class MedicationScreenshotTest {
     }
 
     private val listNavigation = MedicationListNavigation({}, {}, {}, {}, {})
-    private val editNavigation = MedicationEditNavigation({}, {}, {}, {})
+    private val editNavigation = MedicationEditNavigation({}, {}, {}, {}, {})
 
     private fun entry(minute: Int, label: String, outcome: DoseOutcome?, schedule: String = MedSamples.SCHED_A) = SlotEntry(DoseSlot(schedule, today, minute), MedSamples.MED_A, label, "tablets", BigDecimal.ONE, 0, outcome)
 
@@ -136,4 +137,78 @@ class MedicationScreenshotTest {
 
     @Test
     fun closed() = snap("medication_closed") { TodayScreen(TodayUiState.Closed, {}, {}) }
+
+    private val prnEntries = { count: Int ->
+        listOf(
+            AsNeededEntry(
+                MedSamples.MED_PRN,
+                "Test drops C",
+                "drops",
+                listOf(
+                    MedSamples.prnDose(0xe1, today, 14 * 60 + 5, "1"),
+                    MedSamples.prnDose(0xe2, today, 11 * 60),
+                    MedSamples.prnDose(0xe3, today, 8 * 60 + 30, "2"),
+                ).take(count),
+            ),
+        )
+    }
+
+    private fun todayPrn(count: Int, withSlots: Boolean = true) = @Composable {
+        TodayScreen(TodayUiState.Open(today, Load.Ready(if (withSlots) slots else emptyList()), asNeeded = Load.Ready(prnEntries(count))), {}, {})
+    }
+
+    @Test
+    fun todayAsNeededNone() = snap("medication_today_prn_none", content = todayPrn(0))
+
+    @Test
+    fun todayAsNeededOne() = snap("medication_today_prn_one", content = todayPrn(1))
+
+    @Test
+    fun todayAsNeededThree() = snap("medication_today_prn_three", content = todayPrn(3))
+
+    @Test
+    fun todayAsNeededOnlyDark() = snap("medication_today_prn_empty_dark", dark = true, content = todayPrn(1, withSlots = false))
+
+    @Test
+    fun todayAsNeededLargeFont() = snap("medication_today_prn_large_font", fontScale = 2f, content = todayPrn(3))
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun todayAsNeededPortuguese() = snap("medication_today_prn_pt", content = todayPrn(3))
+
+    private fun logScreen(form: AsNeededForm, issues: Set<com.pirlruc.medsilo.domain.medication.MedicationIssue> = emptySet()) = @Composable {
+        AsNeededLogScreen(AsNeededLogUiState.Open(MedSamples.prn, form, issues), {}, {})
+    }
+
+    @Test
+    fun logDose() = snap("medication_prn_log", content = logScreen(AsNeededForm(minute = 14 * 60 + 5)))
+
+    @Test
+    fun logDoseDark() = snap("medication_prn_log_dark", dark = true, content = logScreen(AsNeededForm(DayChoice.YESTERDAY, 21 * 60, "1.5")))
+
+    @Test
+    fun logDoseLargeFont() = snap("medication_prn_log_large_font", fontScale = 2f, content = logScreen(AsNeededForm(minute = 14 * 60 + 5)))
+
+    @Test
+    fun logDoseIssuesPortuguese() = snap(
+        "medication_prn_log_issues_pt",
+        content = logScreen(
+            AsNeededForm(minute = 14 * 60, amount = "0", showIssues = true),
+            setOf(com.pirlruc.medsilo.domain.medication.MedicationIssue.TIME_INVALID, com.pirlruc.medsilo.domain.medication.MedicationIssue.UNITS_INVALID),
+        ),
+    )
+
+    private fun historyPrn() = @Composable {
+        val entries = listOf(
+            MedSamples.prnEntry(0xe1, today, 14 * 60 + 5, "1"),
+            MedSamples.prnEntry(0xe2, today, 9 * 60),
+        )
+        DoseHistoryScreen(DoseHistoryUiState.Open(Load.Ready(HistoryView(MedSamples.prn, entries))), {}, {})
+    }
+
+    @Test
+    fun historyAsNeeded() = snap("medication_history_prn", content = historyPrn())
+
+    @Test
+    fun historyAsNeededLargeFont() = snap("medication_history_prn_large_font", fontScale = 2f, content = historyPrn())
 }

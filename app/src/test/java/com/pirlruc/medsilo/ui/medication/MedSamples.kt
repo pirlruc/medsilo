@@ -1,6 +1,7 @@
 package com.pirlruc.medsilo.ui.medication
 
 import com.pirlruc.medsilo.data.DoseHistoryEntry
+import com.pirlruc.medsilo.domain.medication.AsNeededDose
 import com.pirlruc.medsilo.domain.medication.DoseLog
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSchedule
@@ -49,5 +50,13 @@ internal object MedSamples {
 
     fun count(units: String, id: Int = 0xc1, med: String = MED_A, kind: StockEventKind = StockEventKind.BASELINE, atMs: Long = NOW.toEpochMilli() - 3_600_000) = StockEvent(uuid(id), med, kind, BigDecimal(units), atMs)
 
-    fun log(id: Int, day: Long, minute: Int, outcome: DoseOutcome, fromReminder: Boolean = false, schedule: String = SCHED_A, med: String = MED_A) = DoseHistoryEntry(DoseLog(uuid(id), med, DoseSlot(schedule, day, minute), outcome, NOW.toEpochMilli(), "UTC", 0), fromReminder)
+    fun log(id: Int, day: Long, minute: Int, outcome: DoseOutcome, fromReminder: Boolean = false, schedule: String = SCHED_A, med: String = MED_A) = DoseHistoryEntry.Planned(
+        DoseLog(uuid(id), med, DoseSlot(schedule, day, minute), outcome, NOW.toEpochMilli(), "UTC", 0),
+        fromReminder,
+    )
+
+    /** An as-needed dose taken on local [day] of [ZONE] at [minute], with an optional amount. */
+    fun prnDose(id: Int, day: Long, minute: Int, units: String? = null, med: String = MED_PRN) = AsNeededDose(uuid(id), med, ScheduleExpander.resolve(DoseSlot("", day, minute), ZONE), ZONE.id, units?.let(::BigDecimal), NOW.toEpochMilli())
+
+    fun prnEntry(id: Int, day: Long, minute: Int, units: String? = null, med: String = MED_PRN) = DoseHistoryEntry.AsNeeded(prnDose(id, day, minute, units, med))
 }

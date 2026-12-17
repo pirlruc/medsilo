@@ -23,16 +23,13 @@ interface SlotStore {
     fun present(slot: String): Boolean
 
     /**
-     * Apply every change in one durable write; a null value removes the slot. False when the write failed, and then
-     * [read] and [present] answer as they did before the call.
+     * Apply every change in one durable write; a null value removes the slot. True only after the file and its directory are
+     * on storage. On false, [read] and [present] answer as before the call, and storage holds either the old or the new values.
      */
     fun commit(changes: Map<String, ByteArray?>): Boolean
 
     /** Every slot name, readable or not. Decrypts nothing. */
     fun names(): Set<String>
-
-    /** Forces earlier commits to storage: the file, then its directory. False when that failed. */
-    fun sync(): Boolean
 }
 
 /** Wall clock, elapsed realtime, and boot count at one instant. */

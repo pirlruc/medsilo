@@ -145,7 +145,7 @@ class MedicationHostTest {
 
         clickInList(MedicationTags.row(med.id))
         click(MedicationTags.HISTORY_OPEN)
-        waitFor(MedicationTags.historyRow(data.logs.value.single().log.id))
+        waitFor(MedicationTags.historyRow(data.logs.value.single().id))
         clickInList(RecordsTags.BACK)
 
         click(MedicationTags.STOCK_OPEN)

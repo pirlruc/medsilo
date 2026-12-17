@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-17
+
+### Added
+
+- Log a dose of an as-needed medicine (MS-072-T1) from Today or from the medicine screen: today or yesterday, at a time you choose, with an optional amount. Today lists the times of today's as-needed doses, without totals or counts. The history shows each as-needed dose with a Remove button and a confirmation. Logging or removing an as-needed dose does not change the stock count.
+
+### Changed
+
+- PIN, recovery code, biometric and wrong-attempt changes are written to storage and synced before MedSilo says they worked (MS-072-T3). If such a write fails, MedSilo stops instead of guessing, and the count of wrong PIN attempts can never go down after a power cut.
+- When a new recovery code cannot be saved for sure, MedSilo still shows it and asks you to keep both the old and the new code; "Try again" saves the same code again.
+- Deleting a person syncs the removed files before the person leaves the list, and a person whose delete has started cannot be opened until the delete is finished (MS-072-T2). At start, MedSilo removes database files left behind by an earlier delete that was cut short.
+- Importing a file syncs its folder before the record is saved, so a power cut cannot leave a record that points to a missing file (MS-072-T4).
+
 ## [0.6.0] - 2026-12-17
 
 ### Added

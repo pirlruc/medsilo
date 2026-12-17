@@ -204,4 +204,12 @@ class MedicationMigrationTest {
             "reminders_enabled INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(id))"
         failedMigrationRollsBack("v4-invalid", nullableKey, IllegalStateException::class.java)
     }
+
+    @Test
+    fun theDatabaseStaysAtVersionSixWithNoSeventhSchema() {
+        val directory = File("schemas/com.pirlruc.medsilo.data.local.MedsiloDatabase")
+        assertTrue(File(directory, "6.json").isFile)
+        assertTrue(!File(directory, "7.json").exists())
+        assertEquals(6, directory.listFiles()!!.maxOf { it.nameWithoutExtension.toInt() })
+    }
 }

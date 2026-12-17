@@ -2,6 +2,7 @@ package com.pirlruc.medsilo.domain.medication
 
 import java.math.BigDecimal
 import java.time.DateTimeException
+import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 
@@ -87,6 +88,20 @@ object MedicationValidator {
         return issues
     }
 
+    /**
+     * Problems with [d] at [nowMs]: the instant is not in the future (a minute of clock slack) and not before the start
+     * of the previous local day in the dose's own zone; [AsNeededDose.units] is null or above 0 and up to [MAX_UNITS].
+     */
+    fun check(d: AsNeededDose, nowMs: Long): Set<MedicationIssue> {
+        val issues = mutableSetOf<MedicationIssue>()
+        if (!isUuid(d.id)) issues += MedicationIssue.ID_INVALID
+        if (!isUuid(d.medicationId)) issues += MedicationIssue.MEDICATION_ID_INVALID
+        if (!zoneValid(d.zoneId)) issues += MedicationIssue.ZONE_INVALID
+        if (d.loggedAtMs < 0 || !takenAtValid(d, nowMs)) issues += MedicationIssue.TIME_INVALID
+        if (d.units != null && (d.units.signum() <= 0 || !units(d.units, MAX_UNITS))) issues += MedicationIssue.UNITS_INVALID
+        return issues
+    }
+
     /** Problems with [e]. A baseline is zero or more, a refill is above zero, an adjustment is not zero. */
     fun check(e: StockEvent): Set<MedicationIssue> {
         val issues = mutableSetOf<MedicationIssue>()
@@ -118,6 +133,14 @@ object MedicationValidator {
             false
         }
 
+    private fun takenAtValid(d: AsNeededDose, nowMs: Long): Boolean {
+        if (d.takenAtMs < 0 || d.takenAtMs > nowMs + FUTURE_SLACK_MS) return false
+        if (!zoneValid(d.zoneId)) return true
+        val zone = ZoneId.of(d.zoneId)
+        val previousDay = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().minusDays(1)
+        return d.takenAtMs >= previousDay.atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+
     private fun timesValid(times: List<Int>): Boolean =
         times.size in 1..MAX_TIMES && times.all { it in 0 until MINUTES_PER_DAY } && times == times.distinct().sorted()
 
@@ -133,4 +156,5 @@ object MedicationValidator {
     private fun units(value: BigDecimal, max: BigDecimal): Boolean = value.stripTrailingZeros().scale() <= UNIT_SCALE && value.abs() <= max
 
     private const val MAX_ZONE_ID = 64
+    private const val FUTURE_SLACK_MS = 60_000L
 }

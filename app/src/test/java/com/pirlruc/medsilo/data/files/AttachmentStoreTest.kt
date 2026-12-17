@@ -28,6 +28,17 @@ class AttachmentStoreTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    private val events = mutableListOf<String>()
+    private var failing: File? = null
+    private val recorder = object : com.pirlruc.medsilo.data.security.StorageSync {
+        override fun file(file: File): Boolean = true
+
+        override fun directory(directory: File): Boolean {
+            events += directory.name
+            return directory != failing
+        }
+    }
+
     private val ids = ArrayDeque<String>()
     private var keyAvailable = true
     private var free = Long.MAX_VALUE
@@ -43,6 +54,7 @@ class AttachmentStoreTest {
             freeSpace = { free },
             maxPlain = limit,
             newId = { ids.removeFirst() },
+            sync = recorder,
         )
     }
 
@@ -53,6 +65,48 @@ class AttachmentStoreTest {
     private fun names(p: String = "default") = FileFixtures.files(person(p))
 
     private fun import(source: ImportSource, p: String = "default", commit: suspend (StoredFile) -> Unit = {}): ImportOutcome<Unit> = runBlocking { store.import(p, source, commit) }
+
+    @Test
+    fun wipeSyncsThePersonFolderThenTheRootAndAFailedRootSyncAnswersFalse() {
+        FileFixtures.write(File(person("p1"), "a.bin"), "x")
+        assertTrue(store.wipe("p1"))
+        assertEquals(listOf("p1", "attachments"), events)
+        assertFalse(person("p1").exists())
+        FileFixtures.write(File(person("p2"), "a.bin"), "x")
+        failing = dirs.attachments
+        assertFalse(store.wipe("p2"))
+        failing = null
+        assertTrue(store.wipe("p2"))
+        assertTrue(store.wipe("nobody"))
+    }
+
+    @Test
+    fun importSyncsTheFolderBeforeTheCommitAndAFailedSyncLeavesNoFile() {
+        ids += id(1)
+        var committed = false
+        val outcome = import(ImportSource(null, "a.pdf") { FileFixtures.pdf().inputStream() }) { committed = events.isNotEmpty() }
+        assertTrue(outcome is ImportOutcome.Imported)
+        assertTrue(committed)
+        assertEquals(listOf("default", "attachments", folder.root.name), events)
+        ids += id(2)
+        failing = person("default")
+        var ran = false
+        val failed = import(ImportSource(null, "b.pdf") { FileFixtures.pdf().inputStream() }) { ran = true }
+        assertEquals(ImportFailure.UNREADABLE, (failed as ImportOutcome.Failed).reason)
+        assertFalse(ran)
+        assertEquals(listOf(id(1) + ".bin"), names())
+    }
+
+    @Test
+    fun anImportAfterARefusedOneStillSyncsTheFolderAndItsParents() {
+        ids += id(2)
+        val refused = import(ImportSource(null, "a.txt") { "plain text".byteInputStream() })
+        assertTrue(refused is ImportOutcome.Failed)
+        events.clear()
+        ids += id(1)
+        assertTrue(import(ImportSource(null, "a.pdf") { FileFixtures.pdf().inputStream() }) is ImportOutcome.Imported<*>)
+        assertEquals(listOf("default", "attachments", folder.root.name), events)
+    }
 
     @Test
     fun importWritesOneBinAndCommitsUnderTheSameLock() {

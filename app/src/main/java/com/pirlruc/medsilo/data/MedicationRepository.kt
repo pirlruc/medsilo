@@ -1,7 +1,9 @@
 package com.pirlruc.medsilo.data
 
+import com.pirlruc.medsilo.data.local.DoseLogEntity
 import com.pirlruc.medsilo.data.local.MedicationMapper
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
+import com.pirlruc.medsilo.domain.medication.AsNeededDose
 import com.pirlruc.medsilo.domain.medication.DoseLog
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSchedule
@@ -19,6 +21,7 @@ import com.pirlruc.medsilo.domain.reminder.PersonRules
 import com.pirlruc.medsilo.domain.reminder.RefillInstant
 import com.pirlruc.medsilo.domain.reminder.ReminderLimits
 import com.pirlruc.medsilo.domain.reminder.ReminderReconciler
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -100,13 +103,28 @@ class MedicationRepository internal constructor(
     }
 
     /**
-     * The recorded outcomes of [medicationId], newest planned dose first, at most [MAX_HISTORY]. Rows without a schedule
-     * (PRN) have no domain type yet and are left out.
+     * The recorded outcomes of [medicationId], newest first (planned doses by their slot, as-needed doses by the local
+     * time taken), at most [MAX_HISTORY].
      */
     fun observeHistory(medicationId: String): Flow<List<DoseHistoryEntry>> =
-        logs.observeForMedication(medicationId, MAX_HISTORY).map { rows ->
-            rows.mapNotNull { row ->
-                MedicationMapper.toDomain(row)?.let { DoseHistoryEntry(it, row.source == MedicationMapper.SOURCE_NOTIFICATION) }
+        logs.observeForMedication(medicationId, MAX_HISTORY).map { rows -> rows.mapNotNull(::historyEntry) }
+
+    private fun historyEntry(row: DoseLogEntity): DoseHistoryEntry? = if (row.scheduleId == null) {
+        MedicationMapper.toAsNeeded(row)?.let { DoseHistoryEntry.AsNeeded(it) }
+    } else {
+        MedicationMapper.toDomain(row)?.let { DoseHistoryEntry.Planned(it, row.source == MedicationMapper.SOURCE_NOTIFICATION) }
+    }
+
+    /**
+     * Every active as-needed medicine with the doses logged on local day [day], newest first. The day is the local day
+     * the person saw when logging, so no zone is needed to read it.
+     */
+    fun observeAsNeededDay(day: Long): Flow<List<AsNeededEntry>> =
+        combine(medications.observeAll(), logs.observeBetween(day, day)) { meds, rows ->
+            val doses = rows.mapNotNull(MedicationMapper::toAsNeeded).groupBy { it.medicationId }
+            meds.mapNotNull(MedicationMapper::toDomain).filter { it.asNeeded && !it.archived }.map { med ->
+                val mine = doses[med.id].orEmpty().sortedWith(compareByDescending<AsNeededDose> { it.takenAtMs }.thenBy { it.id })
+                AsNeededEntry(med.id, med.label, med.doseUnitsText, mine)
             }
         }
 
@@ -207,6 +225,32 @@ class MedicationRepository internal constructor(
         }
         val decision = log?.let { mergeChecked(it, MedicationMapper.SOURCE_APP) }
         decision?.let { DoseLogResult.Logged(it) } ?: DoseLogResult.NotFound
+    }
+
+    /**
+     * Records a dose of the as-needed medicine [medicationId], taken at [takenAtMs] in [zone], with [units] when the
+     * person entered an amount. Nothing is deducted from the stock and no reminder is published. [AsNeededResult.NotFound]
+     * when the medicine is missing, archived or not an as-needed one.
+     */
+    suspend fun logAsNeeded(medicationId: String, takenAtMs: Long, units: BigDecimal?, zone: ZoneId): AsNeededResult {
+        val nowMs = now().toEpochMilli()
+        val dose = AsNeededDose(newId(), medicationId, takenAtMs, zone.id, units, nowMs)
+        val issues = MedicationValidator.check(dose, nowMs)
+        if (issues.isNotEmpty()) return AsNeededResult.Invalid(issues)
+        return committed(AsNeededResult.Locked) {
+            val med = medications.byId(medicationId)?.let(MedicationMapper::toDomain)
+            if (med == null || med.archived || !med.asNeeded) {
+                AsNeededResult.NotFound
+            } else {
+                writer.insertAsNeeded(MedicationMapper.toEntity(dose))
+                AsNeededResult.Logged(dose.id)
+            }
+        }
+    }
+
+    /** Removes the as-needed dose [id]. A row of a planned dose is never removed here: it answers `NotFound`. */
+    suspend fun removeAsNeeded(id: String): DeleteResult = committed(DeleteResult.Locked) {
+        if (writer.deleteAsNeeded(id)) DeleteResult.Deleted else DeleteResult.NotFound
     }
 
     /**

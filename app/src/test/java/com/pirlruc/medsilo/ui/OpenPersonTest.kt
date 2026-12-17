@@ -1,7 +1,6 @@
 package com.pirlruc.medsilo.ui
 
 import android.app.Application
-import android.content.Context
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -47,7 +46,7 @@ class OpenPersonTest {
     private lateinit var lock: LockViewModel
 
     private fun setUpApp() {
-        val prefs = application.getSharedPreferences("open-person", Context.MODE_PRIVATE)
+        val prefs = com.pirlruc.medsilo.data.security.TestCredentials.prefs(application, "open-person")
         prefs.edit().clear().commit()
         container = AppContainer(application, prefs, { _, _, _ ->
             Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java).allowMainThreadQueries().build()

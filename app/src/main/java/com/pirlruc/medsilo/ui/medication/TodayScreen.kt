@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pirlruc.medsilo.R
+import com.pirlruc.medsilo.data.AsNeededEntry
 import com.pirlruc.medsilo.data.SlotEntry
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.ui.records.ErrorState
@@ -46,6 +47,7 @@ fun TodayScreen(
     onEvent: (TodayEvent) -> Unit,
     onBack: () -> Unit,
     reminderNote: Boolean = false,
+    onLogDose: (medicationId: String) -> Unit = {},
     onReminders: () -> Unit = {},
 ) {
     LazyColumn(
@@ -56,12 +58,17 @@ fun TodayScreen(
         item { RecordsTopBar(stringResource(R.string.med_today), onBack) }
         when (state) {
             TodayUiState.Closed -> item { MessageState(stringResource(R.string.med_closed), MedicationTags.CLOSED) }
-            is TodayUiState.Open -> open(state, onEvent, if (reminderNote) onReminders else null)
+            is TodayUiState.Open -> open(state, onEvent, if (reminderNote) onReminders else null, onLogDose)
         }
     }
 }
 
-private fun LazyListScope.open(state: TodayUiState.Open, onEvent: (TodayEvent) -> Unit, onReminders: (() -> Unit)?) {
+private fun LazyListScope.open(
+    state: TodayUiState.Open,
+    onEvent: (TodayEvent) -> Unit,
+    onReminders: (() -> Unit)?,
+    onLogDose: (String) -> Unit,
+) {
     item { Text(RecordsText.day(state.day, currentLocale()), style = MaterialTheme.typography.titleMedium) }
     onReminders?.let { item { ReminderAttentionRow(it) } }
     state.message?.let { message -> item { MessageCard(message) { onEvent(TodayEvent.DismissMessage) } } }
@@ -75,7 +82,44 @@ private fun LazyListScope.open(state: TodayUiState.Open, onEvent: (TodayEvent) -
             items(slots.value, key = { MedicationTags.slot(it.slot) }) { entry -> SlotCard(entry, entry.slot in state.pending, onEvent) }
         }
     }
+    asNeeded(state.asNeeded, onEvent, onLogDose)
     item { MedicationDisclaimer() }
+}
+
+/** The "As needed" section: one card per active as-needed medicine. It shows with or without planned doses. */
+private fun LazyListScope.asNeeded(loaded: Load<List<AsNeededEntry>>, onEvent: (TodayEvent) -> Unit, onLogDose: (String) -> Unit) {
+    when (loaded) {
+        Load.Loading -> Unit
+        Load.Failed -> item { ErrorState(stringResource(R.string.med_prn_failed)) { onEvent(TodayEvent.Retry) } }
+        is Load.Ready -> if (loaded.value.isNotEmpty()) {
+            item { SectionTitle(stringResource(R.string.med_as_needed)) }
+            items(loaded.value, key = { MedicationTags.prnCard(it.medicationId) }) { AsNeededCard(it) { onLogDose(it.medicationId) } }
+        }
+    }
+}
+
+/** The medicine's label, the times (with the amount when entered) logged today, or "Nothing logged today", and the button. */
+@Composable
+private fun AsNeededCard(entry: AsNeededEntry, onLogDose: () -> Unit) {
+    val locale = currentLocale()
+    Card(Modifier.fillMaxWidth().testTag(MedicationTags.prnCard(entry.medicationId))) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(entry.label, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (entry.doses.isEmpty()) {
+                Text(stringResource(R.string.med_prn_none_today), modifier = Modifier.testTag(MedicationTags.prnNone(entry.medicationId)))
+            }
+            entry.doses.forEach { dose ->
+                Text(
+                    doseLine(dose, entry.unitsText, locale),
+                    modifier = Modifier.testTag(MedicationTags.prnTime(dose.id)),
+                )
+            }
+            FilledTonalButton(
+                onClick = onLogDose,
+                modifier = Modifier.heightIn(min = TouchTarget).testTag(MedicationTags.prnLogDose(entry.medicationId)),
+            ) { Text(stringResource(R.string.med_prn_log)) }
+        }
+    }
 }
 
 @Composable

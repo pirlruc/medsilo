@@ -30,9 +30,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.MedicationSaveResult
+import com.pirlruc.medsilo.domain.medication.AsNeededDose
 import com.pirlruc.medsilo.domain.medication.MedicationIssue
 import com.pirlruc.medsilo.ui.lock.SecureFlagPolicy
 import com.pirlruc.medsilo.ui.records.TouchTarget
+import java.util.Locale
 
 /** The message a failed write shows; null for a save or a refusal that lists its issues instead. */
 internal fun MedicationSaveResult?.failure(): MedicationMessage? = when (this) {
@@ -56,6 +58,14 @@ internal fun Hint(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun MedicationDisclaimer(text: String = stringResource(R.string.med_disclaimer)) {
     Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp).testTag(MedicationTags.DISCLAIMER))
+}
+
+/** "14:05" or, when an amount was entered, "14:05 · 1 tablets". Never a total, never a comparison. */
+@Composable
+internal fun doseLine(dose: AsNeededDose, unitsText: String, locale: Locale): String {
+    val time = MedicationText.clock(dose.localMinute(), locale)
+    val units = dose.units ?: return time
+    return stringResource(R.string.med_prn_time_amount, time, MedicationText.units(units), unitsText)
 }
 
 @Composable

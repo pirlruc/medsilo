@@ -210,7 +210,8 @@
     <string name="lock_recovery_mismatch">Recovery code does not match.</string>
     <string name="lock_reset_pin">Could not reset PIN.</string>
     <string name="lock_rotate">Generate a new recovery code</string>
-    <string name="lock_rotate_failed">Could not rotate recovery code.</string>
+    <string name="lock_rotate_uncertain">The new code may or may not be active. Keep both your old and your new recovery code, because either may be the one that works.</string>
+    <string name="lock_rotate_retry">Try again</string>
     <string name="lock_rotated">Save this new recovery code. The previous code no longer works.</string>
     <string name="lock_saved">I saved the new code</string>
     <string name="lock_store_failed">Could not store the lock.</string>
