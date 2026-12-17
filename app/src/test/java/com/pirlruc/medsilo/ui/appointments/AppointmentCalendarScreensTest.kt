@@ -3,6 +3,10 @@ package com.pirlruc.medsilo.ui.appointments
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -334,6 +338,51 @@ class AppointmentCalendarScreensTest {
             ),
             settingsEvents,
         )
+    }
+
+    /** 24 calendars of one account, given in reverse, and first the wanted one, whose name sorts last (25 in all). */
+    private val wanted = CalendarChoice(200, "Zulu synthetic", "synthetic@example.invalid", false, "fp-wanted")
+    private val many = listOf(wanted) +
+        (24 downTo 1).map { CalendarChoice(100L + it, "Synthetic %02d".format(it), "synthetic@example.invalid", false, "fp-$it") }
+    private val longList = listed.copy(setting = CalendarSettingView(directEnabled = true), calendars = many)
+
+    private fun top(id: Long) = compose.onNodeWithTag(AppointmentTags.calendar(id)).fetchSemanticsNode().positionInRoot.y
+
+    /** A picker that keeps what was picked, as the view model does once the write is done. */
+    private fun pickingSettings(start: CalendarSettingsUiState.Shown) {
+        val state = mutableStateOf(start)
+        show {
+            CalendarSettingsScreen(state.value, { event ->
+                settingsEvents += event
+                if (event is CalendarSettingsEvent.Pick) {
+                    val picked = many.first { it.id == event.calendarId }
+                    state.value = state.value.copy(setting = CalendarSettingView(true, picked.id, picked.displayName, picked.accountName, false, picked.fingerprint))
+                }
+            }, {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun aLongListIsSortedByNameAndItsLastCalendarCanBeScrolledToAndPicked() {
+        pickingSettings(longList)
+        val shown = (101L..124L) + 200L
+        assertEquals(shown, shown.sortedBy { top(it) })
+        compose.onNodeWithTag(AppointmentTags.calendar(200)).assertIsNotDisplayed()
+        click(AppointmentTags.calendar(200))
+        compose.onNodeWithTag(AppointmentTags.calendar(200)).assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag(AppointmentTags.calendar(124)).assertIsNotSelected()
+        assertEquals(listOf<CalendarSettingsEvent>(CalendarSettingsEvent.Pick(200)), settingsEvents)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h800dp")
+    fun aChosenCalendarFarDownTheListIsScrolledIntoViewWhenTheListShows() {
+        pickingSettings(longList.copy(calendars = null))
+        compose.onNodeWithTag(AppointmentTags.calendar(200)).assertDoesNotExist()
+        pickingSettings(longList.copy(setting = CalendarSettingView(true, 200, wanted.displayName, wanted.accountName, false, wanted.fingerprint)))
+        compose.onNodeWithTag(AppointmentTags.calendar(200)).assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag(AppointmentTags.calendar(101)).assertIsNotDisplayed()
     }
 
     @Test

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -20,8 +22,11 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -109,12 +114,31 @@ private fun Picker(state: CalendarSettingsUiState.Shown, onEvent: (CalendarSetti
             )
             Hint(stringResource(R.string.cal_settings_pick_hint))
             if (state.selectedMissing) Line(stringResource(R.string.cal_settings_missing), AppointmentTags.SETTINGS_MISSING, error = true)
-            Column(Modifier.selectableGroup()) {
-                calendars.forEach { CalendarRow(it, state.setting, enabled = state.busy == null, onEvent) }
-            }
+            CalendarList(calendars, state, onEvent)
         }
     }
 }
+
+/**
+ * The calendars in [pickerOrder]. When the list first shows the chosen calendar, its row is scrolled into view, so a
+ * choice far down a long list is seen without searching for it. A tap changes the choice on a row already in view.
+ */
+@Composable
+private fun CalendarList(calendars: List<CalendarChoice>, state: CalendarSettingsUiState.Shown, onEvent: (CalendarSettingsEvent) -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val ordered = remember(calendars, locale) { pickerOrder(calendars, locale) }
+    val chosen = ordered.firstOrNull { it.isChosen(state.setting) }?.id
+    val requester = remember { BringIntoViewRequester() }
+    Column(Modifier.selectableGroup()) {
+        ordered.forEach {
+            val reveal = if (it.id == chosen) Modifier.bringIntoViewRequester(requester) else Modifier
+            CalendarRow(it, state.setting, enabled = state.busy == null, onEvent, reveal)
+        }
+    }
+    LaunchedEffect(chosen) { if (chosen != null) requester.bringIntoView() }
+}
+
+private fun CalendarChoice.isChosen(setting: CalendarSettingView): Boolean = id == setting.calendarId && fingerprint == setting.fingerprint
 
 @Composable
 private fun CalendarRow(
@@ -122,10 +146,11 @@ private fun CalendarRow(
     setting: CalendarSettingView,
     enabled: Boolean,
     onEvent: (CalendarSettingsEvent) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val selected = calendar.id == setting.calendarId && calendar.fingerprint == setting.fingerprint
+    val selected = calendar.isChosen(setting)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = TouchTarget).selectable(
+        modifier.fillMaxWidth().heightIn(min = TouchTarget).selectable(
             selected = selected,
             enabled = enabled,
             role = Role.RadioButton,
