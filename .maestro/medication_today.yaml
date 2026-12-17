@@ -72,6 +72,8 @@ appId: com.pirlruc.medsilo
       id: med_history_open
     direction: DOWN
     timeout: 10000
+    # The button row sits at the bottom edge; centre it so the tap never lands on the navigation bar.
+    centerElement: true
 - tapOn:
     id: med_history_open
 - extendedWaitUntil:
@@ -87,6 +89,8 @@ appId: com.pirlruc.medsilo
       id: med_stock_open
     direction: DOWN
     timeout: 10000
+    # The button row sits at the bottom edge; centre it so the tap never lands on the navigation bar.
+    centerElement: true
 - tapOn:
     id: med_stock_open
 - assertVisible:
