@@ -111,9 +111,9 @@ class Keyring(
     fun hasPerson(id: String): Boolean = store.present(Slots.vault(id))
 
     /**
-     * Create a random key for a new person and write it together with the whole new registry [people] in one commit, then
-     * durable commit. Only while open; false when the id is empty or `default`, the person exists, or the commit fails (the
-     * store then holds the old state).
+     * Create a random key for a new person and write it together with the whole new registry [people] in one durable commit.
+     * Only while open; false when the id is empty or `default`, the person exists, or the commit fails (memory is then as it
+     * was, and storage holds the old or the new values).
      */
     fun addPerson(id: String, people: ByteArray): Boolean {
         val key = master ?: return false
@@ -129,12 +129,15 @@ class Keyring(
         return true
     }
 
-    /** Remove a person's key slot in one durable commit. The owner can never be removed. Safe to repeat. */
+    /**
+     * Remove a person's key slot in one durable commit. The owner can never be removed. Safe to repeat. The cached key is
+     * dropped and zeroed even when the commit answers false, because storage may then already hold the removal.
+     */
     fun removePerson(id: String): Boolean {
         if (id == PersonRegistry.DEFAULT_ID) return false
-        if (!store.commit(mapOf(Slots.vault(id) to null))) return false
+        val written = store.commit(mapOf(Slots.vault(id) to null))
         personKeys.remove(id)?.fill(0)
-        return true
+        return written
     }
 
     /** Reseal only the PIN slot. The caller re-verified the current PIN first. */

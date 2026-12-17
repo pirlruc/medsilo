@@ -273,10 +273,22 @@ class KeyringTest {
         keyring.add(anna)
         store.failOn = "vault.$anna"
         assertFalse(keyring.removePerson(anna))
-        assertTrue(keyring.hasPerson(anna))
+        // The slot may be gone on storage, so the cached key is dropped even though the commit answered false.
+        assertEquals(2, keyring.heldSecrets().size)
         store.failOn = null
         assertTrue(keyring.removePerson(anna))
         assertFalse(keyring.hasPerson(anna))
+    }
+
+    @Test
+    fun aFailedKeyRemovalZeroesTheCachedKey() {
+        val keyring = provisioned()
+        keyring.add(anna)
+        val held = keyring.heldSecrets().last()
+        assertTrue(held.any { it != 0.toByte() })
+        store.failOn = "vault.$anna"
+        assertFalse(keyring.removePerson(anna))
+        assertTrue(held.all { it == 0.toByte() })
     }
 
     @Test

@@ -223,6 +223,12 @@ class AppContainer internal constructor(
     private var openVault: OpenVault? = null
 
     /**
+     * People whose delete reached the key removal and has not removed the row. Memory only: after a restart the key slot and
+     * the registry decide again. A key removal that answers false may still be on storage, so such a person is unavailable.
+     */
+    private val deleting: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
      * Removes a person's calendar events before [deletePerson]. It is never part of that delete: it reads the named file
      * read-only, runs in the vault's scope under a timeout and answers with what it did.
      */
@@ -353,8 +359,12 @@ class AppContainer internal constructor(
         }
     }
 
-    /** True when the person's key slot exists. A row without one is unavailable and can only be deleted. */
-    fun isAvailable(id: String): Boolean = keyring.hasPerson(id)
+    /**
+     * True when the person's key slot exists and their delete has not started. A row without a slot, or a person whose delete
+     * reached the key removal and was not finished, is unavailable and can only be deleted: a key removal that answered false
+     * may still have reached storage, so memory alone cannot say the key is safe.
+     */
+    fun isAvailable(id: String): Boolean = id !in deleting && keyring.hasPerson(id)
 
     /**
      * Adds a person while unlocked and the registry is readable: one commit holds the key slot and the row, then the file and
@@ -410,6 +420,7 @@ class AppContainer internal constructor(
     @Synchronized
     private fun finishDelete(id: String): Boolean = !isInUse(id) &&
         retiredFor(id).all { it.isCompleted } &&
+        markDeleting(id) &&
         listOf<Pair<PersonStep, () -> Boolean>>(
             PersonStep.KEY_REMOVED to { keyring.removePerson(id) },
             PersonStep.REMINDERS_REMOVED to { reminders.removePerson(id) },
@@ -418,6 +429,13 @@ class AppContainer internal constructor(
             PersonStep.FILES_SYNCED to { storageSync.directory(databaseDirectory()) },
             PersonStep.ROW_REMOVED to { peopleStore.remove(id) },
         ).all { (step, run) -> run().also { done -> if (done) afterStep(step) } }
+            .also { finished -> if (finished) deleting.remove(id) }
+
+    /** Pins [id] as unavailable from the key removal until the row is removed; always true so it can sit in the step chain. */
+    private fun markDeleting(id: String): Boolean {
+        deleting.add(id)
+        return true
+    }
 
     /**
      * True when [id] was opened again between leaving them and the key removal. Their files must not go from under a
@@ -504,7 +522,7 @@ class AppContainer internal constructor(
      */
     @Synchronized
     fun switchPerson(id: String): Boolean {
-        if (!PersonRegistry.contains(people(), id) || !keyring.hasPerson(id) || !recordsIntact(id)) return false
+        if (!PersonRegistry.contains(people(), id) || !isAvailable(id) || !recordsIntact(id)) return false
         if (id == personSelection.id) return database != null || !keyring.isOpen() || openOrClose()
         val previous = personSelection.id
         val wasOpen = database != null
@@ -550,7 +568,7 @@ class AppContainer internal constructor(
         check(!installState().blocked) { "This install is blocked." }
         val chosen = personSelection.id
         val candidates = (listOf(chosen, PersonRegistry.DEFAULT_ID) + people().map { it.id }).distinct()
-            .filter { keyring.hasPerson(it) && recordsIntact(it) }
+            .filter { isAvailable(it) && recordsIntact(it) }
         var failure: Exception? = null
         for (id in candidates) {
             personSelection.id = id

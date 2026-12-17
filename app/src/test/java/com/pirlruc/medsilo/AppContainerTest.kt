@@ -934,6 +934,35 @@ class AppContainerTest {
     }
 
     @Test
+    fun aKeyRemovalThatAnswersFalseLeavesThePersonUnavailableUntilTheDeleteFinishes() {
+        val container = unlocked()
+        val person = container.add("Maria")
+        syncOk = false
+        assertFalse(container.deletePerson(person.id))
+        syncOk = true
+        assertTrue(person.id in container.people().map { it.id })
+        assertFalse(container.isAvailable(person.id))
+        assertFalse(container.switchPerson(person.id))
+        assertTrue(container.deletePerson(person.id))
+        assertEquals(listOf("default"), container.people().map { it.id })
+        assertFalse(container.isAvailable(person.id))
+    }
+
+    @Test
+    fun aPersonWhoseDeleteStartedIsNotOpenedByTheFallbackAndAProcessRestartDecidesFromStorage() {
+        val container = unlocked()
+        val person = container.add("Maria")
+        syncOk = false
+        assertFalse(container.deletePerson(person.id))
+        syncOk = true
+        // A restart forgets the pin; the key slot (still stored here) decides, so the person is available again.
+        val next = restarted()
+        assertTrue(next.isAvailable(person.id))
+        assertTrue(next.deletePerson(person.id))
+        assertFalse(next.keyring.hasPerson(person.id))
+    }
+
+    @Test
     fun aFailedRowRemovalLeavesAVisibleRowAndNoFiles() {
         val container = unlocked()
         val person = container.add("Maria")
