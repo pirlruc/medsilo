@@ -264,7 +264,7 @@ class AppointmentCalendarLogicTest {
             ListBadges.of(AppointmentSamples.upcoming, content.copy(calendar = mapOf(AppointmentSamples.UPCOMING_ID to badge))).single()
         }
         assertEquals(
-            listOf(ListBadge.IN_CALENDAR, ListBadge.OPENED_IN_CALENDAR_APP, ListBadge.GONE_FROM_CALENDAR, ListBadge.CHANGED_IN_CALENDAR),
+            listOf(ListBadge.IN_CALENDAR, ListBadge.OPENED_IN_CALENDAR_APP, ListBadge.GONE_FROM_CALENDAR, ListBadge.CHANGED_IN_CALENDAR, ListBadge.IN_CALENDAR),
             each,
         )
         assertEquals(ListBadge.entries.size, ListBadge.entries.map(ListBadges::text).size)

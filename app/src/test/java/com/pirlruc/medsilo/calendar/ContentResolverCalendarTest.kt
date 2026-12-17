@@ -273,4 +273,25 @@ class ContentResolverCalendarTest {
         assertEquals(emptyList<Long>(), provider.eventIds())
         assertTrue(provider.deletes.last().second!!.contains("IS NULL"))
     }
+
+    @Test
+    fun theProbeSeesDeletedRowsByIdBySyncIdAndByHiddenIdAndReadsNoTextOfThem() {
+        provider.event(1, uid = "u", sync = "s", deleted = 1, title = "secret")
+        provider.event(2, uid = "u", sync = null, deleted = 0)
+        provider.event(3, uid = "other", sync = "s", deleted = 0, calendar = 2)
+        provider.event(4, uid = null, sync = null)
+        val byId = checkNotNull(calendar.probeOwn(1, "u", all))
+        assertTrue(byId.meta.deleted)
+        assertNull(byId.textHash)
+        assertEquals("s", byId.meta.syncId)
+        assertNull(calendar.probeOwn(1, "wrong", all))
+        assertEquals(listOf(1L), calendar.probeBySyncId("s", 1, all).map { it.meta.eventId })
+        val copies = calendar.probeByUid("u", all)
+        assertEquals(listOf(1L, 2L), copies.map { it.meta.eventId })
+        assertEquals(listOf(true, false), copies.map { it.meta.deleted })
+        assertNull(copies[0].textHash)
+        assertEquals(EventHash.of("t", null, null), copies[1].textHash)
+        assertNull(calendar.probeByUid("u", none)[1].textHash)
+        assertTrue(provider.queries.none { it.projection.contains("title") && it.selection.orEmpty().contains("deleted") })
+    }
 }

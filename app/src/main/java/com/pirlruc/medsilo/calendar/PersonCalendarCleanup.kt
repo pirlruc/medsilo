@@ -13,7 +13,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 
 /**
- * What the cleanup did for one person, in whole events. [removed] events left the calendar; [failed] links could not be
+ * What the cleanup did for one person, in whole events. [removed] events were confirmed gone by a probe that also sees
+ * soft-deleted rows; [waiting] were deleted locally but the calendar has not synced the delete; [stillThere] are live in the
+ * calendar after the delete (they came back). The database is wiped afterwards, so MedSilo can no longer check [waiting] and
+ * [stillThere]. [failed] links could not be
  * finished (a provider call failed); [extraCopies] events with MedSilo's hidden id were left because they differ from what
  * MedSilo wrote; [handedOff] events were opened in the calendar app and MedSilo never controlled them; [skipped] managed
  * events were left in place because calendar updates were off, the permission was off or the phone has no calendar storage.
@@ -23,6 +26,8 @@ import kotlinx.coroutines.withTimeout
  */
 data class CleanupReport(
     val removed: Int = 0,
+    val waiting: Int = 0,
+    val stillThere: Int = 0,
     val failed: Int = 0,
     val extraCopies: Int = 0,
     val handedOff: Int = 0,
@@ -32,7 +37,7 @@ data class CleanupReport(
 ) {
     /** True when something was left or failed, so the person must be told. Removed events alone need no line. */
     val needsAttention: Boolean
-        get() = failed + extraCopies + skipped + handedOff + notReached > 0 || unchecked
+        get() = failed + extraCopies + skipped + handedOff + notReached + waiting + stillThere > 0 || unchecked
 }
 
 /** Why the cleanup read nothing and touched nothing. */
@@ -199,6 +204,8 @@ internal class PersonCalendarCleanup(
             val reaped = CalendarReaper.remove(guarded, link)
             report = report.copy(
                 removed = report.removed + reaped.removed,
+                waiting = report.waiting + reaped.waiting,
+                stillThere = report.stillThere + reaped.stillThere,
                 failed = report.failed + reaped.failed,
                 extraCopies = report.extraCopies + reaped.extraCopies,
             )

@@ -467,4 +467,35 @@ class PersonCalendarCleanupTest {
             rig.close()
         }
     }
+
+    @Test
+    fun removedCountsOnlyRowsConfirmedGoneAndTheRestIsWaiting() = runBlocking<Unit> {
+        port.softDeleteSynced = true
+        val waiting = event("uid-w")
+        waiting.syncId = "s1"
+        val gone = FakeCalendarPort.Event(61, 1, "uid-g", start = 10, end = 20, zone = "UTC", title = "t")
+        port.events.add(gone)
+        links = PersonLinks(true, listOf(link("w", event = waiting.id), link("g", event = gone.id, uid = "uid-g")))
+        val done = cleanup().run("p") as CleanupResult.Done
+        assertEquals(1, done.report.waiting)
+        assertEquals(1, done.report.removed)
+        assertEquals(0, done.report.stillThere)
+        assertTrue(done.report.needsAttention)
+    }
+
+    @Test
+    fun anEventThatCameBackIsStillThereAndLeftoversAreCleanedToo() = runBlocking<Unit> {
+        val own = event("uid-a")
+        own.syncId = "s"
+        val stubborn = object : CalendarPort by port {
+            override fun deleteOwn(eventId: Long, eventUid: String): Int = 0
+
+            override fun deleteExact(meta: com.pirlruc.medsilo.domain.appointment.EventMeta): Int = 0
+        }
+        links = PersonLinks(true, listOf(link("", LinkState.STILL_IN_CALENDAR, uid = "uid-a", event = own.id)))
+        val done = PersonCalendarCleanup(host, reader, stubborn, { granted }, { }, timeout).run("p") as CleanupResult.Done
+        assertEquals(1, done.report.stillThere)
+        assertEquals(0, done.report.removed)
+        assertTrue(done.report.needsAttention)
+    }
 }

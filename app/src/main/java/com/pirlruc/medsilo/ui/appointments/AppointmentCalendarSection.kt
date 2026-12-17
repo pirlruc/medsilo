@@ -131,6 +131,8 @@ internal object CalendarStateText {
         Kind.PENDING to R.string.cal_pending,
         Kind.CONFIRM_TEXT to R.string.cal_confirm_text,
         Kind.LINKED to R.string.cal_linked,
+        // Temporary until the screens have the "Still in your calendar" text (ui-designer).
+        Kind.STILL_IN_CALENDAR to R.string.cal_linked,
         Kind.GONE to R.string.cal_gone,
         Kind.ACCESS_OFF to R.string.cal_access_off,
         Kind.DIRECT_OFF to R.string.appt_calendar_none,

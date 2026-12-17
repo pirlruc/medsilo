@@ -30,6 +30,15 @@ internal class GuardedCalendarPort(private val delegate: CalendarPort, @Volatile
     override fun findBySyncId(syncId: String, calendarId: Long, wantText: (EventMeta) -> Boolean): List<EventRow> =
         call { delegate.findBySyncId(syncId, calendarId, wantText) }
 
+    override fun probeOwn(eventId: Long, eventUid: String, wantText: (EventMeta) -> Boolean): EventRow? =
+        call { delegate.probeOwn(eventId, eventUid, wantText) }
+
+    override fun probeBySyncId(syncId: String, calendarId: Long, wantText: (EventMeta) -> Boolean): List<EventRow> =
+        call { delegate.probeBySyncId(syncId, calendarId, wantText) }
+
+    override fun probeByUid(eventUid: String, wantText: (EventMeta) -> Boolean): List<EventRow> =
+        call { delegate.probeByUid(eventUid, wantText) }
+
     override fun calendarFingerprint(calendarId: Long): String? = call { delegate.calendarFingerprint(calendarId) }
 
     override fun updateOwn(eventId: Long, eventUid: String, fields: EventFields): Int = write {

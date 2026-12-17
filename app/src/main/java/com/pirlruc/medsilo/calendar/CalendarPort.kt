@@ -78,6 +78,18 @@ internal interface CalendarPort {
     /** Every row with `_sync_id = syncId AND calendar_id = calendarId`. Call only behind the link's own fingerprint. */
     fun findBySyncId(syncId: String, calendarId: Long, wantText: (EventMeta) -> Boolean): List<EventRow>
 
+    /**
+     * The probe of the row `_id = eventId AND uid2445 = eventUid`, **deleted rows included** ([EventMeta.deleted] says which).
+     * Text is read only for a live row whose metadata satisfies [wantText].
+     */
+    fun probeOwn(eventId: Long, eventUid: String, wantText: (EventMeta) -> Boolean): EventRow?
+
+    /** Every row with `_sync_id = syncId AND calendar_id = calendarId`, deleted rows included. Call only behind the link's own fingerprint. */
+    fun probeBySyncId(syncId: String, calendarId: Long, wantText: (EventMeta) -> Boolean): List<EventRow>
+
+    /** Every row with `uid2445 = eventUid`, deleted rows included: the exact copies a removal must also see gone. */
+    fun probeByUid(eventUid: String, wantText: (EventMeta) -> Boolean): List<EventRow>
+
     /** The fingerprint of calendar [calendarId], or null when it no longer exists. */
     fun calendarFingerprint(calendarId: Long): String?
 

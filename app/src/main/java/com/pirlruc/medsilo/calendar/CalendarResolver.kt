@@ -32,7 +32,12 @@ internal data class Resolution(
  * It never updates the database; it returns what the writer should store.
  */
 internal class CalendarResolver(private val port: CalendarPort) {
-    /** Identity resolution steps 1 to 3 and 5 (step 4, strong adoption, is only needed if Google rewrites the hidden id). */
+    /**
+     * Identity resolution: `_id` with hidden id, then sync id behind the fingerprint (it finds a row whose hidden id the
+     * server rewrote, if the sync id was recorded), then hidden id under the adoption rule. When none matches the link is
+     * `GONE`, which means "MedSilo can't find it", not "removed". There is no search by time or text (owner decision 18),
+     * and a row with a matching `_id` but another hidden id is never adopted.
+     */
     fun resolve(link: CalendarLink): Resolution {
         val direct = byId(link)?.let { Resolution(it, 0) } ?: bySync(link)?.let { Resolution(it, 0, viaSync = true) }
         return if (direct?.row != null) merge(link, direct) else adoptByUid(link, allowMove = true)

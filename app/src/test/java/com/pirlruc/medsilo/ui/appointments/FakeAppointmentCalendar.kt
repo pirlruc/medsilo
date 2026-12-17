@@ -90,6 +90,15 @@ internal class FakeAppointmentCalendar(private val data: FakeAppointmentsData) :
         outcome
     }
 
+    /** The leftovers the test sets. */
+    val leftovers = MutableStateFlow<List<LeftoverView>>(emptyList())
+
+    override suspend fun tryAgain(appointmentId: String): CalendarOutcome = record("tryAgain") { outcome }
+
+    override fun observeLeftovers(): Flow<List<LeftoverView>> = failing(leftovers)
+
+    override suspend fun tryAgainLeftover(key: String): CalendarOutcome = record("tryAgainLeftover=$key") { outcome }
+
     override suspend fun removeAll(): RemoveAllReport = record("removeAll") { report }
 
     /** The hashes the share path passed, in order. */

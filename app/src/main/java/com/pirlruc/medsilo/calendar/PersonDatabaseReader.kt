@@ -52,6 +52,11 @@ internal object LinkQueries {
         "SELECT appointment_id, state, calendar_id, calendar_fingerprint, event_id, event_uid, retired_event_uids, sync_id, " +
             "written_start_ms, written_end_ms, written_all_day, written_timezone, written_text_hash FROM appointment_event"
 
+    /** The leftovers (events of deleted appointments whose removal was not confirmed), in the same column order as [LINKS_SQL]'s link fields. */
+    const val LEFTOVERS_SQL: String =
+        "SELECT event_uid, state, calendar_id, calendar_fingerprint, event_id, event_uid, retired_event_uids, sync_id, " +
+            "written_start_ms, written_end_ms, written_all_day, written_timezone, written_text_hash FROM calendar_leftover"
+
     private const val NO_TABLE = "no such table"
     private const val C_ID = 0
     private const val C_STATE = 1
@@ -71,7 +76,8 @@ internal object LinkQueries {
     fun read(query: (String) -> Cursor): PersonLinks {
         val enabled = rowsOrNone(query, SETTING_SQL) { cursor -> cursor.getInt(0) != 0 }.firstOrNull() ?: false
         val links = rowsOrNone(query, LINKS_SQL, ::linkOf).filterNotNull()
-        return PersonLinks(enabled, links)
+        val leftovers = rowsOrNone(query, LEFTOVERS_SQL, ::leftoverOf).filterNotNull()
+        return PersonLinks(enabled, links + leftovers)
     }
 
     private fun <T> rowsOrNone(query: (String) -> Cursor, sql: String, map: (Cursor) -> T): List<T> = try {
@@ -83,6 +89,9 @@ internal object LinkQueries {
     } catch (error: SQLiteException) {
         if (error.message.orEmpty().contains(NO_TABLE)) emptyList() else throw error
     }
+
+    /** A leftover as a link with no appointment (its id column holds the hidden id, but the link's id is empty). */
+    private fun leftoverOf(cursor: Cursor): CalendarLink? = linkOf(cursor)?.copy(appointmentId = "")
 
     private fun linkOf(cursor: Cursor): CalendarLink? {
         val state = LinkState.fromCode(cursor.getString(C_STATE)) ?: return null

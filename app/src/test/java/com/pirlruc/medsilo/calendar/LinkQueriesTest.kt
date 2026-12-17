@@ -101,4 +101,23 @@ class LinkQueriesTest {
     fun anyOtherSqlErrorIsNotHidden() {
         assertThrows(SQLiteException::class.java) { LinkQueries.read { throw SQLiteException("disk I/O error") } }
     }
+
+    @Test
+    fun leftoversAreReadAsLinksWithoutAnAppointment() {
+        tables()
+        db.execSQL(
+            "CREATE TABLE calendar_leftover (event_uid TEXT, state TEXT, calendar_id INTEGER, calendar_fingerprint TEXT, event_id INTEGER, " +
+                "retired_event_uids TEXT, sync_id TEXT, written_start_ms INTEGER, written_end_ms INTEGER, written_all_day INTEGER, " +
+                "written_timezone TEXT, written_text_hash TEXT)",
+        )
+        db.execSQL("INSERT INTO calendar_leftover VALUES ('lu', 'STILL_IN_CALENDAR', 3, 'fp', 7, 'r1', 'sync', 10, 20, 0, 'UTC', 'hash')")
+        db.execSQL("INSERT INTO calendar_leftover VALUES ('bad', 'FUTURE', 3, 'fp', 7, NULL, 'sync', 10, 20, 0, 'UTC', 'hash')")
+        val link = read().links.single()
+        assertEquals("", link.appointmentId)
+        assertEquals(LinkState.STILL_IN_CALENDAR, link.state)
+        assertTrue(link.state.managesEvent)
+        assertEquals(listOf("lu", "r1"), link.allUids)
+        assertEquals("sync", link.syncId)
+        assertEquals(WrittenValues(3, 10, 20, false, "UTC", "hash"), link.written)
+    }
 }

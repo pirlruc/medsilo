@@ -397,6 +397,48 @@ class WriterCalendarTest {
         assertEquals(LinkState.LINKED, rig.state(id))
     }
 
+    @Test
+    fun removeAllCountsWaitingAndStillThereAndTryAgainWorksOnLeftovers(): Unit = runBlocking {
+        rig.port.softDeleteSynced = true
+        rig.enable()
+        val first = rig.create()
+        rig.add(first)
+        rig.port.events.single().syncId = "s1"
+        val report = calendar.removeAll()
+        assertEquals(RemoveAllReport(0, 0, 0, 0, waiting = 1), report)
+        assertTrue(report.hasProblems)
+        val event = rig.port.events.single()
+        rig.port.undelete(event)
+        calendar.reconcile(first)
+        rig.port.undelete(event)
+        calendar.reconcile(first)
+        assertEquals(RemoveAllReport(0, 0, 0, 0, stillThere = 1), calendar.removeAll())
+        assertEquals(CalendarOutcome.Removed(0, 0, waiting = 1), calendar.tryAgain(first))
+    }
+
+    @Test
+    fun aLeftoverIsListedWithItsEventIdAndCanBeTriedAgain(): Unit = runBlocking {
+        rig.port.softDeleteSynced = true
+        rig.enable()
+        val id = rig.create()
+        rig.add(id)
+        val event = rig.port.events.single()
+        event.syncId = "s1"
+        calendar.remove(id)
+        rig.writer.forgetAndDelete(id)
+        val leftover = calendar.observeLeftovers().first().single()
+        assertEquals(event.id, leftover.eventId)
+        assertEquals(event.start, leftover.startMs)
+        assertFalse(leftover.stillThere)
+        assertFalse(leftover.allDay)
+        rig.port.undelete(event)
+        assertEquals(0, calendar.reconcileOpen())
+        rig.port.undelete(event)
+        rig.writer.reconcileLeftovers()
+        assertTrue(calendar.observeLeftovers().first().single().stillThere)
+        assertEquals(CalendarOutcome.Removed(0, 0, waiting = 1), calendar.tryAgainLeftover(leftover.key))
+    }
+
     private companion object {
         const val WAIT_MS = 5_000L
     }

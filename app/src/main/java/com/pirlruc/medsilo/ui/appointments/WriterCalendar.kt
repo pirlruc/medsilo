@@ -86,6 +86,8 @@ internal class WriterCalendar(
         // Each call is the detail's own path: the writer's queue skips a row already being reconciled, and its mutex
         // runs one operation at a time. The outcome shows in the rows and the detail, so it is not kept here.
         ids.forEach { writer.reconcile(it) }
+        // Only when there is one: the call takes the writer's lock, which a detail may hold mid-reconcile.
+        if (writer.observeLeftovers().first().isNotEmpty()) writer.reconcileLeftovers()
         return ids.size
     }
 
@@ -119,6 +121,24 @@ internal class WriterCalendar(
 
     override suspend fun remove(appointmentId: String): CalendarOutcome = outcomeOf(writer.remove(appointmentId))
 
+    override suspend fun tryAgain(appointmentId: String): CalendarOutcome = outcomeOf(writer.tryAgain(appointmentId))
+
+    override fun observeLeftovers(): Flow<List<LeftoverView>> = writer.observeLeftovers().map { rows ->
+        rows.map { link ->
+            val written = link.written
+            LeftoverView(
+                key = checkNotNull(link.eventUid),
+                eventId = link.eventId,
+                startMs = written?.startMs,
+                allDay = written?.allDay == true,
+                timezone = written?.timezone,
+                stillThere = link.state == LinkState.STILL_IN_CALENDAR,
+            )
+        }
+    }
+
+    override suspend fun tryAgainLeftover(key: String): CalendarOutcome = outcomeOf(writer.tryAgainLeftover(key))
+
     override suspend fun setDirectEnabled(on: Boolean): CalendarOutcome = outcomeOf(writer.setDirectEnabled(on))
 
     override suspend fun chooseCalendar(calendarId: Long): CalendarOutcome {
@@ -131,7 +151,9 @@ internal class WriterCalendar(
         for (appointment in repository.observeList().first()) {
             report = when (val outcome = outcomeOf(writer.remove(appointment.id))) {
                 is CalendarOutcome.Removed -> report.copy(
-                    removed = report.removed + (if (outcome.failed == 0) 1 else 0),
+                    removed = report.removed + (if (outcome.failed + outcome.waiting + outcome.stillThere == 0) 1 else 0),
+                    waiting = report.waiting + outcome.waiting,
+                    stillThere = report.stillThere + outcome.stillThere,
                     failed = report.failed + outcome.failed,
                     extraCopies = report.extraCopies + outcome.extraCopies,
                 )
@@ -180,7 +202,7 @@ internal class WriterCalendar(
 
         fun outcomeOf(result: CalendarResult): CalendarOutcome = when (result) {
             CalendarResult.Done, is CalendarResult.Deleted -> CalendarOutcome.Done
-            is CalendarResult.Removed -> CalendarOutcome.Removed(result.extraCopies, result.failed)
+            is CalendarResult.Removed -> CalendarOutcome.Removed(result.extraCopies, result.failed, result.waiting, result.stillThere)
             is CalendarResult.NotReady -> CalendarOutcome.NotReady(result.gate)
             CalendarResult.NeedsConfirmation -> CalendarOutcome.NeedsConfirmation
             CalendarResult.NotFound -> CalendarOutcome.NotFound

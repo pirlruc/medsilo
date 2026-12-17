@@ -24,6 +24,8 @@ internal class FakeCalendarPort : CalendarPort {
         var location: String? = null,
         var description: String? = null,
         var reminder: Int? = null,
+        /** The provider's `deleted` flag: a synced row is soft-deleted and waits for the sync adapter to purge it. */
+        var deleted: Boolean = false,
     )
 
     val events = mutableListOf<Event>()
@@ -37,6 +39,9 @@ internal class FakeCalendarPort : CalendarPort {
     var failInsert = false
     var insertReturnsNull = false
     var failReminder = false
+
+    /** A delete of a row with a sync id only sets `deleted` (as the real provider does); the test purges or undeletes it. */
+    var softDeleteSynced = false
     private var next = 100L
 
     /** Runs after a `findOwn` has read its rows and before it returns them: a person's edit in the calendar app between check and delete. */
@@ -52,7 +57,26 @@ internal class FakeCalendarPort : CalendarPort {
 
     fun count(name: String) = calls.count { it == name }
 
-    fun eventOf(uid: String): Event? = events.firstOrNull { it.uid == uid }
+    fun eventOf(uid: String): Event? = events.firstOrNull { it.uid == uid && !it.deleted }
+
+    /** The sync adapter takes the delete: the soft-deleted row is gone for good. */
+    fun purge(event: Event) {
+        events.remove(event)
+    }
+
+    /** The sync adapter puts the row back (`deleted = 0`), as the owner phone did. */
+    fun undelete(event: Event) {
+        event.deleted = false
+    }
+
+    private fun live() = events.filter { !it.deleted }
+
+    /** Deletes the rows [matching] as the provider would: a synced row is only flagged when [softDeleteSynced] is set. */
+    private fun removeRows(matching: (Event) -> Boolean): Int {
+        val hit = live().filter(matching)
+        hit.forEach { if (softDeleteSynced && it.syncId != null) it.deleted = true else events.remove(it) }
+        return hit.size
+    }
 
     override fun available(): Boolean {
         enter("available")
@@ -79,18 +103,35 @@ internal class FakeCalendarPort : CalendarPort {
 
     override fun readOwn(eventId: Long, eventUid: String): EventRow? {
         enter("readOwn")
-        return events.firstOrNull { it.id == eventId && it.uid == eventUid }?.let { row(it, read = true) }
+        return live().firstOrNull { it.id == eventId && it.uid == eventUid }?.let { row(it, read = true) }
     }
 
     override fun findOwn(eventUid: String, wantText: (EventMeta) -> Boolean): List<EventRow> {
         enter("findOwn")
-        return events.filter { it.uid == eventUid }.map { row(it, wantText(meta(it))) }.also { afterFind?.invoke() }
+        return live().filter { it.uid == eventUid }.map { row(it, wantText(meta(it))) }.also { afterFind?.invoke() }
     }
 
     override fun findBySyncId(syncId: String, calendarId: Long, wantText: (EventMeta) -> Boolean): List<EventRow> {
         enter("findBySyncId")
-        return events.filter { it.syncId == syncId && it.calendarId == calendarId }.map { row(it, wantText(meta(it))) }
+        return live().filter { it.syncId == syncId && it.calendarId == calendarId }.map { row(it, wantText(meta(it))) }
     }
+
+    override fun probeOwn(eventId: Long, eventUid: String, wantText: (EventMeta) -> Boolean): EventRow? {
+        enter("probeOwn")
+        return events.firstOrNull { it.id == eventId && it.uid == eventUid }?.let { probeRow(it, wantText) }
+    }
+
+    override fun probeBySyncId(syncId: String, calendarId: Long, wantText: (EventMeta) -> Boolean): List<EventRow> {
+        enter("probeBySyncId")
+        return events.filter { it.syncId == syncId && it.calendarId == calendarId }.map { probeRow(it, wantText) }
+    }
+
+    override fun probeByUid(eventUid: String, wantText: (EventMeta) -> Boolean): List<EventRow> {
+        enter("probeByUid")
+        return events.filter { it.uid == eventUid }.map { probeRow(it, wantText) }
+    }
+
+    private fun probeRow(e: Event, wantText: (EventMeta) -> Boolean): EventRow = row(e, !e.deleted && wantText(meta(e)))
 
     override fun calendarFingerprint(calendarId: Long): String? {
         enter("calendarFingerprint")
@@ -99,29 +140,27 @@ internal class FakeCalendarPort : CalendarPort {
 
     override fun updateOwn(eventId: Long, eventUid: String, fields: EventFields): Int {
         enter("updateOwn")
-        return events.filter { it.id == eventId && it.uid == eventUid }.onEach { apply(it, fields) }.size
+        return live().filter { it.id == eventId && it.uid == eventUid }.onEach { apply(it, fields) }.size
     }
 
     override fun updateBySyncId(syncId: String, calendarId: Long, fields: EventFields): Int {
         enter("updateBySyncId")
-        return events.filter { it.syncId == syncId && it.calendarId == calendarId }.onEach { apply(it, fields) }.size
+        return live().filter { it.syncId == syncId && it.calendarId == calendarId }.onEach { apply(it, fields) }.size
     }
 
     override fun deleteOwn(eventId: Long, eventUid: String): Int {
         enter("deleteOwn")
-        return events.removeAll { it.id == eventId && it.uid == eventUid }.let { if (it) 1 else 0 }
+        return removeRows { it.id == eventId && it.uid == eventUid }
     }
 
     override fun deleteExact(meta: EventMeta): Int {
         enter("deleteExact")
-        return events.removeAll { it.id == meta.eventId && it.uid == meta.eventUid && meta(it) == meta }.let { if (it) 1 else 0 }
+        return removeRows { it.id == meta.eventId && it.uid == meta.eventUid && meta(it) == meta }
     }
 
     override fun deleteBySyncId(syncId: String, calendarId: Long): Int {
         enter("deleteBySyncId")
-        val before = events.size
-        events.removeAll { it.syncId == syncId && it.calendarId == calendarId }
-        return before - events.size
+        return removeRows { it.syncId == syncId && it.calendarId == calendarId }
     }
 
     override fun setReminder(eventId: Long, minutes: Int?) {
@@ -140,7 +179,7 @@ internal class FakeCalendarPort : CalendarPort {
         event.zone = fields.timezone
     }
 
-    private fun meta(e: Event) = EventMeta(e.id, e.calendarId, e.uid, e.syncId, e.start, e.end, e.allDay, e.zone)
+    private fun meta(e: Event) = EventMeta(e.id, e.calendarId, e.uid, e.syncId, e.start, e.end, e.allDay, e.zone, e.deleted)
 
     private fun row(e: Event, read: Boolean): EventRow {
         if (read) textReads += e.id

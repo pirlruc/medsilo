@@ -15,6 +15,7 @@ internal enum class CalendarStep {
     AFTER_COMMIT,
     AFTER_UPDATE,
     BEFORE_DELETE,
+    AFTER_DELETE,
     CLEANUP_READ,
     CLEANUP_DONE,
     ;

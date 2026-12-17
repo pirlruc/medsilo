@@ -32,6 +32,9 @@ internal object CalendarPoints {
     /** A removal is recorded as pending; the provider has not been called. */
     const val BEFORE_DELETE: String = "BEFORE_DELETE"
 
+    /** The provider has deleted; the probe that looks for the event, soft-deleted rows included, has not run. */
+    const val AFTER_DELETE: String = "AFTER_DELETE"
+
     /** The cleanup has read the links and zeroed the key; no provider call has run. */
     const val CLEANUP_READ: String = "CLEANUP_READ"
 
@@ -39,5 +42,14 @@ internal object CalendarPoints {
     const val CLEANUP_DONE: String = "CLEANUP_DONE"
 
     /** Every point, in the order they occur. */
-    val ALL: List<String> = listOf(AFTER_PENDING, AFTER_INSERT, AFTER_COMMIT, AFTER_UPDATE, BEFORE_DELETE, CLEANUP_READ, CLEANUP_DONE)
+    val ALL: List<String> = listOf(
+        AFTER_PENDING,
+        AFTER_INSERT,
+        AFTER_COMMIT,
+        AFTER_UPDATE,
+        BEFORE_DELETE,
+        AFTER_DELETE,
+        CLEANUP_READ,
+        CLEANUP_DONE,
+    )
 }

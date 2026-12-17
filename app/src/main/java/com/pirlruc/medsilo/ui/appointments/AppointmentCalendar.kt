@@ -12,8 +12,12 @@ sealed interface CalendarOutcome {
     /** The operation ran, or there was nothing to do. */
     data object Done : CalendarOutcome
 
-    /** The event was removed ([failed] 0), or the removal stays pending ([failed] 1). [extraCopies] were left alone. */
-    data class Removed(val extraCopies: Int, val failed: Int) : CalendarOutcome
+    /**
+     * The removal ran. [failed] 1: it stays pending. [extraCopies] were left alone. With [failed] 0, [waiting] 1 means the
+     * calendar has not synced the delete yet and [stillThere] 1 means the event is live in the calendar (it came back).
+     * All three 0 means the event is confirmed gone.
+     */
+    data class Removed(val extraCopies: Int, val failed: Int, val waiting: Int = 0, val stillThere: Int = 0) : CalendarOutcome
 
     /** No provider call was made, for [gate]'s reason. */
     data class NotReady(val gate: DirectGate) : CalendarOutcome
@@ -66,9 +70,32 @@ data class CalendarSettingView(
  * What "Remove all calendar events for this person" did. [notReady] events were left because the calendar was out of
  * reach; [updatesOff] were left because this person's "Keep calendar events up to date" is off (no provider call is made).
  */
-data class RemoveAllReport(val removed: Int, val failed: Int, val extraCopies: Int, val notReady: Int, val updatesOff: Int = 0) {
-    val hasProblems: Boolean get() = failed > 0 || extraCopies > 0 || notReady > 0 || updatesOff > 0
+data class RemoveAllReport(
+    val removed: Int,
+    val failed: Int,
+    val extraCopies: Int,
+    val notReady: Int,
+    val updatesOff: Int = 0,
+    /** Events deleted here that the calendar has not synced yet (still tracked; they finish by themselves). */
+    val waiting: Int = 0,
+    /** Events that came back in the calendar after MedSilo deleted them. */
+    val stillThere: Int = 0,
+) {
+    val hasProblems: Boolean get() = failed > 0 || extraCopies > 0 || notReady > 0 || updatesOff > 0 || waiting > 0 || stillThere > 0
 }
+
+/**
+ * An event of a deleted appointment whose removal is not confirmed. [key] identifies it for [AppointmentCalendar.tryAgainLeftover];
+ * [eventId] is the provider's `_id` for "Open in calendar" (null when never read). [stillThere] false means waiting for sync.
+ */
+data class LeftoverView(
+    val key: String,
+    val eventId: Long?,
+    val startMs: Long?,
+    val allDay: Boolean,
+    val timezone: String?,
+    val stillThere: Boolean,
+)
 
 /** How an appointment delete went. [CALENDAR_BLOCKED] means MedSilo's event could not be removed, so nothing was deleted. */
 enum class DeleteOutcome { DELETED, MISSING, CALENDAR_BLOCKED, NOT_DONE }
@@ -127,6 +154,15 @@ interface AppointmentCalendar {
 
     /** Removes the event and its exact copies; anything else is left and counted. */
     suspend fun remove(appointmentId: String): CalendarOutcome
+
+    /** "Try again" for an event in `STILL_IN_CALENDAR`: one more delete. */
+    suspend fun tryAgain(appointmentId: String): CalendarOutcome
+
+    /** Events of deleted appointments whose removal is not confirmed, still tracked. */
+    fun observeLeftovers(): Flow<List<LeftoverView>>
+
+    /** "Try again" for the leftover [key] of [observeLeftovers]. */
+    suspend fun tryAgainLeftover(key: String): CalendarOutcome
 
     /** Turns "Keep calendar events up to date" on or off for this person. */
     suspend fun setDirectEnabled(on: Boolean): CalendarOutcome

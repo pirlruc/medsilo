@@ -66,6 +66,18 @@ internal class ContentResolverCalendar(private val resolver: ContentResolver) : 
     override fun findBySyncId(syncId: String, calendarId: Long, wantText: (EventMeta) -> Boolean): List<EventRow> =
         found(SYNC_SELECTION, arrayOf(syncId, calendarId.toString()), wantText)
 
+    override fun probeOwn(eventId: Long, eventUid: String, wantText: (EventMeta) -> Boolean): EventRow? =
+        found("${Events._ID} = ? AND ${Events.UID_2445} = ?", arrayOf(eventId.toString(), eventUid), liveText(wantText)).firstOrNull()
+
+    override fun probeBySyncId(syncId: String, calendarId: Long, wantText: (EventMeta) -> Boolean): List<EventRow> =
+        found("${Events._SYNC_ID} = ? AND ${Events.CALENDAR_ID} = ?", arrayOf(syncId, calendarId.toString()), liveText(wantText))
+
+    override fun probeByUid(eventUid: String, wantText: (EventMeta) -> Boolean): List<EventRow> =
+        found("${Events.UID_2445} = ?", arrayOf(eventUid), liveText(wantText))
+
+    /** The text of a soft-deleted row is never read: it is on its way out. */
+    private fun liveText(wantText: (EventMeta) -> Boolean): (EventMeta) -> Boolean = { !it.deleted && wantText(it) }
+
     override fun calendarFingerprint(calendarId: Long): String? = guarded {
         var print: String? = null
         query(Calendars.CONTENT_URI, FINGERPRINT_PROJECTION, "${Calendars._ID} = ?", arrayOf(calendarId.toString())) {
@@ -154,6 +166,7 @@ internal class ContentResolverCalendar(private val resolver: ContentResolver) : 
                 endMs = it.getLong(M_END),
                 allDay = it.getInt(M_ALL_DAY) != 0,
                 timezone = it.getString(M_ZONE),
+                deleted = it.getInt(M_DELETED) != 0,
             )
         }
         return rows
@@ -239,6 +252,7 @@ internal class ContentResolverCalendar(private val resolver: ContentResolver) : 
         private const val M_CALENDAR = 1
         private const val M_UID = 2
         private const val M_SYNC = 3
+        private const val M_DELETED = 4
         private const val M_START = 5
         private const val M_END = 6
         private const val M_ALL_DAY = 7

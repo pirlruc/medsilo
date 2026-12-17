@@ -80,4 +80,15 @@ class GuardedCalendarPortTest {
         assertEquals(CalendarPortException.Kind.FAILED, assertThrows(CalendarPortException::class.java) { guarded.readOwn(1, "u") }.kind)
         assertThrows(CancellationException::class.java) { guarded.calendarFingerprint(1) }
     }
+
+    @Test
+    fun theProbesReachTheProviderAndSeeDeletedRows() {
+        val guarded = GuardedCalendarPort(fake, Job())
+        val id = checkNotNull(guarded.insert(1, fields, "uid"))
+        fake.events.single().syncId = "s"
+        fake.events.single().deleted = true
+        assertTrue(guarded.probeOwn(id, "uid") { true }!!.meta.deleted)
+        assertEquals(1, guarded.probeBySyncId("s", 1) { true }.size)
+        assertEquals(1, guarded.probeByUid("uid") { true }.size)
+    }
 }

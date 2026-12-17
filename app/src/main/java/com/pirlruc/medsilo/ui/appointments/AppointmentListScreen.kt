@@ -208,6 +208,8 @@ internal object ListBadges {
         CalendarBadge.OPENED_IN_CALENDAR_APP to ListBadge.OPENED_IN_CALENDAR_APP,
         CalendarBadge.GONE to ListBadge.GONE_FROM_CALENDAR,
         CalendarBadge.CHANGED_IN_CALENDAR to ListBadge.CHANGED_IN_CALENDAR,
+        // Temporary until the screens have their own "Still in calendar" badge (ui-designer).
+        CalendarBadge.STILL_IN_CALENDAR to ListBadge.IN_CALENDAR,
     )
     private val texts = mapOf(
         ListBadge.CANCELLED to R.string.appt_badge_cancelled,

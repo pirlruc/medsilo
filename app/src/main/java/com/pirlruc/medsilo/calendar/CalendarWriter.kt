@@ -4,6 +4,7 @@ import com.pirlruc.medsilo.data.Vault
 import com.pirlruc.medsilo.data.committed
 import com.pirlruc.medsilo.data.local.AppointmentEventEntity
 import com.pirlruc.medsilo.data.local.AppointmentMapper
+import com.pirlruc.medsilo.data.local.CalendarLeftoverEntity
 import com.pirlruc.medsilo.data.local.CalendarLinkMapper
 import com.pirlruc.medsilo.data.local.CalendarSettingEntity
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
@@ -18,6 +19,8 @@ import com.pirlruc.medsilo.domain.appointment.EventLabels
 import com.pirlruc.medsilo.domain.appointment.EventText
 import com.pirlruc.medsilo.domain.appointment.LinkState
 import com.pirlruc.medsilo.domain.appointment.Notices
+import com.pirlruc.medsilo.domain.appointment.Presence
+import com.pirlruc.medsilo.domain.appointment.ProbeStep
 import com.pirlruc.medsilo.domain.appointment.PushDecision
 import com.pirlruc.medsilo.domain.appointment.ReconcileStep
 import java.util.UUID
@@ -54,6 +57,7 @@ internal class CalendarWriter(
     private val port = GuardedCalendarPort(provider)
     private val events = database.appointmentEventDao()
     private val settings = database.calendarSettingDao()
+    private val leftovers = database.calendarLeftoverDao()
     private val appointments = database.appointmentDao()
     private val deletion = database.appointmentDeletion()
     private val resolver = CalendarResolver(port)
@@ -69,6 +73,11 @@ internal class CalendarWriter(
      */
     private val lastProvider = MutableStateFlow(ProviderFacts())
 
+    private companion object {
+        /** States whose removal was started: a probe decides what is next. */
+        val REMOVING = setOf(LinkState.PENDING_DELETE, LinkState.STILL_IN_CALENDAR)
+    }
+
     private data class ProviderFacts(val available: Boolean = true, val fingerprintMatches: Boolean = true)
 
     // Setting and state for the screens
@@ -81,6 +90,12 @@ internal class CalendarWriter(
 
     /** Every stored link of this person, read only: the list's badges and which rows a list-open reconcile visits. */
     fun observeLinks(): Flow<List<CalendarLink>> = events.observeAll().map { rows -> rows.mapNotNull(CalendarLinkMapper::toDomain) }
+
+    /**
+     * Events whose appointment was deleted before their removal was confirmed, still tracked. Each is a link with an empty
+     * [CalendarLink.appointmentId]; its identity is [CalendarLink.eventUid]. State is `PENDING_DELETE` or `STILL_IN_CALENDAR`.
+     */
+    fun observeLeftovers(): Flow<List<CalendarLink>> = leftovers.observeAll().map { rows -> rows.mapNotNull(CalendarLinkMapper::toDomain) }
 
     /** The detail screen's calendar section for [appointmentId], from the stored link, the setting and the permission. */
     fun observeSection(appointmentId: String): Flow<CalendarSection?> =
@@ -194,7 +209,10 @@ internal class CalendarWriter(
         }
     }
 
-    /** Removes the event from the calendar: the linked event and exact copies of it. Anything else is left and counted. */
+    /**
+     * Removes the event from the calendar: the linked event and exact copies of it. The link is forgotten only when a
+     * probe that also sees soft-deleted rows finds nothing; until then it stays `PENDING_DELETE`. Anything else is left and counted.
+     */
     suspend fun remove(appointmentId: String): CalendarResult = serialized {
         val entity = events.find(appointmentId) ?: return@serialized CalendarResult.NotFound
         val gate = gateOf(settings.get())
@@ -202,8 +220,44 @@ internal class CalendarWriter(
             entity.state == LinkState.GONE.code -> forgetLink(entity)
             !(CalendarLinkMapper.toDomain(entity)?.state?.managesEvent ?: false) -> CalendarResult.NotFound
             gate != DirectGate.OPEN -> CalendarResult.NotReady(gate)
+            // Probe only: a stuck link makes no more writes, so "Remove all" reports it as still there.
+            LinkState.fromCode(entity.state) in REMOVING -> checkDelete(trackOf(entity))
             else -> removeLocked(entity)
         }
+    }
+
+    /**
+     * "Try again" for a link in `STILL_IN_CALENDAR`: allows one more delete. A row the person edited since it came back is
+     * never deleted (it stays `STILL_IN_CALENDAR` with the changed notice).
+     */
+    suspend fun tryAgain(appointmentId: String): CalendarResult = serialized {
+        val entity = events.find(appointmentId) ?: return@serialized CalendarResult.NotFound
+        val gate = gateOf(settings.get())
+        when {
+            entity.state != LinkState.STILL_IN_CALENDAR.code -> CalendarResult.NotFound
+            gate != DirectGate.OPEN -> CalendarResult.NotReady(gate)
+            events.beginDelete(appointmentId, entity.state, LinkState.PENDING_DELETE.code, 1, nowMs()) == 0 -> CalendarResult.Busy
+            else -> checkDelete(trackOf(entity.copy(state = LinkState.PENDING_DELETE.code, deleteTries = 1)))
+        }
+    }
+
+    /** [tryAgain] for a leftover, identified by [eventUid] (see [observeLeftovers]). */
+    suspend fun tryAgainLeftover(eventUid: String): CalendarResult = serialized {
+        val row = leftovers.find(eventUid) ?: return@serialized CalendarResult.NotFound
+        val gate = gateOf(settings.get())
+        when {
+            row.state != LinkState.STILL_IN_CALENDAR.code -> CalendarResult.NotFound
+            gate != DirectGate.OPEN -> CalendarResult.NotReady(gate)
+            leftovers.move(eventUid, row.state, LinkState.PENDING_DELETE.code, 1, nowMs()) == 0 -> CalendarResult.Busy
+            else -> checkDelete(trackOf(row.copy(state = LinkState.PENDING_DELETE.code, deleteTries = 1)))
+        }
+    }
+
+    /** Probes every leftover once (see [reconcile]). Nothing happens while the gate is closed. */
+    suspend fun reconcileLeftovers(): CalendarResult = serialized {
+        if (gateOf(settings.get()) != DirectGate.OPEN) return@serialized CalendarResult.Done
+        leftovers.all().forEach { checkDelete(trackOf(it)) }
+        CalendarResult.Done
     }
 
     /**
@@ -222,19 +276,69 @@ internal class CalendarWriter(
     /**
      * Deletes [appointmentId]: first its event in the calendar by the one deletion rule, then the link and the appointment in
      * one transaction. When the event cannot be removed (access off, no provider) nothing is deleted, unless [anyway] skips
-     * the calendar step.
+     * the calendar step. When the removal is not confirmed yet (waiting for sync, or it came back), the event's identity moves
+     * to `calendar_leftover` in that transaction and reconcile keeps probing it.
      */
     suspend fun forgetAndDelete(appointmentId: String, anyway: Boolean = false): CalendarResult = serialized {
         val entity = events.find(appointmentId)
-        var extra = 0
-        if (entity != null && !anyway && CalendarLinkMapper.toDomain(entity)?.state?.managesEvent == true) {
-            val gate = gateOf(settings.get())
-            if (gate != DirectGate.OPEN) return@serialized CalendarResult.NotReady(gate)
-            val removed = removeEvents(entity)
-            if (removed.failed > 0) return@serialized CalendarResult.Removed(removed.extraCopies, removed.failed)
-            extra = removed.extraCopies
+        val link = entity?.let(CalendarLinkMapper::toDomain)
+        if (entity == null || link == null || anyway || !link.state.managesEvent) {
+            return@serialized deleteAppointment(appointmentId, 0, null)
         }
-        if (deletion.delete(appointmentId)) CalendarResult.Deleted(extra) else CalendarResult.NotFound
+        val gate = gateOf(settings.get())
+        if (gate != DirectGate.OPEN) return@serialized CalendarResult.NotReady(gate)
+        val settled = removeBeforeDelete(entity, link)
+        when {
+            settled.failed > 0 -> CalendarResult.Removed(settled.extraCopies, settled.failed)
+            settled.presence == Presence.ABSENT -> deleteAppointment(appointmentId, settled.extraCopies, null)
+            else -> deleteAppointment(appointmentId, settled.extraCopies, leftoverOf(settled))
+        }
+    }
+
+    private suspend fun deleteAppointment(id: String, extra: Int, leftover: CalendarLeftoverEntity?): CalendarResult = when {
+        leftover == null -> if (deletion.delete(id)) CalendarResult.Deleted(extra) else CalendarResult.NotFound
+        deletion.deleteKeeping(id, leftover) -> CalendarResult.Deleted(extra, leftover = true)
+        else -> CalendarResult.NotFound
+    }
+
+    /** What [removeBeforeDelete] saw: the link as it stands, the probe's [presence] and the [failed] and [extraCopies] counts. */
+    private data class Settled(val link: CalendarLink, val presence: Presence, val failed: Int, val extraCopies: Int)
+
+    /**
+     * A link that still manages a live event is recorded `PENDING_DELETE` (one try) and deleted; a link already removing or
+     * stuck is only probed (no more writes). The probe also records the sync id.
+     */
+    private suspend fun removeBeforeDelete(entity: AppointmentEventEntity, link: CalendarLink): Settled {
+        val tracked = if (link.state == LinkState.PENDING_DELETE || link.state == LinkState.STILL_IN_CALENDAR) {
+            link
+        } else {
+            events.beginDelete(entity.appointmentId, entity.state, LinkState.PENDING_DELETE.code, 1, nowMs())
+            hook.at(CalendarPoints.BEFORE_DELETE)
+            link.copy(state = LinkState.PENDING_DELETE, deleteTries = 1)
+        }
+        if (tracked === link) {
+            val seen = CalendarReaper.probe(port, tracked)
+            return Settled(tracked.copy(syncId = seen.syncId ?: tracked.syncId), seen.presence, 0, 0).also {
+                recordSync(trackOf(entity), seen.syncId)
+            }
+        }
+        val reaped = reap(tracked)
+        reaped.syncId?.let { events.recordSyncId(entity.appointmentId, it) }
+        return Settled(
+            tracked.copy(syncId = reaped.syncId ?: tracked.syncId),
+            reaped.presence ?: Presence.LIVE_EXACT,
+            reaped.failed,
+            reaped.extraCopies,
+        )
+    }
+
+    private fun leftoverOf(settled: Settled): CalendarLeftoverEntity? {
+        val link = settled.link
+        val next = when (CalendarPlan.afterProbe(link, settled.presence)) {
+            ProbeStep.STUCK, ProbeStep.STUCK_CHANGED -> LinkState.STILL_IN_CALENDAR
+            else -> link.state
+        }
+        return CalendarLinkMapper.leftoverOf(link, next, nowMs())
     }
 
     // Add and push
@@ -325,20 +429,101 @@ internal class CalendarWriter(
 
     // Remove and reconcile
 
+    /** Records `PENDING_DELETE` with one try, deletes by the one rule, probes, and settles by [CalendarPlan.afterProbe]. */
     private suspend fun removeLocked(entity: AppointmentEventEntity): CalendarResult {
-        val removed = removeEvents(entity)
-        if (removed.failed == 0) events.deleteIf(entity.appointmentId, LinkState.PENDING_DELETE.code)
-        return CalendarResult.Removed(removed.extraCopies, removed.failed)
-    }
-
-    /** Records `PENDING_DELETE`, then deletes by the one rule. A failure leaves the pending removal for the next reconcile. */
-    private suspend fun removeEvents(entity: AppointmentEventEntity): ReapResult {
-        if (entity.state != LinkState.PENDING_DELETE.code) {
-            events.transition(entity.appointmentId, entity.state, LinkState.PENDING_DELETE.code, nowMs())
+        if (events.beginDelete(entity.appointmentId, entity.state, LinkState.PENDING_DELETE.code, 1, nowMs()) == 0) {
+            return CalendarResult.Busy
         }
         hook.at(CalendarPoints.BEFORE_DELETE)
+        return deleteAndSettle(trackOf(entity.copy(state = LinkState.PENDING_DELETE.code, deleteTries = 1)))
+    }
+
+    /** Where one removal is stored: an appointment's link row or a leftover row. Every change is a compare-and-set. */
+    private class Tracked(
+        val link: CalendarLink,
+        val forget: suspend () -> Unit,
+        val stick: suspend (changed: Boolean) -> Unit,
+        val commitTry: suspend () -> Boolean,
+        val recordSync: suspend (String) -> Unit,
+    )
+
+    private fun trackOf(entity: AppointmentEventEntity): Tracked {
         val link = checkNotNull(CalendarLinkMapper.toDomain(entity))
-        return CalendarReaper.remove(port, link)
+        val id = entity.appointmentId
+        return Tracked(
+            link,
+            forget = { events.deleteIf(id, link.state.code) },
+            stick = { changed -> events.stick(id, changed, nowMs()) },
+            commitTry = { events.commitTry(id, link.deleteTries, nowMs()) > 0 },
+            recordSync = { events.recordSyncId(id, it) },
+        )
+    }
+
+    private fun trackOf(row: CalendarLeftoverEntity): Tracked {
+        val link = checkNotNull(CalendarLinkMapper.toDomain(row))
+        val uid = row.eventUid
+        return Tracked(
+            link,
+            forget = { leftovers.deleteIf(uid, link.state.code) },
+            stick = { _ ->
+                leftovers.move(uid, LinkState.PENDING_DELETE.code, LinkState.STILL_IN_CALENDAR.code, link.deleteTries, nowMs())
+            },
+            commitTry = { leftovers.commitTry(uid, link.deleteTries, nowMs()) > 0 },
+            recordSync = { leftovers.recordSyncId(uid, it) },
+        )
+    }
+
+    private suspend fun recordSync(tracked: Tracked, syncId: String?) {
+        if (syncId != null) tracked.recordSync(syncId)
+    }
+
+    private suspend fun recordSync(entity: AppointmentEventEntity, syncId: String?) = recordSync(trackOf(entity), syncId)
+
+    /**
+     * Probes (deleted rows included) and acts: forget when confirmed gone, wait while soft-deleted, delete once more while
+     * tries remain, otherwise give up as `STILL_IN_CALENDAR`. A row the person edited is never deleted by a retry.
+     */
+    private suspend fun checkDelete(tracked: Tracked): CalendarResult {
+        val seen = CalendarReaper.probe(port, tracked.link)
+        recordSync(tracked, seen.syncId)
+        if (CalendarPlan.afterProbe(tracked.link, seen.presence) != ProbeStep.DELETE) return settle(tracked, seen.presence, 0)
+        if (!tracked.commitTry()) return CalendarResult.Busy
+        hook.at(CalendarPoints.BEFORE_DELETE)
+        val counted = tracked.link.copy(deleteTries = tracked.link.deleteTries + 1)
+        return deleteAndSettle(Tracked(counted, tracked.forget, tracked.stick, tracked.commitTry, tracked.recordSync))
+    }
+
+    /** Deletes by the one rule, probes, and settles; a delete that did not take waits for the next reconcile for its retry. */
+    private suspend fun deleteAndSettle(tracked: Tracked): CalendarResult {
+        val reaped = reap(tracked.link)
+        if (reaped.failed > 0) return CalendarResult.Removed(0, reaped.failed)
+        recordSync(tracked, reaped.syncId)
+        return settle(tracked, checkNotNull(reaped.presence), reaped.extraCopies)
+    }
+
+    /** [CalendarReaper.remove] with a pause point between the delete and the probe; a provider failure counts once. */
+    private suspend fun reap(link: CalendarLink): ReapResult = try {
+        val done = CalendarReaper.delete(port, link)
+        hook.at(CalendarPoints.AFTER_DELETE)
+        CalendarReaper.settled(done, CalendarReaper.probe(port, link))
+    } catch (_: CalendarPortException) {
+        ReapResult(0, 1, 0)
+    }
+
+    private suspend fun settle(tracked: Tracked, presence: Presence, extraCopies: Int): CalendarResult {
+        when (CalendarPlan.afterProbe(tracked.link, presence)) {
+            ProbeStep.FORGET -> tracked.forget()
+            ProbeStep.STUCK -> tracked.stick(false)
+            ProbeStep.STUCK_CHANGED -> tracked.stick(true)
+            ProbeStep.WAIT, ProbeStep.DELETE, ProbeStep.NOTHING -> Unit
+        }
+        val live = presence == Presence.LIVE_EXACT || presence == Presence.LIVE_CHANGED
+        return CalendarResult.Removed(
+            extraCopies = extraCopies,
+            failed = 0,
+            waiting = if (presence == Presence.SOFT_DELETED) 1 else 0,
+            stillThere = if (live) 1 else 0,
+        )
     }
 
     private suspend fun forgetLink(entity: AppointmentEventEntity): CalendarResult {
@@ -360,7 +545,7 @@ internal class CalendarWriter(
             ReconcileStep.NOTHING -> if (gate == DirectGate.OPEN) CalendarResult.Done else CalendarResult.NotReady(gate)
             ReconcileStep.CONFIRM_TEXT -> CalendarResult.NeedsConfirmation
             ReconcileStep.FINISH_INSERT -> finishInsert(entity, link, appointment)
-            ReconcileStep.FINISH_DELETE -> removeLocked(entity)
+            ReconcileStep.CHECK_DELETE -> checkDelete(trackOf(entity))
             ReconcileStep.RESOLVE -> resolveLinked(entity, link, appointment, hash)
         }
     }
