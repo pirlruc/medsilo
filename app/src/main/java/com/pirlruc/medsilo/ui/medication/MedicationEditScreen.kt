@@ -139,6 +139,11 @@ private fun Existing(state: MedicationEditUiState.Editing, onEvent: (MedicationE
         ) { Text(stringResource(R.string.med_schedule_add)) }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (state.form.asNeeded) {
+            Button(onClick = navigation.logDose, modifier = Modifier.heightIn(min = TouchTarget).testTag(MedicationTags.PRN_LOG_OPEN)) {
+                Text(stringResource(R.string.med_prn_log))
+            }
+        }
         OutlinedButton(onClick = navigation.stock, modifier = Modifier.heightIn(min = TouchTarget).testTag(MedicationTags.STOCK_OPEN)) {
             Text(stringResource(R.string.med_stock_open))
         }

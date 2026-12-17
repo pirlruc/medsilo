@@ -53,6 +53,9 @@ sealed interface RecordsRoute {
     /** What was recorded for one medicine. */
     data class DoseHistory(val medicationId: String) : MedicationRoute
 
+    /** Log a dose of the as-needed medicine [medicationId]. A screen, not a dialog, so it keeps the activity's FLAG_SECURE. */
+    data class AsNeededLog(val medicationId: String) : MedicationRoute
+
     /** Stock entries and the refill estimate of one medicine. */
     data class Stock(val medicationId: String) : MedicationRoute
 
@@ -184,6 +187,7 @@ private object MedicationRoutes {
         RecordsRoute.Today -> listOf("today")
         is RecordsRoute.DoseHistory -> listOf("history", route.medicationId)
         is RecordsRoute.Stock -> listOf("stock", route.medicationId)
+        is RecordsRoute.AsNeededLog -> listOf("prn", route.medicationId)
         RecordsRoute.ReminderSettings -> listOf("reminders")
     }
 
@@ -195,6 +199,7 @@ private object MedicationRoutes {
         "today" to 2 -> RecordsRoute.Today
         "history" to 3 -> RecordsRoute.DoseHistory(parts[2])
         "stock" to 3 -> RecordsRoute.Stock(parts[2])
+        "prn" to 3 -> RecordsRoute.AsNeededLog(parts[2])
         "reminders" to 2 -> RecordsRoute.ReminderSettings
         else -> null
     }

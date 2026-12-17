@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import com.pirlruc.medsilo.data.AsNeededEntry
 import com.pirlruc.medsilo.data.SlotEntry
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSlot
@@ -123,6 +124,7 @@ class MedicationScreensTest {
         stock = { calls += "stock" },
         history = { calls += "history" },
         back = { calls += "back" },
+        logDose = { calls += "prn" },
     )
 
     private fun edit(state: MedicationEditUiState, isNew: Boolean = false) = show { MedicationEditScreen(state, isNew, { calls += it }, editNavigation) }
@@ -334,9 +336,9 @@ class MedicationScreensTest {
         assertTrue(exists(MedicationTags.HISTORY_EMPTY))
         show { DoseHistoryScreen(DoseHistoryUiState.Open(Load.Ready(HistoryView(null, emptyList()))), {}, {}) }
         assertTrue(exists(MedicationTags.MISSING))
-        show { DoseHistoryScreen(DoseHistoryUiState.Open(Load.Failed), { calls += "retry" }, {}) }
+        show { DoseHistoryScreen(DoseHistoryUiState.Open(Load.Failed), { calls += it }, {}) }
         compose.onNodeWithTag(RecordsTags.RETRY).performClick()
-        assertEquals(listOf<Any>("retry"), calls)
+        assertEquals(listOf<Any>(DoseHistoryEvent.Retry), calls)
         show { DoseHistoryScreen(DoseHistoryUiState.Open(), {}, {}) }
         assertTrue(exists(RecordsTags.LOADING))
         show { DoseHistoryScreen(DoseHistoryUiState.Closed, {}, {}) }
@@ -401,5 +403,114 @@ class MedicationScreensTest {
         assertEquals(listOf<Any>(StockScreenEvent.Retry), calls)
         stock(StockUiState.Closed)
         assertTrue(exists(MedicationTags.CLOSED))
+    }
+
+    // As-needed doses
+
+    private val prnEntries = listOf(
+        AsNeededEntry(MedSamples.MED_PRN, "Test drops C", "drops", listOf(MedSamples.prnDose(0xe1, today, 14 * 60 + 5, "1"), MedSamples.prnDose(0xe2, today, 9 * 60))),
+    )
+
+    @Test
+    fun todayShowsAnAsNeededCardWithTheTimesAndAmountsAndLeadsToTheLog() {
+        show { TodayScreen(TodayUiState.Open(today, Load.Ready(emptyList()), asNeeded = Load.Ready(prnEntries)), { calls += it }, {}, onLogDose = { calls += "log:$it" }) }
+        assertTrue(exists(MedicationTags.TODAY_EMPTY))
+        assertTrue(exists(MedicationTags.prnCard(MedSamples.MED_PRN)))
+        compose.onNodeWithTag(MedicationTags.prnTime(MedSamples.uuid(0xe1))).assertTextContains("2:05", substring = true)
+        compose.onNodeWithTag(MedicationTags.prnTime(MedSamples.uuid(0xe1))).assertTextContains("1 drops", substring = true)
+        assertTrue(!exists(MedicationTags.prnNone(MedSamples.MED_PRN)))
+        clickIn(MedicationTags.TODAY, MedicationTags.prnLogDose(MedSamples.MED_PRN))
+        assertEquals(listOf<Any>("log:${MedSamples.MED_PRN}"), calls)
+    }
+
+    @Test
+    fun todayShowsNothingLoggedAndHasNoSectionWithoutAsNeededMedicines() {
+        val none = listOf(AsNeededEntry(MedSamples.MED_PRN, "Test drops C", "drops", emptyList()))
+        show { TodayScreen(TodayUiState.Open(today, Load.Ready(emptyList()), asNeeded = Load.Ready(none)), {}, {}) }
+        compose.onNodeWithTag(MedicationTags.prnNone(MedSamples.MED_PRN)).assertTextContains("Nothing logged today")
+        show { TodayScreen(TodayUiState.Open(today, Load.Ready(emptyList()), asNeeded = Load.Ready(emptyList())), {}, {}) }
+        assertTrue(!exists(MedicationTags.prnCard(MedSamples.MED_PRN)))
+        show { TodayScreen(TodayUiState.Open(today, Load.Ready(emptyList())), {}, {}) }
+        assertTrue(!exists(MedicationTags.prnCard(MedSamples.MED_PRN)))
+        show { TodayScreen(TodayUiState.Open(today, Load.Ready(emptyList()), asNeeded = Load.Failed), { calls += it }, {}) }
+        compose.onNodeWithTag(RecordsTags.RETRY).performClick()
+        assertEquals(listOf<Any>(TodayEvent.Retry), calls)
+    }
+
+    private fun log(state: AsNeededLogUiState) = show { AsNeededLogScreen(state, { calls += it }, { calls += "back" }) }
+
+    private fun logOpen(form: AsNeededForm = AsNeededForm(minute = 12 * 60), issues: Set<MedicationIssue> = emptySet(), busy: Boolean = false) = AsNeededLogUiState.Open(MedSamples.prn, form, issues, busy = busy)
+
+    @Test
+    fun theLogScreenSendsEveryControlAndOpensTheTimePicker() {
+        log(logOpen())
+        click(MedicationTags.PRN_DAY_YESTERDAY)
+        click(MedicationTags.PRN_DAY_TODAY)
+        compose.onNodeWithTag(MedicationTags.PRN_AMOUNT).performTextInput("2")
+        click(MedicationTags.PRN_SAVE)
+        click(MedicationTags.PRN_TIME)
+        compose.onNodeWithTag(MedicationTags.TIME_OK).performClick()
+        compose.onNodeWithTag(RecordsTags.BACK).performClick()
+        assertEquals(
+            listOf<Any>(
+                AsNeededLogEvent.SetDay(DayChoice.YESTERDAY),
+                AsNeededLogEvent.SetDay(DayChoice.TODAY),
+                AsNeededLogEvent.SetAmount("2"),
+                AsNeededLogEvent.Save,
+                AsNeededLogEvent.SetMinute(12 * 60),
+                "back",
+            ),
+            calls,
+        )
+        compose.onNodeWithText("Amount in drops (optional)").assertExists()
+    }
+
+    @Test
+    fun theLogScreenShowsIssuesBusyAndEveryOtherState() {
+        log(logOpen(AsNeededForm(minute = 0, amount = "x", showIssues = true), setOf(MedicationIssue.TIME_INVALID, MedicationIssue.UNITS_INVALID)))
+        assertTrue(exists(MedicationTags.PRN_ISSUES))
+        compose.onNodeWithText("Choose a time from today or yesterday that has already passed.").assertExists()
+        log(logOpen(busy = true))
+        assertTrue(exists(MedicationTags.SAVING) && !exists(MedicationTags.PRN_SAVE))
+        log(AsNeededLogUiState.Open(MedSamples.prn, AsNeededForm(minute = 0), emptySet(), message = MedicationMessage.NOT_FOUND))
+        compose.onNodeWithTag(MedicationTags.MESSAGE_DISMISS).performClick()
+        assertEquals(listOf<Any>(AsNeededLogEvent.DismissMessage), calls)
+        log(AsNeededLogUiState.Missing)
+        assertTrue(exists(MedicationTags.MISSING))
+        log(AsNeededLogUiState.Loading)
+        assertTrue(exists(RecordsTags.LOADING))
+        log(AsNeededLogUiState.Closed)
+        assertTrue(exists(MedicationTags.CLOSED))
+    }
+
+    @Test
+    fun historyShowsAnAsNeededRowAndAsksBeforeRemoving() {
+        val entries = listOf(MedSamples.prnEntry(0xe1, today, 600, "2"), MedSamples.prnEntry(0xe2, today, 500))
+        val view = HistoryView(MedSamples.prn, entries)
+        show { DoseHistoryScreen(DoseHistoryUiState.Open(Load.Ready(view)), { calls += it }, {}) }
+        compose.onNode(hasTestTag(MedicationTags.historyRow(MedSamples.uuid(0xe1))) and hasAnyDescendant(hasText("Taken (as needed)"))).assertExists()
+        compose.onNodeWithText("2 drops").assertExists()
+        clickIn(MedicationTags.HISTORY, MedicationTags.historyRemove(MedSamples.uuid(0xe1)))
+        assertEquals(listOf<Any>(DoseHistoryEvent.AskRemove(MedSamples.uuid(0xe1))), calls)
+        calls.clear()
+        show { DoseHistoryScreen(DoseHistoryUiState.Open(Load.Ready(view), confirmRemove = MedSamples.uuid(0xe1), message = MedicationMessage.REMOVE_FAILED), { calls += it }, {}) }
+        compose.onNodeWithText("Remove this dose?").assertExists()
+        compose.onNodeWithTag(RecordsTags.CONFIRM_YES).performClick()
+        assertEquals(listOf<Any>(DoseHistoryEvent.ConfirmRemove), calls)
+        calls.clear()
+        show { DoseHistoryScreen(DoseHistoryUiState.Open(Load.Ready(view), confirmRemove = MedSamples.uuid(0xe1)), { calls += it }, {}) }
+        compose.onNodeWithTag(RecordsTags.CONFIRM_NO).performClick()
+        assertEquals(listOf<Any>(DoseHistoryEvent.DismissRemove), calls)
+        show { DoseHistoryScreen(DoseHistoryUiState.Open(Load.Ready(view), busy = true), {}, {}) }
+        compose.onNodeWithTag(MedicationTags.historyRemove(MedSamples.uuid(0xe1)), useUnmergedTree = true).assertIsNotEnabled()
+    }
+
+    @Test
+    fun theMedicineScreenOffersLogADoseOnlyForAsNeededMedicines() {
+        edit(MedicationEditUiState.Editing(MedicationForms.of(MedSamples.prn), emptySet(), emptyList()))
+        click(MedicationTags.PRN_LOG_OPEN)
+        assertEquals(listOf<Any>("prn"), calls)
+        edit(MedicationEditUiState.Editing(MedicationForms.of(MedSamples.tabletA), emptySet(), emptyList()))
+        assertTrue(!exists(MedicationTags.PRN_LOG_OPEN))
     }
 }

@@ -98,6 +98,8 @@ internal fun ErrorState(message: String, onRetry: () -> Unit) {
 internal fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        // The window keeps FLAG_SECURE on every recomposition, whatever the activity's window has (ANDROID-SEC-003).
+        properties = SecureFlagPolicy.dialog,
         // A dialog is its own window, so it does not inherit the app root's resource-id setting (CUI-A11Y-001).
         modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(RecordsTags.CONFIRM),
         title = { Text(title) },
