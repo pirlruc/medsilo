@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.data.local
 
+import com.pirlruc.medsilo.domain.medication.AsNeededDose
 import com.pirlruc.medsilo.domain.medication.DoseLog
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSchedule
@@ -109,6 +110,32 @@ internal object MedicationMapper {
         val outcome = DoseOutcome.entries.firstOrNull { it.name == row.outcome } ?: return null
         val slot = DoseSlot(schedule, row.schedEpochDay, row.schedMinute)
         return DoseLog(row.id, row.medicationId, slot, outcome, row.loggedAtMs, row.zoneId, row.schedUtcMs)
+    }
+
+    /** The row of an as-needed dose: no schedule, the local day and minute the person saw, TAKEN, logged in the app. */
+    fun toEntity(d: AsNeededDose): DoseLogEntity = DoseLogEntity(
+        id = d.id,
+        medicationId = d.medicationId,
+        scheduleId = null,
+        schedEpochDay = d.localDay(),
+        schedMinute = d.localMinute(),
+        schedUtcMs = d.takenAtMs,
+        zoneId = d.zoneId,
+        outcome = DoseOutcome.TAKEN.name,
+        loggedAtMs = d.loggedAtMs,
+        source = SOURCE_APP,
+        unitsText = d.units?.toPlainString(),
+    )
+
+    /**
+     * The as-needed dose of [row], or null for a row with a schedule, a skipped outcome or a value that no longer
+     * reads back as valid. It is checked as of the instant it was taken, so an old dose stays readable.
+     */
+    fun toAsNeeded(row: DoseLogEntity): AsNeededDose? {
+        if (row.scheduleId != null || row.outcome != DoseOutcome.TAKEN.name) return null
+        val units = row.unitsText?.let { it.toBigDecimalOrNull() ?: return null }
+        val dose = AsNeededDose(row.id, row.medicationId, row.schedUtcMs, row.zoneId, units, row.loggedAtMs)
+        return dose.takeIf { MedicationValidator.check(it, it.takenAtMs).isEmpty() }
     }
 
     fun toEntity(e: StockEvent): StockEventEntity = StockEventEntity(e.id, e.medicationId, e.kind.name, e.units.toPlainString(), e.atMs)

@@ -196,7 +196,7 @@ class MedicationRepositoryTest {
     // Dose log
 
     @Test
-    fun historyIsNewestFirstPerMedicineMarksReminderEntriesAndLeavesOutPrnRows() = runBlocking {
+    fun historyIsNewestFirstPerMedicineMarksReminderEntriesAndListsAsNeededRowsAmongThem() = runBlocking {
         seed()
         repo.saveMedication(medication(other, "Other"))
         repo.saveSchedule(schedule(sched2, medicationId = other))
@@ -204,13 +204,15 @@ class MedicationRepositoryTest {
         repo.logDose(slot(today, 480), DoseOutcome.SKIPPED, zone)
         repo.logDose(slot(scheduleId = sched2), DoseOutcome.TAKEN, zone)
         repo.drainPending(listOf(pending(uuid(0xd1), DoseOutcome.TAKEN, 5, slot(today, 1200))))
-        raw().execSQL(
-            "INSERT INTO dose_log VALUES ('${uuid(0xd2)}', '$med', NULL, $today, 600, 1, 'UTC', 'TAKEN', 1, 'APP', NULL)",
-        )
+        val at600 = ScheduleExpander.resolve(slot(today, 600), zone)
+        raw().execSQL("INSERT INTO dose_log VALUES ('${uuid(0xd2)}', '$med', NULL, $today, 600, $at600, 'UTC', 'TAKEN', 1, 'APP', NULL)")
         val history = repo.observeHistory(med).first()
-        assertEquals(listOf(today to 1200, today to 480, today - 1 to 480), history.map { it.log.slot.epochDay to it.log.slot.minute })
-        assertEquals(listOf(true, false, false), history.map { it.fromReminder })
-        assertEquals(listOf(DoseOutcome.TAKEN, DoseOutcome.SKIPPED, DoseOutcome.TAKEN), history.map { it.log.outcome })
+        assertEquals(listOf(uuid(0xd1), uuid(0xd2), history[2].id, history[3].id), history.map { it.id })
+        val planned = history.filterIsInstance<DoseHistoryEntry.Planned>()
+        assertEquals(listOf(today to 1200, today to 480, today - 1 to 480), planned.map { it.log.slot.epochDay to it.log.slot.minute })
+        assertEquals(listOf(true, false, false), planned.map { it.fromReminder })
+        assertEquals(listOf(DoseOutcome.TAKEN, DoseOutcome.SKIPPED, DoseOutcome.TAKEN), planned.map { it.log.outcome })
+        assertEquals(listOf(uuid(0xd2)), history.filterIsInstance<DoseHistoryEntry.AsNeeded>().map { it.id })
         assertEquals(1, repo.observeHistory(other).first().size)
     }
 
@@ -409,6 +411,132 @@ class MedicationRepositoryTest {
         assertEquals(2, repo.observeSlots(today, today, zone).first().size)
         repo.saveMedication(on)
         assertEquals(1, repo.rulesFor("abcd", "lisa", zone)!!.schedules.size)
+    }
+
+    // As-needed doses
+
+    private val prn = uuid(3)
+
+    private suspend fun seedPrn() {
+        repo.saveMedication(medication(prn, "Drops", asNeeded = true))
+    }
+
+    private fun at(hour: Int, dayOffset: Long = 0) = clock.toEpochMilli() + (hour - 12) * 3_600_000L + dayOffset * 86_400_000L
+
+    @Test
+    fun anAsNeededDoseIsLoggedAndReadBackThroughTodayAndHistory() = runBlocking {
+        seedPrn()
+        val first = repo.logAsNeeded(prn, at(9), null, zone)
+        val second = repo.logAsNeeded(prn, at(11), BigDecimal("1.5"), zone) as AsNeededResult.Logged
+        assertTrue(first is AsNeededResult.Logged)
+        val entry = repo.observeAsNeededDay(today).first().single()
+        assertEquals(prn, entry.medicationId)
+        assertEquals("Drops", entry.label)
+        assertEquals("tablets", entry.unitsText)
+        assertEquals(listOf(11 * 60, 9 * 60), entry.doses.map { it.localMinute() })
+        assertEquals(listOf(BigDecimal("1.5"), null), entry.doses.map { it.units })
+        assertEquals(second.id, entry.doses.first().id)
+        val history = repo.observeHistory(prn).first()
+        assertEquals(listOf(second.id, (first as AsNeededResult.Logged).id), history.map { it.id })
+        assertTrue(history.all { it is DoseHistoryEntry.AsNeeded })
+        assertTrue(repo.observeAsNeededDay(today - 1).first().single().doses.isEmpty())
+        val row = strings("SELECT COALESCE(schedule_id, 'null') || '|' || outcome || '|' || source || '|' || sched_epoch_day || '|' || sched_minute || '|' || units_text FROM dose_log WHERE id = '${second.id}'")
+        assertEquals(listOf("null|TAKEN|APP|$today|660|1.5"), row)
+    }
+
+    @Test
+    fun twoDosesAtTheSameMinuteBothPersist() = runBlocking {
+        seedPrn()
+        repo.logAsNeeded(prn, at(9), null, zone)
+        repo.logAsNeeded(prn, at(9), null, zone)
+        assertEquals(2, count("dose_log"))
+        assertEquals(2, repo.observeAsNeededDay(today).first().single().doses.size)
+    }
+
+    @Test
+    fun yesterdayIsAcceptedAndTheFutureAndTwoDaysAgoAreRefused() = runBlocking {
+        seedPrn()
+        assertTrue(repo.logAsNeeded(prn, at(8, -1), null, zone) is AsNeededResult.Logged)
+        assertEquals(AsNeededResult.Invalid(setOf(MedicationIssue.TIME_INVALID)), repo.logAsNeeded(prn, at(13), null, zone))
+        assertEquals(AsNeededResult.Invalid(setOf(MedicationIssue.TIME_INVALID)), repo.logAsNeeded(prn, at(12, -2), null, zone))
+        assertEquals(AsNeededResult.Invalid(setOf(MedicationIssue.UNITS_INVALID)), repo.logAsNeeded(prn, at(9), BigDecimal.ZERO, zone))
+        assertEquals(1, count("dose_log"))
+        assertEquals(1, repo.observeAsNeededDay(today - 1).first().single().doses.size)
+    }
+
+    @Test
+    fun aDoseIsRefusedForAScheduledArchivedOrMissingMedicine() = runBlocking {
+        seed()
+        assertEquals(AsNeededResult.NotFound, repo.logAsNeeded(med, at(9), null, zone))
+        repo.saveMedication(medication(prn, "Drops", asNeeded = true, archived = true))
+        assertEquals(AsNeededResult.NotFound, repo.logAsNeeded(prn, at(9), null, zone))
+        assertEquals(AsNeededResult.NotFound, repo.logAsNeeded(uuid(0x77), at(9), null, zone))
+        assertEquals(0, count("dose_log"))
+        assertTrue(repo.observeAsNeededDay(today).first().isEmpty())
+    }
+
+    @Test
+    fun removingRemovesOnlyAnAsNeededRow() = runBlocking {
+        seed()
+        seedPrn()
+        val logged = repo.logAsNeeded(prn, at(9), null, zone) as AsNeededResult.Logged
+        repo.logDose(slot(), DoseOutcome.TAKEN, zone)
+        val plannedId = strings("SELECT id FROM dose_log WHERE schedule_id IS NOT NULL").single()
+        assertEquals(DeleteResult.NotFound, repo.removeAsNeeded(plannedId))
+        assertEquals(DeleteResult.NotFound, repo.removeAsNeeded(uuid(0x88)))
+        assertEquals(2, count("dose_log"))
+        assertEquals(DeleteResult.Deleted, repo.removeAsNeeded(logged.id))
+        assertEquals(listOf(plannedId), strings("SELECT id FROM dose_log"))
+        assertEquals(DeleteResult.NotFound, repo.removeAsNeeded(logged.id))
+    }
+
+    @Test
+    fun deletingTheMedicineRemovesItsAsNeededDoses() = runBlocking {
+        seedPrn()
+        repo.logAsNeeded(prn, at(9), null, zone)
+        assertEquals(DeleteResult.Deleted, repo.deleteMedication(prn))
+        assertEquals(0, count("dose_log"))
+    }
+
+    @Test
+    fun asNeededDosesNeverReachTheReminderRulesStockOrEstimateAndPublishNothing() = runBlocking {
+        val calls = hooked()
+        seed()
+        seedPrn()
+        repo.saveStockEvent(StockEvent(uuid(0xc1), med, StockEventKind.BASELINE, BigDecimal("20"), clock.toEpochMilli()))
+        val rulesBefore = repo.rulesFor("abcd", "lisa", zone)
+        val estimateBefore = repo.observeRefill(med, zone).first()
+        val slotsBefore = repo.observeSlots(today, today, zone).first()
+        calls.clear()
+        val logged = repo.logAsNeeded(prn, at(9), BigDecimal("2"), zone) as AsNeededResult.Logged
+        assertEquals(DeleteResult.Deleted, repo.removeAsNeeded(logged.id))
+        repo.logAsNeeded(prn, at(10), null, zone)
+        assertTrue(calls.isEmpty())
+        assertEquals(rulesBefore, repo.rulesFor("abcd", "lisa", zone))
+        assertEquals(estimateBefore, repo.observeRefill(med, zone).first())
+        assertEquals(slotsBefore, repo.observeSlots(today, today, zone).first())
+        assertEquals(RefillEstimate.AsNeeded, repo.observeRefill(prn, zone).first())
+        assertEquals(1, strings("SELECT COUNT(*) FROM stock_event").single().toInt())
+        assertTrue(repo.rulesFor("abcd", "lisa", zone)!!.early.isEmpty())
+    }
+
+    @Test
+    fun anAsNeededRowThatCannotBeReadBackIsLeftOut() = runBlocking {
+        seedPrn()
+        raw().execSQL("INSERT INTO dose_log VALUES ('${uuid(0xd5)}', '$prn', NULL, $today, 600, 5, 'UTC', 'SKIPPED', 1, 'APP', NULL)")
+        raw().execSQL("INSERT INTO dose_log VALUES ('${uuid(0xd6)}', '$prn', NULL, $today, 601, 5, 'UTC', 'TAKEN', 1, 'APP', 'abc')")
+        raw().execSQL("INSERT INTO dose_log VALUES ('${uuid(0xd7)}', '$prn', NULL, $today, 602, 5, 'UTC', 'TAKEN', 1, 'APP', '0')")
+        assertTrue(repo.observeHistory(prn).first().isEmpty())
+        assertTrue(repo.observeAsNeededDay(today).first().single().doses.isEmpty())
+    }
+
+    @Test
+    fun theWriterRefusesARowWithASchedule() = runBlocking {
+        seed()
+        repo.logDose(slot(), DoseOutcome.TAKEN, zone)
+        val row = database.doseLogDao().observeBetween(today, today).first().single()
+        val error = runCatching { DoseLogWriter(database, database.doseLogDao()).insertAsNeeded(row) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
     }
 
     // The reminder hook

@@ -99,6 +99,10 @@ interface DoseLogDao {
     )
     fun observeForMedication(medicationId: String, limit: Int): Flow<List<DoseLogEntity>>
 
+    /** Removes one as-needed row; a row with a schedule is never touched. */
+    @Query("DELETE FROM dose_log WHERE id = :id AND schedule_id IS NULL")
+    suspend fun deleteAsNeeded(id: String): Int
+
     @Query("DELETE FROM dose_log WHERE medication_id = :medicationId")
     suspend fun deleteForMedication(medicationId: String): Int
 }
