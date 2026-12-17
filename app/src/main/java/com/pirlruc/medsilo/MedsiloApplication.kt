@@ -114,7 +114,7 @@ sealed interface PersonCreation {
     /** The name is empty, too long, or the same as another person's or the owner's, in any language of the app. */
     data object NameRefused : PersonCreation
 
-    /** The name was fine but storage failed. The step was undone; only when the undo failed too does the person stay in the list. */
+    /** The name was fine but storage failed. Memory is as it was; after a power loss storage may still hold the new values, so the person can appear at the next start. */
     data object StorageFailed : PersonCreation
 }
 
@@ -369,9 +369,9 @@ class AppContainer internal constructor(
     /**
      * Adds a person while unlocked and the registry is readable: one commit holds the key slot and the row, then the file and
      * its directory are synced. The answer says why nothing was created: [PersonCreation.NameRefused] for the name alone,
-     * [PersonCreation.StorageFailed] for anything else. A failed step is undone, and only when that undo cannot be written
-     * either does the person stay (see [Keyring.addPerson]); the answer is still [PersonCreation.StorageFailed] then. The id is
-     * random and proven free of rows, key slots, database files and attachment directories.
+     * [PersonCreation.StorageFailed] for anything else. A failed commit leaves memory as it was and the store puts its old
+     * values back (see [Keyring.addPerson]); storage then holds the old or the new values, and the answer is
+     * [PersonCreation.StorageFailed]. The id is random and proven free of rows, key slots, database files and attachment directories.
      */
     @Synchronized
     fun createPerson(name: String): PersonCreation {

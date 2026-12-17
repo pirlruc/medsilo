@@ -523,7 +523,7 @@ milestones:
             title: Backup codec and .msl family bundle (architect-critical)
             verification:
               - Restore leaves appointment_event, calendar_setting and calendar_leftover empty (event ids and the target calendar belong to one device; MS-050, data-handling C11)
-              - Restore writes the registry row and key slots before any database file, so the MS-072-T2 orphan sweep never removes a restored person
+              - Restore writes the registry row and key slots durably (through SlotStore.commit) and under the AppContainer monitor before any database file, so the MS-072-T2 orphan sweep never removes a restored person; it never writes a file for an id whose create commit answered false
           - id: MS-060-T2
             status: open
             title: Doctor-visit summary PDF
