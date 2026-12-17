@@ -16,6 +16,7 @@ import com.pirlruc.medsilo.data.files.StorageDirs
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.data.security.KeystoreAesGcmPreferences
 import com.pirlruc.medsilo.data.security.PrefsSlotStore
+import com.pirlruc.medsilo.data.security.StorageSync
 import com.pirlruc.medsilo.domain.lock.AesGcmAead
 import com.pirlruc.medsilo.domain.lock.Slots
 import com.pirlruc.medsilo.domain.lock.Unlock
@@ -75,6 +76,16 @@ class AppContainerTest {
     private var commitFails = false
     private var commitsToPass = 0
     private var syncOk = true
+    private val events = mutableListOf<String>()
+    private val failDirs = mutableSetOf<File>()
+    private val recordingSync = object : StorageSync {
+        override fun file(file: File): Boolean = true
+
+        override fun directory(directory: File): Boolean {
+            events += "dir:${directory.name}"
+            return directory !in failDirs
+        }
+    }
     private var stopAt: PersonStep? = null
     private val opened = mutableListOf<Pair<String, ByteArray>>()
     private val databases = mutableListOf<MedsiloDatabase>()
@@ -159,10 +170,14 @@ class AppContainerTest {
         }
         if (fileName in failAfterOpen) builder.addCallback(DropProfileTable)
         builder.addCallback(guard).allowMainThreadQueries().build().also { databases += it }
-    }, credentialSync = { syncOk }, storage = storage, vaultDispatcher = dispatcher, remindersFactory = { keyring -> engine(keyring::hasPerson) }, afterStep = { step ->
+    }, credentialSync = {
+        events += "creds"
+        syncOk
+    }, storage = storage, vaultDispatcher = dispatcher, remindersFactory = { keyring -> engine(keyring::hasPerson) }, afterStep = { step ->
+        events += step.name
         if (step == stopAt) throw Killed()
         afterStepHook(step)
-    }, random = random, calendar = calendar ?: com.pirlruc.medsilo.calendar.CalendarServices.production(application))
+    }, random = random, calendar = calendar ?: com.pirlruc.medsilo.calendar.CalendarServices.production(application), storageSync = recordingSync)
 
     private class Killed : RuntimeException()
 
@@ -775,6 +790,102 @@ class AppContainerTest {
             assertFalse(stop.name, next.keyring.hasPerson(person.id))
             assertTrue(stop.name, next.keyring.hasPerson("default"))
         }
+    }
+
+    @Test
+    fun deleteSyncsTheFoldersInOrderBeforeTheRowGoes() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val person = container.add("Maria")
+        attachment(person.id)
+        dbFile(person.id).writeText("x")
+        events.clear()
+        assertTrue(container.deletePerson(person.id))
+        assertEquals(
+            listOf(
+                "LEFT", "creds", "KEY_REMOVED", "REMINDERS_REMOVED", "dir:${person.id}", "dir:attachments", "ATTACHMENTS_REMOVED",
+                "DATABASE_REMOVED", "dir:databases", "FILES_SYNCED", "creds", "ROW_REMOVED",
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun aFailedFolderSyncKeepsTheRowAsFinishDeleteAndARepeatFinishes() {
+        listOf(directory, storage.attachments).forEach { failing ->
+            val container = unlocked(Dispatchers.Unconfined)
+            val person = container.add("Maria")
+            attachment(person.id)
+            dbFile(person.id).writeText("x")
+            failDirs += failing
+            assertFalse(failing.name, container.deletePerson(person.id))
+            assertTrue(failing.name, person.id in container.people().map { it.id })
+            assertFalse(failing.name, container.keyring.hasPerson(person.id))
+            failDirs.clear()
+            assertTrue(failing.name, container.deletePerson(person.id))
+            assertEquals(failing.name, listOf("default"), container.people().map { it.id })
+            assertFalse(failing.name, dbFile(person.id).exists())
+            resetWorld()
+        }
+    }
+
+    private val orphanId = "0123456789abcdef"
+
+    private fun orphanFiles(id: String = orphanId): List<File> =
+        listOf(dbFile(id), File(dbFile(id).path + "-wal"), File(dbFile(id).path + "-journal")).onEach { it.writeText("x") }
+
+    private fun sweptContainer(mutate: () -> Unit = {}): AppContainer = restarted().also {
+        mutate()
+        events.clear()
+        it.startupSweep()
+        runBlocking { it.joinVault() }
+    }
+
+    @Test
+    fun theStartupSweepRemovesAnOrphanDatabaseAndSyncsTheFolder() {
+        unlocked(Dispatchers.Unconfined)
+        val orphan = orphanFiles()
+        val other = listOf("medsilo-foo.db", "other.db", "medsilo-$orphanId.txt").map { File(directory, it).also { file -> file.writeText("x") } }
+        dbFile("default").writeText("owner")
+        sweptContainer()
+        assertTrue(orphan.none { it.exists() })
+        assertTrue(other.all { it.exists() })
+        assertTrue(dbFile("default").exists())
+        assertTrue("dir:databases" in events)
+    }
+
+    @Test
+    fun theStartupSweepKeepsADatabaseWithARowAKeySlotOrAnOpenOrSelectedPerson() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val withRow = container.add("Anna")
+        val slotOnly = container.add("Slot only")
+        val rowOnly = container.add("Row only")
+        val selected = container.add("Selected")
+        assertTrue(container.switchPerson(selected.id))
+        assertTrue(container.keyring.removePerson(rowOnly.id))
+        val store = com.pirlruc.medsilo.domain.person.PeopleStore(PrefsSlotStore(prefs) { true })
+        assertTrue(store.remove(slotOnly.id))
+        assertTrue(store.remove(selected.id))
+        assertTrue(container.keyring.removePerson(selected.id))
+        val kept = listOf(withRow.id, slotOnly.id, rowOnly.id, selected.id).flatMap { orphanFiles(it) }
+        events.clear()
+        container.startupSweep()
+        runBlocking { container.joinVault() }
+        assertTrue(kept.all { it.exists() })
+        assertFalse("dir:databases" in events)
+    }
+
+    @Test
+    fun theStartupSweepRemovesNothingWhileTheRegistryIsUnreadableMissingOrTheAppIsBlocked() {
+        unlocked(Dispatchers.Unconfined)
+        val orphan = orphanFiles()
+        breakRegistry()
+        sweptContainer()
+        assertTrue("unreadable", orphan.all { it.exists() })
+        assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PEOPLE to null)))
+        sweptContainer()
+        assertTrue("missing", orphan.all { it.exists() })
+        sweptContainer { assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PIN to null))) }
+        assertTrue("blocked", orphan.all { it.exists() })
     }
 
     @Test

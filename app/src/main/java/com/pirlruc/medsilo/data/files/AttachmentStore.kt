@@ -1,5 +1,7 @@
 package com.pirlruc.medsilo.data.files
 
+import com.pirlruc.medsilo.data.security.PosixSync
+import com.pirlruc.medsilo.data.security.StorageSync
 import com.pirlruc.medsilo.domain.record.MediaType
 import com.pirlruc.medsilo.domain.record.file.AttachmentFormat
 import com.pirlruc.medsilo.domain.record.file.AttachmentSealer
@@ -55,6 +57,7 @@ class AttachmentStore(
     private val freeSpace: (File) -> Long = File::getUsableSpace,
     private val maxPlain: Long = AttachmentFormat.MAX_PLAIN,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val sync: StorageSync = PosixSync,
 ) {
     private val paths = AttachmentPaths(dirs.attachments)
     private val locks = ConcurrentHashMap<String, Mutex>()
@@ -169,9 +172,11 @@ class AttachmentStore(
      */
     fun startupSweep(registeredIds: Set<String>?, hasKeySlot: (String) -> Boolean, nowMs: Long) {
         if (registeredIds != null) {
-            dirs.attachments.listFiles().orEmpty()
-                .filter { it.name != OWNER && it.name !in registeredIds && !hasKeySlot(it.name) }
-                .forEach { it.deleteRecursively() }
+            val orphans = dirs.attachments.listFiles().orEmpty()
+                .filter { PersonLeftovers.removable(it.name, registeredIds, hasKeySlot) }
+            orphans.forEach { it.deleteRecursively() }
+            // Best effort: the sweep runs again at the next start.
+            if (orphans.isNotEmpty()) sync.directory(dirs.attachments)
         }
         dirs.capture.listFiles().orEmpty().filter { nowMs - it.lastModified() > CAPTURE_MAX_AGE_MS }.forEach { it.delete() }
         dirs.view.deleteRecursively()
@@ -179,11 +184,17 @@ class AttachmentStore(
 
     /**
      * Remove everything stored for [personId]. Call only when nothing can be writing for that person. True only when the
-     * directory is gone afterwards.
+     * directory is gone and the removals are on storage: its contents are deleted, the directory is synced and removed,
+     * then the attachments root is synced. A repeat after a failed sync syncs again.
      */
     fun wipe(personId: String): Boolean {
         val dir = paths.personDir(personId)
-        return dir.deleteRecursively() || !dir.exists()
+        val root = paths.root()
+        if (dir.exists()) {
+            dir.listFiles().orEmpty().forEach { it.deleteRecursively() }
+            if (!sync.directory(dir) || !(dir.delete() || !dir.exists())) return false
+        }
+        return !root.exists() || sync.directory(root)
     }
 
     /** True when [personId] has a directory, empty or not. Used to prove a new id is free. */
@@ -199,7 +210,6 @@ class AttachmentStore(
     }
 
     private companion object {
-        const val OWNER = "default"
         const val FREE_SLACK: Long = 10L * 1024 * 1024
         const val CAPTURE_MAX_AGE_MS: Long = 15L * 60 * 1000
     }

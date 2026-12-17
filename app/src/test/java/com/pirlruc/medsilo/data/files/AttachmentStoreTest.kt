@@ -28,6 +28,17 @@ class AttachmentStoreTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    private val events = mutableListOf<String>()
+    private var failing: File? = null
+    private val recorder = object : com.pirlruc.medsilo.data.security.StorageSync {
+        override fun file(file: File): Boolean = true
+
+        override fun directory(directory: File): Boolean {
+            events += directory.name
+            return directory != failing
+        }
+    }
+
     private val ids = ArrayDeque<String>()
     private var keyAvailable = true
     private var free = Long.MAX_VALUE
@@ -43,6 +54,7 @@ class AttachmentStoreTest {
             freeSpace = { free },
             maxPlain = limit,
             newId = { ids.removeFirst() },
+            sync = recorder,
         )
     }
 
@@ -53,6 +65,20 @@ class AttachmentStoreTest {
     private fun names(p: String = "default") = FileFixtures.files(person(p))
 
     private fun import(source: ImportSource, p: String = "default", commit: suspend (StoredFile) -> Unit = {}): ImportOutcome<Unit> = runBlocking { store.import(p, source, commit) }
+
+    @Test
+    fun wipeSyncsThePersonFolderThenTheRootAndAFailedRootSyncAnswersFalse() {
+        FileFixtures.write(File(person("p1"), "a.bin"), "x")
+        assertTrue(store.wipe("p1"))
+        assertEquals(listOf("p1", "attachments"), events)
+        assertFalse(person("p1").exists())
+        FileFixtures.write(File(person("p2"), "a.bin"), "x")
+        failing = dirs.attachments
+        assertFalse(store.wipe("p2"))
+        failing = null
+        assertTrue(store.wipe("p2"))
+        assertTrue(store.wipe("nobody"))
+    }
 
     @Test
     fun importWritesOneBinAndCommitsUnderTheSameLock() {
