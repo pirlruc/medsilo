@@ -37,6 +37,7 @@ import androidx.sqlite.execSQL
         AppointmentEventEntity::class,
         AppointmentRecordEntity::class,
         CalendarSettingEntity::class,
+        CalendarLeftoverEntity::class,
     ],
     version = 6,
     exportSchema = true,
@@ -80,6 +81,8 @@ abstract class MedsiloDatabase : RoomDatabase() {
     abstract fun appointmentRecordDao(): AppointmentRecordDao
 
     abstract fun calendarSettingDao(): CalendarSettingDao
+
+    abstract fun calendarLeftoverDao(): CalendarLeftoverDao
 
     /**
      * Indexes any `extracted_text` that exists before the v3 index does, so the index matches its content table before

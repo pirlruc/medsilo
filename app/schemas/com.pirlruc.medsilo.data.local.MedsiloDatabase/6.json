@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 6,
-    "identityHash": "12031c4ab02357e4c2d61abd4a25d22d",
+    "identityHash": "a55cdbf18917f93c56cb12b8de6ce625",
     "entities": [
       {
         "tableName": "person_profile",
@@ -1266,7 +1266,7 @@
       },
       {
         "tableName": "appointment_event",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`appointment_id` TEXT NOT NULL, `state` TEXT NOT NULL, `event_uid` TEXT, `retired_event_uids` TEXT, `calendar_id` INTEGER, `calendar_fingerprint` TEXT, `event_id` INTEGER, `sync_id` TEXT, `written_revision` INTEGER, `written_start_ms` INTEGER, `written_end_ms` INTEGER, `written_all_day` INTEGER, `written_timezone` TEXT, `written_text_hash` TEXT, `consented_text_hash` TEXT, `notices` INTEGER NOT NULL DEFAULT 0, `changed_at` INTEGER NOT NULL, PRIMARY KEY(`appointment_id`), FOREIGN KEY(`appointment_id`) REFERENCES `appointment`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`appointment_id` TEXT NOT NULL, `state` TEXT NOT NULL, `event_uid` TEXT, `retired_event_uids` TEXT, `calendar_id` INTEGER, `calendar_fingerprint` TEXT, `event_id` INTEGER, `sync_id` TEXT, `written_revision` INTEGER, `written_start_ms` INTEGER, `written_end_ms` INTEGER, `written_all_day` INTEGER, `written_timezone` TEXT, `written_text_hash` TEXT, `consented_text_hash` TEXT, `notices` INTEGER NOT NULL DEFAULT 0, `changed_at` INTEGER NOT NULL, `delete_tries` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`appointment_id`), FOREIGN KEY(`appointment_id`) REFERENCES `appointment`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
         "fields": [
           {
             "fieldPath": "appointmentId",
@@ -1357,6 +1357,13 @@
             "columnName": "changed_at",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "deleteTries",
+            "columnName": "delete_tries",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1492,11 +1499,98 @@
             "id"
           ]
         }
+      },
+      {
+        "tableName": "calendar_leftover",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`event_uid` TEXT NOT NULL, `retired_event_uids` TEXT, `event_id` INTEGER, `sync_id` TEXT, `calendar_id` INTEGER, `calendar_fingerprint` TEXT, `written_start_ms` INTEGER, `written_end_ms` INTEGER, `written_all_day` INTEGER, `written_timezone` TEXT, `written_text_hash` TEXT, `delete_tries` INTEGER NOT NULL DEFAULT 0, `state` TEXT NOT NULL, `changed_at` INTEGER NOT NULL, PRIMARY KEY(`event_uid`))",
+        "fields": [
+          {
+            "fieldPath": "eventUid",
+            "columnName": "event_uid",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "retiredEventUids",
+            "columnName": "retired_event_uids",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "eventId",
+            "columnName": "event_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "syncId",
+            "columnName": "sync_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "calendarId",
+            "columnName": "calendar_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "calendarFingerprint",
+            "columnName": "calendar_fingerprint",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "writtenStartMs",
+            "columnName": "written_start_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "writtenEndMs",
+            "columnName": "written_end_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "writtenAllDay",
+            "columnName": "written_all_day",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "writtenTimezone",
+            "columnName": "written_timezone",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "writtenTextHash",
+            "columnName": "written_text_hash",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "deleteTries",
+            "columnName": "delete_tries",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "changedAt",
+            "columnName": "changed_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "event_uid"
+          ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '12031c4ab02357e4c2d61abd4a25d22d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a55cdbf18917f93c56cb12b8de6ce625')"
     ]
   }
 }

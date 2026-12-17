@@ -139,7 +139,7 @@ class AppointmentMigrationTest {
         try {
             val raw = database.openHelper.writableDatabase
             assertThrows(SQLiteConstraintException::class.java) {
-                raw.execSQL("INSERT INTO appointment_event VALUES ('nobody', 'LINKED', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 1)")
+                raw.execSQL("INSERT INTO appointment_event VALUES ('nobody', 'LINKED', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 0)")
             }
             raw.execSQL(appointment("p1", "One"))
             raw.execSQL(appointment("p2", "Two"))

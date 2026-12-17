@@ -94,6 +94,34 @@ abstract class AppointmentEventDao {
     )
     abstract suspend fun changeNotices(appointmentId: String, state: String, set: Int, clear: Int): Int
 
+    /** Moves the state from [from] to [to] and sets `delete_tries`; 0 when the row is gone or not in [from]. */
+    @Query(
+        "UPDATE appointment_event SET state = :to, delete_tries = :tries, changed_at = :changedAt " +
+            "WHERE appointment_id = :appointmentId AND state = :from",
+    )
+    abstract suspend fun beginDelete(appointmentId: String, from: String, to: String, tries: Int, changedAt: Long): Int
+
+    /** Counts one more delete: only while the row is `PENDING_DELETE` with exactly [expected] tries. */
+    @Query(
+        "UPDATE appointment_event SET delete_tries = :expected + 1, changed_at = :changedAt " +
+            "WHERE appointment_id = :appointmentId AND state = 'PENDING_DELETE' AND delete_tries = :expected",
+    )
+    abstract suspend fun commitTry(appointmentId: String, expected: Int, changedAt: Long): Int
+
+    /** Records the provider's sync id when it differs from the stored one; any state. */
+    @Query(
+        "UPDATE appointment_event SET sync_id = :syncId WHERE appointment_id = :appointmentId AND (sync_id IS NULL OR sync_id != :syncId)",
+    )
+    abstract suspend fun recordSyncId(appointmentId: String, syncId: String): Int
+
+    /** `PENDING_DELETE` to `STILL_IN_CALENDAR`, with [CHANGED_FLAG] set when [changed]; false when the row moved on. */
+    @Transaction
+    open suspend fun stick(appointmentId: String, changed: Boolean, changedAt: Long): Boolean {
+        val moved = transition(appointmentId, "PENDING_DELETE", "STILL_IN_CALENDAR", changedAt) > 0
+        if (moved && changed) changeNotices(appointmentId, "STILL_IN_CALENDAR", set = CHANGED_FLAG, clear = 0)
+        return moved
+    }
+
     /** Deletes the row when it is still in [state]; 0 when it is not. The appointment is not touched. */
     @Query("DELETE FROM appointment_event WHERE appointment_id = :appointmentId AND state = :state")
     abstract suspend fun deleteIf(appointmentId: String, state: String): Int
@@ -106,6 +134,9 @@ abstract class AppointmentEventDao {
         return update(row) > 0
     }
 }
+
+/** The bit of `notices` that says the event differs in the calendar (`Notices.CHANGED_IN_CALENDAR`). */
+private const val CHANGED_FLAG = 1
 
 @Dao
 interface AppointmentRecordDao {
@@ -140,8 +171,43 @@ interface CalendarSettingDao {
 }
 
 /**
+ * Written only by the calendar writer. Events whose appointment was deleted before their removal was confirmed.
+ * Compare-and-set like [AppointmentEventDao].
+ */
+@Dao
+abstract class CalendarLeftoverDao {
+    @Query("SELECT * FROM calendar_leftover ORDER BY changed_at, event_uid")
+    abstract suspend fun all(): List<CalendarLeftoverEntity>
+
+    @Query("SELECT * FROM calendar_leftover ORDER BY changed_at, event_uid")
+    abstract fun observeAll(): Flow<List<CalendarLeftoverEntity>>
+
+    @Query("SELECT * FROM calendar_leftover WHERE event_uid = :eventUid")
+    abstract suspend fun find(eventUid: String): CalendarLeftoverEntity?
+
+    @Query(
+        "UPDATE calendar_leftover SET state = :to, delete_tries = :tries, changed_at = :changedAt WHERE event_uid = :eventUid AND state = :from",
+    )
+    abstract suspend fun move(eventUid: String, from: String, to: String, tries: Int, changedAt: Long): Int
+
+    @Query(
+        "UPDATE calendar_leftover SET delete_tries = :expected + 1, changed_at = :changedAt " +
+            "WHERE event_uid = :eventUid AND state = 'PENDING_DELETE' AND delete_tries = :expected",
+    )
+    abstract suspend fun commitTry(eventUid: String, expected: Int, changedAt: Long): Int
+
+    @Query("UPDATE calendar_leftover SET sync_id = :syncId WHERE event_uid = :eventUid AND (sync_id IS NULL OR sync_id != :syncId)")
+    abstract suspend fun recordSyncId(eventUid: String, syncId: String): Int
+
+    /** Deletes the row when it is still in [state]. */
+    @Query("DELETE FROM calendar_leftover WHERE event_uid = :eventUid AND state = :state")
+    abstract suspend fun deleteIf(eventUid: String, state: String): Int
+}
+
+/**
  * Deletes an appointment: the calendar copy's row first (its foreign key has no cascade), then the appointment, whose
- * link to a record cascades. Everything else keeps its own rows. One transaction.
+ * link to a record cascades. Everything else keeps its own rows. One transaction. [deleteKeeping] first moves the event's
+ * identity to `calendar_leftover`, so a removal that is not confirmed is still tracked.
  */
 @Dao
 abstract class AppointmentDeletion {
@@ -150,6 +216,16 @@ abstract class AppointmentDeletion {
 
     @Query("DELETE FROM appointment WHERE id = :id")
     abstract suspend fun deleteAppointment(id: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    abstract suspend fun insertLeftover(row: CalendarLeftoverEntity)
+
+    /** [delete] after inserting [leftover], in one transaction. */
+    @Transaction
+    open suspend fun deleteKeeping(id: String, leftover: CalendarLeftoverEntity): Boolean {
+        insertLeftover(leftover)
+        return delete(id)
+    }
 
     @Transaction
     open suspend fun delete(id: String): Boolean {

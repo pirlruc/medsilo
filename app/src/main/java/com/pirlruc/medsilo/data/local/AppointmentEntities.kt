@@ -94,6 +94,30 @@ data class AppointmentEventEntity(
     /** Bit mask: 1 changed in calendar, 2 zone rules changed, 4 extra copy, 8 access off. Clearing one keeps the others. */
     @ColumnInfo(defaultValue = "0") val notices: Int = 0,
     @ColumnInfo(name = "changed_at") val changedAt: Long,
+    /** Deletes issued in the current removal round (at most `CalendarPlan.MAX_TRIES`). */
+    @ColumnInfo(name = "delete_tries", defaultValue = "0") val deleteTries: Int = 0,
+)
+
+/**
+ * The identity of an event whose appointment was deleted before the removal was confirmed. Reconcile keeps probing it.
+ * It holds no appointment id and no text, only the hash. [state] is `PENDING_DELETE` or `STILL_IN_CALENDAR`.
+ */
+@Entity(tableName = "calendar_leftover")
+data class CalendarLeftoverEntity(
+    @PrimaryKey @ColumnInfo(name = "event_uid") val eventUid: String,
+    @ColumnInfo(name = "retired_event_uids") val retiredEventUids: String?,
+    @ColumnInfo(name = "event_id") val eventId: Long?,
+    @ColumnInfo(name = "sync_id") val syncId: String?,
+    @ColumnInfo(name = "calendar_id") val calendarId: Long?,
+    @ColumnInfo(name = "calendar_fingerprint") val calendarFingerprint: String?,
+    @ColumnInfo(name = "written_start_ms") val writtenStartMs: Long?,
+    @ColumnInfo(name = "written_end_ms") val writtenEndMs: Long?,
+    @ColumnInfo(name = "written_all_day") val writtenAllDay: Boolean?,
+    @ColumnInfo(name = "written_timezone") val writtenTimezone: String?,
+    @ColumnInfo(name = "written_text_hash") val writtenTextHash: String?,
+    @ColumnInfo(name = "delete_tries", defaultValue = "0") val deleteTries: Int = 0,
+    val state: String,
+    @ColumnInfo(name = "changed_at") val changedAt: Long,
 )
 
 /** The visit record made from an appointment. It cascades both ways; one record has at most one appointment. */
