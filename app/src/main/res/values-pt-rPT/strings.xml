@@ -217,7 +217,8 @@
     <string name="lock_recovery_mismatch">O código de recuperação não coincide.</string>
     <string name="lock_reset_pin">Não foi possível repor o PIN.</string>
     <string name="lock_rotate">Gerar um novo código de recuperação</string>
-    <string name="lock_rotate_failed">Não foi possível rodar o código de recuperação.</string>
+    <string name="lock_rotate_uncertain">O novo código pode ou não estar ativo. Guarde o código antigo e o novo, porque qualquer um deles pode ser o que funciona.</string>
+    <string name="lock_rotate_retry">Tentar de novo</string>
     <string name="lock_rotated">Guarde este novo código de recuperação. O código anterior deixou de funcionar.</string>
     <string name="lock_saved">Guardei o novo código</string>
     <string name="lock_store_failed">Não foi possível gravar o trinco.</string>

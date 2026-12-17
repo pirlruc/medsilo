@@ -149,6 +149,7 @@ class LockScreensTest {
     private fun actions() = SecurityActions(
         onToggleBiometric = { calls += "toggle" },
         onRotateRecovery = { calls += "rotate" },
+        onRetryRotate = { calls += "retry" },
         onChangePin = { calls += "change" },
         onDismissRecovery = { calls += "dismiss" },
         onConfirm = { calls += "confirm" },
@@ -175,6 +176,19 @@ class LockScreensTest {
         assertEquals(listOf("toggle", "change", "rotate", "toggle", "dismiss"), calls)
         compose.onNodeWithText("ok").assertExists()
         compose.onNodeWithText("bad").assertExists()
+    }
+
+    @Test
+    fun anUncertainRotationShowsTheCodeTheNoteAndARetryButton() {
+        val state = LockUiState(newRecoveryCode = "EEEE-FFFF", rotationUncertain = true, status = text(R.string.lock_rotate_uncertain))
+        compose.setContent {
+            MedsiloTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) { SecuritySettingsCard(state, actions()) }
+            }
+        }
+        compose.onNodeWithText(text(R.string.lock_rotate_uncertain)).assertExists()
+        click(R.string.lock_rotate_retry)
+        assertEquals(listOf("retry"), calls)
     }
 
     @Test
