@@ -15,11 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional "Keep calendar events up to date" for each person, off by default. When on, Android asks for calendar permission, you pick a calendar (any calendar you can fully manage, including a shared one; the picker says that people it is shared with see the events), and MedSilo adds, changes and removes its own events there. Android notes on those events that MedSilo created them, and other apps that can read your calendar may see that. Turning it off stops MedSilo using the calendar at once.
 - MedSilo shows what it knows about each event: opened in your calendar app, in your calendar, removed from it, or changed in your calendar app (never copied back). The list shows a small badge per appointment, and "Remove all calendar events" is in the calendar settings.
 - Before any text leaves MedSilo, a warning shows the exact lines and where they go, and shows again whenever the shared text changes. A change of time alone updates the event without a new warning.
+- When your calendar puts back an event MedSilo removed, the appointment says "Still in your calendar" and offers "Open in calendar" and "Try again", and the list shows a "Still in calendar" badge. MedSilo does not change that event again until it is gone.
+- While a removal waits for your calendar to sync, the appointment says so. If you delete the appointment before then, the list shows a short note with the event's date and time, "Open in calendar" and "Try again", until the event is gone.
 
 ### Changed
 
 - The database moves to version 6 with new appointment tables; existing data is kept.
-- Deleting a person first removes that person's calendar events MedSilo made, and says so when it could not. Deleting an appointment removes its calendar event; "Delete anyway" is offered when that cannot be done.
+- Deleting a person first removes that person's calendar events MedSilo made, and says so when it could not, including events still waiting for your calendar to sync or that came back, which MedSilo can no longer check after the delete. Deleting an appointment removes its calendar event; "Delete anyway" is offered when that cannot be done.
+- "Remove all calendar events" also counts events that wait for your calendar to sync and events that came back.
+- An event MedSilo can no longer find now reads "MedSilo can't find this event in your calendar any more" instead of "Removed from your calendar", and "Add again" warns that a copy may already be there.
 - The privacy policy and data-handling notes describe the calendar and `.ics` paths, and the app declares the calendar permissions, which Android asks for only when you turn on calendar updates.
 - Uninstalling MedSilo does not remove events from your calendar. Use "Remove all calendar events" first, or delete them in your calendar app.
 
