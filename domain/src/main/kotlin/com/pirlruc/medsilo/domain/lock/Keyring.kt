@@ -32,6 +32,8 @@ class Keyring(
     private val store: SlotStore,
     private val clock: () -> LockoutSample,
     private val random: SecureRandom = SecureRandom(),
+    /** Opens a slot blob with a secret. A seam so a test can prove the attempt is on storage before the secret is checked. */
+    private val opener: (String, Purpose, ByteArray) -> ByteArray? = SecretWrap::open,
     private val setupAllowed: () -> Boolean = { true },
 ) {
     private var master: ByteArray? = null
@@ -193,7 +195,7 @@ class Keyring(
         if (remaining > 0L) return Unlock.LockedOut(remaining)
         val blob = store.read(slot)
         if (blob == null || !SecretWrap.supports(blob) || !recordAttempt()) return Unlock.Unsupported
-        val opened = SecretWrap.open(secret, purpose, blob) ?: return Unlock.Wrong
+        val opened = opener(secret, purpose, blob) ?: return Unlock.Wrong
         adopt(opened)
         // A clear that fails leaves the count higher, the safe side; the next success clears it.
         store.commit(mapOf(Slots.LOCKOUT to null))

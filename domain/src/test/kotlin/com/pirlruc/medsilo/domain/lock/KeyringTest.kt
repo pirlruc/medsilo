@@ -341,8 +341,15 @@ class KeyringTest {
                 return store.read(slot)
             }
         }
-        assertEquals(Unlock.Wrong, Keyring(spy, { sample }).unlockWithPin("0000"))
+        val checking = Keyring(spy, { sample }, opener = { secret, purpose, blob ->
+            order += "open"
+            SecretWrap.open(secret, purpose, blob)
+        })
+        assertEquals(Unlock.Wrong, checking.unlockWithPin("0000"))
         assertTrue(order.indexOf("commit:${Slots.LOCKOUT}") > order.indexOf("read:${Slots.PIN}"))
+        // The secret is checked only after the attempt is on storage.
+        assertTrue(order.indexOf("open") > order.indexOf("commit:${Slots.LOCKOUT}"))
+        assertEquals(1, order.count { it == "open" })
         assertEquals(1, order.count { it.startsWith("commit:") })
         assertNotNull(store.slots[Slots.LOCKOUT])
     }
