@@ -37,8 +37,6 @@ internal class MemorySlots : SlotStore {
     }
 
     override fun names(): Set<String> = slots.keys.toSet()
-
-    override fun sync(): Boolean = true
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

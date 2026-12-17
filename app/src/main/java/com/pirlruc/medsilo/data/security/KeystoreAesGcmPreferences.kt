@@ -11,6 +11,11 @@ internal interface RawKeys {
     fun rawKeys(): Set<String>
 }
 
+/** An editor whose commit is not done until [sync] says the file and its directory are on storage, undone byte for byte otherwise. */
+internal interface DurableEditor {
+    fun commitDurably(sync: () -> Boolean): Boolean
+}
+
 /**
  * [SharedPreferences] that stores values as Keystore AES-256-GCM blobs; key names stay plaintext.
  *
@@ -88,7 +93,9 @@ internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences
         return aead.open(associated, blob)
     }
 
-    private inner class Editor : SharedPreferences.Editor {
+    private inner class Editor :
+        SharedPreferences.Editor,
+        DurableEditor {
         private val inner = delegate.edit()
         private val touched = LinkedHashSet<String>()
         private var cleared = false
@@ -127,12 +134,29 @@ internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences
         override fun commit(): Boolean {
             val before = delegate.all.filterValues { it is String }
             if (inner.commitObserved()) return true
-            restore(before)
+            undoEditor(before).apply()
             return false
         }
 
-        /** Back to [before] for every key this editor changed, in memory at once; the disk write is queued behind it. */
-        private fun restore(before: Map<String, Any?>) {
+        /**
+         * Commit, then [sync]. A failed commit puts the earlier raw values back in memory. A failed sync writes them back to
+         * storage too (best effort) and answers false, so storage holds the old or the new values and memory the old ones.
+         */
+        override fun commitDurably(sync: () -> Boolean): Boolean {
+            val before = delegate.all.filterValues { it is String }
+            if (!inner.commitObserved()) {
+                undoEditor(before).apply()
+                return false
+            }
+            if (sync()) return true
+            rollBack(before, sync)
+            return false
+        }
+
+        private fun rollBack(before: Map<String, Any?>, sync: () -> Boolean): Boolean = undoEditor(before).commitObserved() && sync()
+
+        /** An editor that puts [before] back for every key this editor changed. */
+        private fun undoEditor(before: Map<String, Any?>): SharedPreferences.Editor {
             val undo = delegate.edit()
             val keys = if (cleared) before.keys + delegate.all.keys else touched
             if (cleared) undo.clear()
@@ -140,7 +164,7 @@ internal class KeystoreAesGcmPreferences(private val delegate: SharedPreferences
                 val raw = before[key] as? String
                 if (raw == null) undo.remove(key) else undo.putString(key, raw)
             }
-            undo.apply()
+            return undo
         }
 
         override fun apply() {

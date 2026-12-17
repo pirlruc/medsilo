@@ -1613,22 +1613,19 @@ class AppContainerTest {
     }
 
     @Test
-    fun whenTheUndoFailsTooTheAnswerIsStorageFailedAndTheHomeScreenDoesNotSayNameInUse() {
+    fun aDurableCommitThatFailsGivesStorageFailedAndTheHomeScreenDoesNotSayNameInUse() {
         val container = unlocked(Dispatchers.Unconfined)
         container.openDatabase()
         val home = HomeViewModel(ContainerPeople(container))
         syncOk = false
-        commitFails = true
-        commitsToPass = 1
         home.onEvent(HomeEvent.Add("Maria"))
         syncOk = true
-        commitFails = false
         val state = home.state.value
-        // The person stayed (the undo could not be written) and the screen shows her, with the storage message.
-        assertEquals(listOf("Me", "Maria"), state.people.map { it.label })
+        // The store puts the old state back itself, so the person is not listed and the screen shows the storage message.
+        assertEquals(listOf("Me"), state.people.map { it.label })
         assertTrue(state.addFailed)
         assertFalse(state.nameRejected)
-        assertEquals(PersonCreation.NameRefused, container.createPerson("maria"))
+        assertTrue(container.createPerson("maria") is PersonCreation.Created)
     }
 
     @Test

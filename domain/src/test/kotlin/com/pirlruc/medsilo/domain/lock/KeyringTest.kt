@@ -15,25 +15,19 @@ import org.junit.jupiter.api.Test
 private class MemoryStore : SlotStore {
     val slots = LinkedHashMap<String, ByteArray>()
     var failWrites = false
-    var failSync = false
-    var syncs = 0
+    var failOn: String? = null
 
     override fun read(slot: String): ByteArray? = slots[slot]?.copyOf()
 
     override fun present(slot: String): Boolean = slots.containsKey(slot)
 
     override fun commit(changes: Map<String, ByteArray?>): Boolean {
-        if (failWrites) return false
+        if (failWrites || failOn in changes.keys) return false
         changes.forEach { (slot, value) -> if (value == null) slots.remove(slot) else slots[slot] = value.copyOf() }
         return true
     }
 
     override fun names(): Set<String> = slots.keys.toSet()
-
-    override fun sync(): Boolean {
-        syncs++
-        return !failSync
-    }
 }
 
 class KeyringTest {
@@ -61,7 +55,6 @@ class KeyringTest {
         assertTrue(keyring.isOpen())
         assertEquals(setOf("lock.pin", "lock.recovery", "vault.default", "lock.people"), store.slots.keys)
         assertEquals("medsilo.people.v1\n", store.slots.getValue("lock.people").decodeToString())
-        assertEquals(1, store.syncs)
         assertEquals(32, keyring.personKey("default")?.size)
     }
 
@@ -225,7 +218,7 @@ class KeyringTest {
     }
 
     @Test
-    fun theSlotAndTheRegistryRowAreWrittenInOneCommitAndSynced() {
+    fun theSlotAndTheRegistryRowAreWrittenInOneCommit() {
         val keyring = provisioned()
         val commits = mutableListOf<Set<String>>()
         val spy = object : SlotStore by store {
@@ -237,10 +230,8 @@ class KeyringTest {
         val spied = Keyring(spy, { sample })
         spied.unlockWithPin("2468")
         commits.clear()
-        val syncs = store.syncs
         assertTrue(spied.add(anna))
         assertEquals(listOf(setOf("vault.$anna", "lock.people")), commits)
-        assertEquals(syncs + 1, store.syncs)
         assertEquals(registry(anna).decodeToString(), store.slots.getValue("lock.people").decodeToString())
         assertTrue(keyring.isOpen())
     }
@@ -259,13 +250,13 @@ class KeyringTest {
     }
 
     @Test
-    fun aFailedSyncRemovesTheNewSlotAndRestoresTheRegistry() {
+    fun aFailedDurableCommitOfAnotherPersonLeavesTheStoreAsItWas() {
         val keyring = provisioned()
         assertTrue(keyring.add(anna))
         val before = store.slots.mapValues { it.value.copyOf() }
-        store.failSync = true
+        store.failOn = "vault.$bob"
         assertFalse(keyring.add(bob, anna))
-        store.failSync = false
+        store.failOn = null
         assertFalse(keyring.hasPerson(bob))
         assertNull(keyring.personKey(bob))
         assertEquals(before.keys, store.slots.keys)
@@ -274,18 +265,18 @@ class KeyringTest {
     }
 
     @Test
-    fun removingAKeySyncsAndReportsAFailedSync() {
+    fun removingAKeyIsOneCommitAndReportsAFailedCommit() {
         val keyring = provisioned()
         keyring.add(anna)
-        val syncs = store.syncs
         assertTrue(keyring.removePerson(anna))
-        assertEquals(syncs + 1, store.syncs)
-        keyring.add(anna)
-        store.failSync = true
-        assertFalse(keyring.removePerson(anna))
         assertFalse(keyring.hasPerson(anna))
-        store.failSync = false
+        keyring.add(anna)
+        store.failOn = "vault.$anna"
+        assertFalse(keyring.removePerson(anna))
+        assertTrue(keyring.hasPerson(anna))
+        store.failOn = null
         assertTrue(keyring.removePerson(anna))
+        assertFalse(keyring.hasPerson(anna))
     }
 
     @Test
@@ -294,20 +285,97 @@ class KeyringTest {
         val guarded = Keyring(store, { sample }, SecureRandom()) { allowed }
         assertFalse(guarded.provision("2468", recovery))
         assertTrue(store.slots.isEmpty())
-        assertEquals(0, store.syncs)
         allowed = true
         assertTrue(guarded.provision("2468", recovery))
     }
 
     @Test
-    fun aFailedSyncDuringSetupRemovesWhatItWrote() {
-        store.failSync = true
+    fun aFailedDurableCommitDuringSetupLeavesNothingBehind() {
+        store.failOn = Slots.PIN
         val keyring = keyring()
         assertFalse(keyring.provision("2468", recovery))
         assertFalse(keyring.isOpen())
         assertTrue(store.slots.isEmpty())
-        store.failSync = false
+        store.failOn = null
         assertTrue(keyring.provision("2468", recovery))
+    }
+
+    @Test
+    fun anAttemptThatCannotBeMadeDurableIsNotCheckedAndTheCorrectPinDoesNotOpen() {
+        provisioned().close()
+        val keyring = keyring()
+        store.failOn = Slots.LOCKOUT
+        assertEquals(Unlock.Unsupported, keyring.unlockWithPin("2468"))
+        assertEquals(Unlock.Unsupported, keyring.unlockWithRecovery(recovery))
+        assertEquals(Unlock.Unsupported, keyring.resetPin(recovery, "1357"))
+        assertFalse(keyring.isOpen())
+        assertFalse(store.slots.containsKey(Slots.LOCKOUT))
+        store.failOn = null
+        assertEquals(Unlock.Ok, keyring.unlockWithPin("2468"))
+    }
+
+    @Test
+    fun aWrongAttemptIsOnStorageBeforeTheSecretIsChecked() {
+        provisioned().close()
+        val order = mutableListOf<String>()
+        val spy = object : SlotStore by store {
+            override fun commit(changes: Map<String, ByteArray?>): Boolean {
+                order += "commit:" + changes.keys.joinToString()
+                return store.commit(changes)
+            }
+
+            override fun read(slot: String): ByteArray? {
+                order += "read:$slot"
+                return store.read(slot)
+            }
+        }
+        assertEquals(Unlock.Wrong, Keyring(spy, { sample }).unlockWithPin("0000"))
+        assertTrue(order.indexOf("commit:${Slots.LOCKOUT}") > order.indexOf("read:${Slots.PIN}"))
+        assertEquals(1, order.count { it.startsWith("commit:") })
+        assertNotNull(store.slots[Slots.LOCKOUT])
+    }
+
+    @Test
+    fun aFailedLockoutClearAfterSuccessStillOpensAndKeepsTheCount() {
+        provisioned().close()
+        val keyring = keyring()
+        assertEquals(Unlock.Wrong, keyring.unlockWithPin("0000"))
+        val kept = store.slots.getValue(Slots.LOCKOUT).copyOf()
+        sample = sample.copy(wallMs = sample.wallMs + 3_600_000L, elapsedMs = sample.elapsedMs + 3_600_000L)
+        // The attempt record itself must succeed first, so only the clear fails: allow one commit, then fail.
+        val flaky = object : SlotStore by store {
+            var allowed = 1
+
+            override fun commit(changes: Map<String, ByteArray?>): Boolean = if (allowed-- > 0) store.commit(changes) else false
+        }
+        assertEquals(Unlock.Ok, Keyring(flaky, { sample }).unlockWithPin("2468"))
+        assertNotNull(store.slots[Slots.LOCKOUT])
+        assertFalse(kept.contentEquals(store.slots.getValue(Slots.LOCKOUT)))
+    }
+
+    @Test
+    fun pinRecoveryAndBiometricWritesReportAFailedCommit() {
+        val keyring = provisioned()
+        val before = store.slots.mapValues { it.value.copyOf() }
+        store.failWrites = true
+        assertFalse(keyring.changePin("1357"))
+        assertFalse(keyring.rotateRecovery("WXYZ-0000"))
+        assertFalse(keyring.setBiometricBlob(byteArrayOf(1)))
+        store.failWrites = false
+        assertEquals(before.keys, store.slots.keys)
+        before.forEach { (slot, bytes) -> assertArrayEquals(bytes, store.slots[slot], slot) }
+        assertEquals(Unlock.Ok, keyring().unlockWithPin("2468"))
+    }
+
+    @Test
+    fun aFailedPinResetCommitReportsUnsupportedAndKeepsTheOldPin() {
+        provisioned().close()
+        val keyring = keyring()
+        val flaky = object : SlotStore by store {
+            override fun commit(changes: Map<String, ByteArray?>): Boolean = if (Slots.PIN in changes) false else store.commit(changes)
+        }
+        assertEquals(Unlock.Unsupported, Keyring(flaky, { sample }).resetPin(recovery, "1357"))
+        assertEquals(Unlock.Ok, keyring.unlockWithPin("2468"))
     }
 
     @Test

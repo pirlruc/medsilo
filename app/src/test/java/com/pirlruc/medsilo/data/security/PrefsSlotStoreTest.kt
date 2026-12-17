@@ -77,12 +77,73 @@ class PrefsSlotStoreTest {
     }
 
     @Test
-    fun syncAsksTheStorageAndReportsItsAnswer() {
-        var answer = true
-        val store = PrefsSlotStore(prefs()) { answer }
-        assertTrue(store.sync())
-        answer = false
-        assertFalse(store.sync())
+    fun everyCommitSyncsTheFileThenTheDirectoryOnceAfterTheWrite() {
+        val events = mutableListOf<String>()
+        val store = PrefsSlotStore(prefs()) {
+            events += "sync:" + (prefs().getString("a", null) != null)
+            true
+        }
+        assertTrue(store.commit(mapOf("a" to byteArrayOf(1))))
+        assertTrue(store.commit(mapOf("a" to null)))
+        assertEquals(listOf("sync:true", "sync:false"), events)
+    }
+
+    @Test
+    fun aFailedSyncAnswersFalseAndPutsTheOldValuesBack() {
+        var syncOk = true
+        val store = PrefsSlotStore(prefs()) { syncOk }
+        assertTrue(store.commit(mapOf("keep" to byteArrayOf(1), "drop" to byteArrayOf(2))))
+        syncOk = false
+        assertFalse(store.commit(mapOf("keep" to byteArrayOf(9), "drop" to null, "new" to byteArrayOf(3))))
+        assertArrayEquals(byteArrayOf(1), store.read("keep"))
+        assertArrayEquals(byteArrayOf(2), store.read("drop"))
+        assertFalse(store.present("new"))
+        assertEquals(setOf("keep", "drop"), store.names())
+        // The file holds the old values too, not only memory.
+        val raw = context.getSharedPreferences(name, android.content.Context.MODE_PRIVATE)
+        assertEquals(setOf("keep", "drop"), raw.all.keys)
+        syncOk = true
+        assertTrue(store.commit(mapOf("new" to byteArrayOf(3))))
+    }
+
+    @Test
+    fun aFailedSyncKeepsAnUnreadableSlotByteForByte() {
+        PrefsSlotStore(prefs()) { true }.commit(mapOf("lock.pin" to byteArrayOf(7, 7, 7), "other" to byteArrayOf(1)))
+        val raw = context.getSharedPreferences(name, android.content.Context.MODE_PRIVATE)
+        val sealed = raw.getString("lock.pin", null)
+        val other = AesGcmAead(KeyGenerator.getInstance("AES").apply { init(256) }.generateKey())
+        val wrongKey = PrefsSlotStore(SecurePreferences.open(context, name, other)) { false }
+        assertNull(wrongKey.read("lock.pin"))
+        assertFalse(wrongKey.commit(mapOf("lock.pin" to byteArrayOf(1), "other" to null)))
+        assertEquals(sealed, raw.getString("lock.pin", null))
+        assertTrue(wrongKey.present("lock.pin"))
+        assertTrue(wrongKey.present("other"))
+    }
+
+    @Test
+    fun aFailedSyncPutsAClearedFileBack() {
+        val sealed = prefs()
+        sealed.edit().putString("a", "1").putString("b", "2").commit()
+        assertFalse((sealed.edit().clear().putString("c", "3") as DurableEditor).commitDurably { false })
+        assertEquals("1", sealed.getString("a", null))
+        assertEquals("2", sealed.getString("b", null))
+        assertNull(sealed.getString("c", null))
+    }
+
+    @Test
+    fun theBackupFileWinsAtReopenSoAWholeOlderStateComesBack() {
+        val credentials = java.io.File(context.dataDir, "shared_prefs/$name.xml")
+        val store = PrefsSlotStore(prefs()) { true }
+        assertTrue(store.commit(mapOf("a" to byteArrayOf(1))))
+        val stateA = credentials.readBytes()
+        assertTrue(store.commit(mapOf("a" to byteArrayOf(2))))
+        java.io.File(credentials.path + ".bak").writeBytes(stateA)
+        // A new platform instance over the same path, as after a restart, loads the backup and drops the file that replaced it.
+        val impl = Class.forName("android.app.SharedPreferencesImpl")
+        val constructor = impl.getDeclaredConstructor(java.io.File::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
+        val reopened = constructor.newInstance(credentials, android.content.Context.MODE_PRIVATE) as android.content.SharedPreferences
+        val read = PrefsSlotStore(KeystoreAesGcmPreferences(reopened, aead)) { true }.read("a")
+        assertArrayEquals(byteArrayOf(1), read)
     }
 
     @Test
