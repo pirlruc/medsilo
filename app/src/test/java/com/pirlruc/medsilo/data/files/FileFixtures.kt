@@ -14,7 +14,7 @@ internal object FileFixtures {
 
     fun source(bytes: ByteArray, displayName: String? = null, declared: Boolean = true): ImportSource = ImportSource(if (declared) bytes.size.toLong() else null, displayName) { bytes.inputStream() }
 
-    fun dirs(root: File): StorageDirs = StorageDirs(File(root, "attachments"), File(root, "view"), File(root, "capture"))
+    fun dirs(root: File): StorageDirs = StorageDirs(File(root, "attachments"), File(root, "view"), File(root, "capture"), File(root, "export"))
 
     fun write(file: File, text: String) {
         file.parentFile?.mkdirs()

@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ecrãs de calendário (MS-050-T2b). Só mostram: sem conselhos. CalendarStringsCopyTest verifica as duas línguas. Nenhum texto leva o nome de uma pessoa. -->
+<resources>
+    <string name="cal_opened">Aberto na sua aplicação de calendário a %1$s. O MedSilo não consegue ver se foi guardado, nem alterá-lo ou removê-lo.</string>
+    <string name="cal_pending">O MedSilo está a concluir a última alteração no calendário.</string>
+    <string name="cal_confirm_text">Não adicionado: confirme o texto do calendário.</string>
+    <string name="cal_linked">No seu calendário. O MedSilo mantém-no atualizado.</string>
+    <string name="cal_gone">O MedSilo já não encontra este evento no seu calendário. Se ainda lá estiver, o MedSilo já não o gere.</string>
+    <string name="cal_removing">A remover do seu calendário. Fica concluído quando o seu calendário sincronizar.</string>
+    <string name="cal_still_there">Ainda está no seu calendário.</string>
+    <string name="cal_still_there_body">O MedSilo removeu-o, mas o seu calendário voltou a colocá-lo. Remova-o na sua aplicação de calendário.</string>
+    <string name="cal_delete_in_app">Abra a sua aplicação de calendário e apague o evento.</string>
+    <string name="cal_access_off">O acesso ao calendário está desligado. O MedSilo não pode adicionar, alterar nem remover eventos até voltar a ser permitido.</string>
+    <string name="cal_direct_off_event">As atualizações do calendário estão desligadas para esta pessoa, por isso o MedSilo já não altera nem remove este evento.</string>
+    <string name="cal_no_storage">Este telemóvel não tem armazenamento de calendário.</string>
+    <string name="cal_choose_again">Escolha novamente um calendário nas Definições do calendário.</string>
+    <string name="cal_not_updated">Calendário não atualizado. O evento continua a mostrar o texto anterior.</string>
+    <string name="cal_notice_changed">Alterado na sua aplicação de calendário. O MedSilo mostra os seus próprios dados e não copia as alterações.</string>
+    <string name="cal_notice_zone">As regras do fuso horário mudaram desde que foi adicionado. Confirme a hora no seu calendário.</string>
+    <string name="cal_notice_copy">Foi encontrada outra cópia no seu calendário. O MedSilo não lhe tocou.</string>
+    <string name="cal_add">Adicionar ao calendário</string>
+    <string name="cal_add_again">Adicionar novamente</string>
+    <string name="cal_open_app">Abrir na aplicação de calendário</string>
+    <string name="cal_open_app_again">Abrir novamente na aplicação de calendário</string>
+    <string name="cal_update">Atualizar calendário</string>
+    <string name="cal_check_text">Ver o texto do calendário</string>
+    <string name="cal_remove">Remover do calendário</string>
+    <string name="cal_open_event">Abrir no calendário</string>
+    <string name="cal_try_again">Tentar novamente</string>
+    <string name="cal_share_file">Partilhar como ficheiro de calendário (.ics)</string>
+    <string name="cal_settings">Definições do calendário</string>
+    <string name="cal_working">A tratar do calendário…</string>
+    <string name="cal_second_event">Se o guardou da primeira vez, a sua aplicação de calendário ficará com um segundo evento.</string>
+    <string name="cal_gone_copy">Se o evento anterior ainda estiver no seu calendário, ficará com dois.</string>
+
+    <string name="cal_note_no_app">Nenhuma aplicação de calendário encontrada. Exporte o ficheiro .ics.</string>
+    <string name="cal_note_export_failed">Não foi possível criar o ficheiro. Tente novamente.</string>
+    <string name="cal_note_updates_off">As atualizações do calendário estão desligadas para esta pessoa. Podem ser ligadas nas Definições do calendário.</string>
+    <string name="cal_note_text_changed">O texto mudou entretanto. Nada foi enviado. Tente novamente para ver o novo texto.</string>
+    <string name="cal_note_busy">Outra alteração no calendário ainda está a decorrer. Tente novamente.</string>
+    <string name="cal_note_failed">O calendário não aceitou a alteração. Nada mais mudou. Tente novamente.</string>
+    <string name="cal_note_removal_pending">Ainda não removido. O MedSilo tenta novamente da próxima vez que esta marcação abrir.</string>
+    <string name="cal_note_waiting">O MedSilo removeu o evento. O seu calendário conclui a remoção quando sincronizar.</string>
+    <string name="cal_note_came_back">O evento ainda está no seu calendário. Remova-o na sua aplicação de calendário.</string>
+    <string name="cal_note_remove_first">Remova-o primeiro do seu calendário.</string>
+    <plurals name="cal_note_copies_left">
+        <item quantity="one">Ficou %d outra cópia no seu calendário.</item>
+        <item quantity="many">Ficaram %d outras cópias no seu calendário.</item>
+        <item quantity="other">Ficaram %d outras cópias no seu calendário.</item>
+    </plurals>
+
+    <string name="cal_cancel_remove">Removê-la também do calendário</string>
+    <string name="cal_cancel_handed_off">O evento continua na sua aplicação de calendário. Remova-o na aplicação de calendário.</string>
+    <string name="cal_delete_anyway_title">O evento do calendário não foi removido</string>
+    <string name="cal_delete_anyway_body">O MedSilo não conseguiu chegar ao calendário, por isso nada foi apagado. Apagar mesmo assim remove a marcação daqui e deixa o evento no seu calendário.</string>
+    <string name="cal_delete_anyway">Apagar mesmo assim</string>
+
+    <string name="cal_share_heading">No calendário</string>
+    <string name="cal_share_hint">Por omissão, um evento ou ficheiro mostra só “Compromisso” e a hora. Escolha o que mais mostra. O MedSilo nunca adiciona um nome.</string>
+    <string name="cal_share_reason">Motivo, como título</string>
+    <string name="cal_share_provider">Médico ou serviço</string>
+    <string name="cal_share_place">Local</string>
+    <string name="cal_share_notes">Notas de preparação</string>
+    <string name="cal_own_title">Título próprio no calendário (opcional)</string>
+    <string name="cal_preview">O que o calendário vê</string>
+
+    <string name="cal_settings_title">Definições do calendário</string>
+    <string name="cal_settings_switch">Manter os eventos do calendário atualizados</string>
+    <string name="cal_settings_switch_hint">O MedSilo vai adicionar, alterar e remover os seus próprios eventos no calendário que escolher. O Android regista em cada evento que foi o MedSilo a criá-lo, e outras aplicações que podem ler o seu calendário podem ver isso.</string>
+    <string name="cal_settings_off_hint">Com esta opção desligada, “Abrir na aplicação de calendário” entrega o evento à sua aplicação de calendário, e o MedSilo não precisa de acesso ao calendário. Esta definição é só para esta pessoa.</string>
+    <string name="cal_settings_asking">À espera da resposta do Android…</string>
+    <string name="cal_settings_blocked">O acesso ao calendário foi recusado. Pode ser permitido nas definições desta aplicação.</string>
+    <string name="cal_settings_open">Abrir definições</string>
+    <string name="cal_settings_access_off">O acesso ao calendário está desligado, por isso o MedSilo não faz alterações no calendário para esta pessoa.</string>
+    <string name="cal_settings_allow">Permitir acesso ao calendário</string>
+    <string name="cal_settings_pick">Calendário para novos eventos</string>
+    <string name="cal_settings_pick_hint">São mostrados os calendários que pode gerir por completo. Mudá-lo só afeta novos eventos.</string>
+    <string name="cal_settings_shared_hint">Os eventos num calendário partilhado com outras pessoas são vistos por elas.</string>
+    <string name="cal_settings_local">Só neste telemóvel (não sincronizado)</string>
+    <string name="cal_settings_none">Nenhum calendário onde possa escrever. Adicione uma conta na sua aplicação de calendário, ou use o ficheiro .ics.</string>
+    <string name="cal_settings_missing">O calendário escolhido desapareceu ou mudou. Escolha novamente um calendário.</string>
+    <string name="cal_settings_remove_all">Remover todos os eventos do calendário desta pessoa</string>
+    <string name="cal_settings_remove_all_hint">Os eventos ficam no calendário depois de desinstalar o MedSilo. Remova-os aqui primeiro.</string>
+    <string name="cal_settings_remove_title">Remover todos os eventos do calendário desta pessoa?</string>
+    <string name="cal_settings_remove_body">O MedSilo remove os eventos que adicionou para esta pessoa. As marcações ficam aqui.</string>
+    <string name="cal_settings_remove_confirm">Remover</string>
+    <string name="cal_settings_removing">A remover eventos do calendário…</string>
+    <string name="cal_settings_nothing_removed">Nenhum evento do calendário foi removido.</string>
+    <string name="cal_settings_failed">Não resultou. Tente novamente.</string>
+    <string name="cal_settings_off_title">As atualizações do calendário estão desligadas</string>
+    <string name="cal_settings_off_revoke_body">Os eventos desta pessoa ficam no calendário, e o MedSilo já não os altera. Também pode remover o acesso do MedSilo ao calendário. Isto desliga as atualizações do calendário para todas as pessoas no MedSilo, não só para esta. Tem efeito quando o MedSilo fechar.</string>
+    <string name="cal_settings_off_open_body">Os eventos desta pessoa ficam no calendário, e o MedSilo já não os altera. O acesso do MedSilo ao calendário pode ser removido nas definições desta aplicação. Isto desliga as atualizações do calendário para todas as pessoas no MedSilo, não só para esta.</string>
+    <string name="cal_settings_revoke">Remover acesso ao calendário</string>
+    <string name="cal_settings_keep">Manter acesso</string>
+    <plurals name="cal_report_removed">
+        <item quantity="one">%d evento do calendário removido.</item>
+        <item quantity="many">%d eventos do calendário removidos.</item>
+        <item quantity="other">%d eventos do calendário removidos.</item>
+    </plurals>
+    <plurals name="cal_report_failed">
+        <item quantity="one">%d evento do calendário ainda não foi removido.</item>
+        <item quantity="many">%d eventos do calendário ainda não foram removidos.</item>
+        <item quantity="other">%d eventos do calendário ainda não foram removidos.</item>
+    </plurals>
+    <plurals name="cal_report_not_ready">
+        <item quantity="one">%d evento do calendário ficou porque não foi possível chegar ao calendário.</item>
+        <item quantity="many">%d eventos do calendário ficaram porque não foi possível chegar ao calendário.</item>
+        <item quantity="other">%d eventos do calendário ficaram porque não foi possível chegar ao calendário.</item>
+    </plurals>
+    <plurals name="cal_report_updates_off">
+        <item quantity="one">%d evento do calendário ficou porque as atualizações do calendário estão desligadas para esta pessoa. Ligue-as para o remover.</item>
+        <item quantity="many">%d eventos do calendário ficaram porque as atualizações do calendário estão desligadas para esta pessoa. Ligue-as para os remover.</item>
+        <item quantity="other">%d eventos do calendário ficaram porque as atualizações do calendário estão desligadas para esta pessoa. Ligue-as para os remover.</item>
+    </plurals>
+    <plurals name="cal_report_waiting">
+        <item quantity="one">%d evento está à espera que o seu calendário sincronize.</item>
+        <item quantity="many">%d eventos estão à espera que o seu calendário sincronize.</item>
+        <item quantity="other">%d eventos estão à espera que o seu calendário sincronize.</item>
+    </plurals>
+    <plurals name="cal_report_still_there">
+        <item quantity="one">%d evento voltou ao seu calendário: apague-o lá.</item>
+        <item quantity="many">%d eventos voltaram ao seu calendário: apague-os lá.</item>
+        <item quantity="other">%d eventos voltaram ao seu calendário: apague-os lá.</item>
+    </plurals>
+
+    <string name="cal_record_from">Da marcação de %1$s</string>
+    <!-- Appointment list: calendar badges -->
+    <string name="cal_badge_in_calendar">No calendário</string>
+    <string name="cal_badge_opened">Aberto na aplicação de calendário</string>
+    <string name="cal_badge_gone">Não encontrado no calendário</string>
+    <string name="cal_badge_changed">Alterado no calendário</string>
+    <string name="cal_badge_still">Ainda no calendário</string>
+    <!-- Appointment list: events of deleted appointments that MedSilo still tracks. No appointment text, no name. -->
+    <plurals name="cal_leftover_title">
+        <item quantity="one">%d marcação apagada ainda está no seu calendário.</item>
+        <item quantity="many">%d marcações apagadas ainda estão no seu calendário.</item>
+        <item quantity="other">%d marcações apagadas ainda estão no seu calendário.</item>
+    </plurals>
+    <string name="cal_leftover_waiting">À espera que o seu calendário sincronize.</string>
+    <string name="cal_leftover_still">Ainda está no seu calendário. Remova-o na sua aplicação de calendário.</string>
+    <string name="cal_leftover_no_date">Data desconhecida</string>
+</resources>

@@ -6,7 +6,7 @@ MedSilo is an Android app that keeps family medical records on your phone. This 
 
 - MedSilo has no network access. It cannot send anything over the internet, and it has no account, server, analytics or crash reporting.
 - Your records stay on your phone, encrypted.
-- Nothing leaves the phone. MedSilo has no export or share feature yet; this page will say how exports work before one is added.
+- Nothing leaves the phone unless you add an appointment to a calendar or share an appointment file. MedSilo shows you the exact text first.
 
 ## What MedSilo stores
 
@@ -51,17 +51,28 @@ Only what you add or import, for each person you set up:
 - Reading lab values from a photo or PDF uses Google's ML Kit text recognition, which runs on the phone. The image and the text never leave it.
 - ML Kit includes a component that collects usage metrics such as timings. Without network access it cannot send them, and on our tests its local queue stays empty.
 
+## Appointments and calendars
+
+An appointment is stored in that person's encrypted database like any other record. It leaves MedSilo only when you ask, in one of three ways, and each time MedSilo shows the exact text first and waits for you to continue.
+
+- **What the text holds.** By default only "Appointment" and the time, marked private and busy. The reason, the provider, the place, the preparation notes or a title you type are added only if you switch them on for that appointment. MedSilo never adds anyone's name.
+- **Open in your calendar app.** MedSilo asks your calendar app to add the event. It needs no permission, and you save the event there. MedSilo cannot see whether you saved it, or change or remove it later.
+- **Keep calendar events up to date (optional, per person).** If you turn this on, Android asks for permission to read and write your calendar. MedSilo then adds, changes and removes its own events in a calendar you pick. It looks only for its own events and the list of calendars you can fully manage on this phone, including a calendar someone shared with you with full rights. **If you pick a shared calendar, the people it is shared with can see the events MedSilo writes there.** **When MedSilo keeps events up to date, Android notes on each event that MedSilo created it, and other apps that can read your calendar may see that.** Turning it off stops MedSilo using the calendar at once; the permission itself stays in Android settings until you remove it, and it is shared by everyone in MedSilo.
+- **A calendar file (`.ics`).** MedSilo writes one event to a temporary file and offers it to the app you choose. The file has no reminder. A copy is not encrypted, MedSilo cannot delete it once sent, and the receiving app can see that MedSilo sent it. MedSilo deletes its own temporary file 15 minutes after it is made, or at the next start if MedSilo was closed, and always when the records are locked or another person is opened.
+- **Calendar accounts sync online.** If the calendar belongs to an online account, the event, including any text you shared, is stored there and shared with the people that calendar is shared with.
+- **Uninstalling does not remove events.** Events stay in your calendar. Remove them first with "Remove all calendar events", or delete them in your calendar app.
+
 ## Network use by other apps
 
 The privacy-policy link in MedSilo opens this page in your browser. That is your browser's network access, not MedSilo's.
 
 ## Deleting your data
 
-- Delete a record, a reading or an import in the app, or delete a person to remove all of that person's data.
+- Delete a record, a reading or an import in the app, or delete a person to remove all of that person's data. Deleting a person also removes the calendar events MedSilo keeps up to date for them, as far as it can, and tells you how many it could not remove. Events you opened in your calendar app, and files you shared, stay where they are; remove them there.
 - Uninstalling MedSilo, or clearing its storage in Android settings, removes everything it stored.
 
 ## Changes and contact
 
 If this policy changes, the new text replaces this page and the date below changes. Questions and reports go to the [issue tracker](https://github.com/pirlruc/medsilo/issues). Do not put health data in an issue.
 
-Last updated: 2026-12-15.
+Last updated: 2026-12-16.

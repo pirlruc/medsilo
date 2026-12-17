@@ -1,0 +1,185 @@
+# CUI-TEST-002 (MS-050-T2b): direct mode against the synthetic LOCAL calendar that scripts/run-maestro.sh creates before
+# the flows (MS-050-T2c) and removes afterwards, with the calendar permissions revoked. Turn the per-person switch on
+# (one permission dialog), pick "MedSilo Test", add with the warning, change the duration (no warning), change the own
+# title (the warning; Cancel leaves "Calendar not updated"), remove, switch off. Dates are relative: a new appointment
+# starts tomorrow at 09:00. Synthetic text only.
+appId: com.pirlruc.medsilo
+---
+# Maestro grants every permission at launch unless told otherwise; the flow must see Android ask.
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+- tapOn:
+    id: person_row_default
+- tapOn:
+    id: records_appointments
+# 1. Calendar settings: the switch asks once for both calendar permissions together.
+- tapOn:
+    id: appt_calendar_settings_open
+- tapOn:
+    id: cal_settings_switch
+- extendedWaitUntil:
+    visible:
+      id: com.android.permissioncontroller:id/permission_allow_button
+    timeout: 10000
+- tapOn:
+    id: com.android.permissioncontroller:id/permission_allow_button
+- extendedWaitUntil:
+    visible:
+      text: "MedSilo Test"
+    timeout: 10000
+# The one dialog goes away and no second one follows (it may still be animating out when the picker shows).
+- extendedWaitUntil:
+    notVisible:
+      id: com.android.permissioncontroller:id/permission_allow_button
+    timeout: 5000
+# 2. Pick the synthetic calendar ("MedSilo Test", the fixture's name), add an appointment, and add it to the
+#    calendar after the warning.
+- tapOn:
+    text: "MedSilo Test"
+- tapOn:
+    id: records_back
+- tapOn:
+    id: appt_add
+- tapOn:
+    id: appt_edit_reason
+- inputText: "Synthetic check-up"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: appt_edit_save
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_edit_save
+- extendedWaitUntil:
+    visible:
+      id: appt_calendar
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: cal_add
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: cal_add
+- extendedWaitUntil:
+    visible:
+      id: cal_warning_preview
+    timeout: 10000
+- assertVisible:
+    text: ".*MedSilo Test.*"
+    childOf:
+      id: cal_warning_destination
+# The mutators line: the calendar records that MedSilo made the event (owner decision 13).
+- assertVisible:
+    text: ".*MedSilo created this event.*"
+- tapOn:
+    id: cal_warning_continue
+- scrollUntilVisible:
+    element:
+      id: cal_remove
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    text: "In your calendar. MedSilo keeps it up to date."
+# 3a. A time-only change (the duration) goes to the calendar with no warning.
+- tapOn:
+    id: appt_edit_open
+- scrollUntilVisible:
+    element:
+      id: appt_edit_duration
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_edit_duration
+- eraseText: 5
+- inputText: "45"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: appt_edit_save
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_edit_save
+- extendedWaitUntil:
+    visible:
+      id: appt_calendar
+    timeout: 10000
+- assertNotVisible:
+    id: cal_warning
+- scrollUntilVisible:
+    element:
+      id: cal_remove
+    direction: DOWN
+    timeout: 10000
+- assertNotVisible:
+    id: cal_not_updated
+# 3b. A new own title is more text: the warning shows; Cancel keeps the event as it was.
+- tapOn:
+    id: appt_edit_open
+- scrollUntilVisible:
+    element:
+      id: appt_edit_own_title
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_edit_own_title
+- inputText: "Synthetic visit"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: appt_edit_save
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_edit_save
+- extendedWaitUntil:
+    visible:
+      id: cal_warning_preview
+    timeout: 10000
+- assertVisible:
+    text: "Synthetic visit"
+    childOf:
+      id: cal_warning_preview
+- tapOn:
+    id: cal_warning_cancel
+- extendedWaitUntil:
+    visible:
+      id: appt_calendar
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: cal_not_updated
+    direction: DOWN
+    timeout: 10000
+# 4. Remove the event, then turn calendar updates off and keep the permission (the fixture revokes it).
+- tapOn:
+    id: cal_remove
+- extendedWaitUntil:
+    visible:
+      id: cal_add
+    timeout: 10000
+- tapOn:
+    id: cal_settings
+- tapOn:
+    id: cal_settings_switch
+- tapOn:
+    id: appt_confirm_no
+- extendedWaitUntil:
+    notVisible:
+      text: "MedSilo Test"
+    timeout: 10000

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ecrãs de marcações (MS-050-T1b). Apenas mostram dados, sem conselhos. AppointmentStringsCopyTest verifica as duas línguas. Nenhum texto recebe o nome de uma pessoa. -->
+<resources>
+    <string name="appt_title">Marcações</string>
+    <string name="appt_add">Adicionar marcação</string>
+    <string name="appt_search">Pesquisar marcações</string>
+    <string name="appt_upcoming">Próximas</string>
+    <string name="appt_past">Anteriores</string>
+    <string name="appt_empty">Ainda não há marcações. Adicione uma para guardar a data, a hora e o local num só sítio.</string>
+    <string name="appt_empty_upcoming">Não há próximas marcações.</string>
+    <string name="appt_empty_past">Não há marcações anteriores.</string>
+    <string name="appt_no_matches">Nenhuma marcação corresponde a esta pesquisa.</string>
+    <string name="appt_clear_search">Limpar pesquisa</string>
+    <string name="appt_load_failed">Não foi possível carregar as marcações.</string>
+    <string name="appt_closed">Os registos foram bloqueados. Nada deste ecrã foi mantido.</string>
+    <string name="appt_missing">Esta marcação já não existe.</string>
+    <string name="appt_untitled">Marcação</string>
+    <string name="appt_badge_cancelled">Cancelada</string>
+    <string name="appt_badge_visit">Consulta registada</string>
+    <string name="appt_all_day">Todo o dia</string>
+    <string name="appt_time_range">%1$s – %2$s</string>
+    <string name="appt_date_time">%1$s · %2$s</string>
+    <string name="appt_duration_value">%1$d min</string>
+    <string name="appt_zone_label">Hora de %1$s</string>
+
+    <string name="appt_detail_title">Marcação</string>
+    <string name="appt_detail_failed">Não foi possível abrir esta marcação.</string>
+    <string name="appt_edit">Editar marcação</string>
+    <string name="appt_status_cancelled">Esta marcação foi cancelada.</string>
+    <string name="appt_visit_record">Registar esta consulta</string>
+    <string name="appt_visit_open">Abrir o registo da consulta</string>
+    <string name="appt_visit_title">Consulta</string>
+    <string name="record_visit_unlinked">Guardado. Não foi possível ligá-lo à marcação.</string>
+    <string name="appt_calendar">Calendário</string>
+    <string name="appt_calendar_none">Não está num calendário</string>
+    <string name="appt_cancel">Cancelar marcação</string>
+    <string name="appt_cancel_title">Cancelar esta marcação?</string>
+    <string name="appt_cancel_body">Fica na lista, marcada como cancelada.</string>
+    <string name="appt_keep">Manter</string>
+    <string name="appt_delete">Eliminar marcação</string>
+    <string name="appt_delete_title">Eliminar esta marcação?</string>
+    <string name="appt_delete_body">É removida deste dispositivo. Um registo feito a partir dela mantém-se. Não é possível anular.</string>
+    <string name="appt_delete_confirm">Eliminar</string>
+
+    <string name="appt_new_title">Nova marcação</string>
+    <string name="appt_edit_title">Editar marcação</string>
+    <string name="appt_field_date">Data</string>
+    <string name="appt_field_all_day">Todo o dia</string>
+    <string name="appt_field_time">Hora</string>
+    <string name="appt_field_duration">Duração (minutos)</string>
+    <string name="appt_field_zone">Fuso horário: %1$s</string>
+    <string name="appt_use_device_zone">Usar o fuso horário deste telemóvel</string>
+    <string name="appt_field_reason">Motivo</string>
+    <string name="appt_field_provider">Médico ou serviço</string>
+    <string name="appt_field_place">Local</string>
+    <string name="appt_field_notes">Notas de preparação</string>
+    <string name="appt_note_gap">Esta hora não existe nesta data em %1$s porque os relógios avançam uma hora. Vai ser guardada como %2$s.</string>
+    <string name="appt_note_overlap">Esta hora acontece duas vezes nesta data em %1$s porque os relógios recuam uma hora. É usada a primeira.</string>
+    <string name="appt_reminder">Lembrete no calendário</string>
+    <string name="appt_reminder_none">Nenhum</string>
+    <string name="appt_reminder_hour">1 hora antes</string>
+    <string name="appt_reminder_day">1 dia antes</string>
+    <string name="appt_reminder_hint">Mostrado pela sua aplicação de calendário, não pelo MedSilo.</string>
+    <string name="appt_reload">Recarregar</string>
+
+    <string name="appt_issue_reason">Motivo: até 200 caracteres, numa só linha.</string>
+    <string name="appt_issue_provider">Médico ou serviço: até 120 caracteres, numa só linha.</string>
+    <string name="appt_issue_place">Local: até 200 caracteres, numa só linha.</string>
+    <string name="appt_issue_notes">Notas de preparação: até 2000 caracteres.</string>
+    <string name="appt_issue_own_title">Título no calendário: até 120 caracteres, numa só linha.</string>
+    <string name="appt_issue_date">Escolha uma data entre 1900 e 2100.</string>
+    <string name="appt_issue_minute">Escolha uma hora.</string>
+    <string name="appt_issue_duration">Duração: de 5 a 1440 minutos.</string>
+    <string name="appt_issue_zone">Este fuso horário não pode ser usado.</string>
+
+    <string name="appt_msg_changed">Esta marcação foi alterada noutro sítio. Nada foi guardado. Recarregue para ver a versão mais recente.</string>
+    <string name="appt_msg_not_found">Esta marcação já não existe. Nada foi guardado.</string>
+    <string name="appt_msg_locked">Os registos foram bloqueados. Nada foi guardado.</string>
+    <string name="appt_msg_failed">Não foi possível guardar. Tente novamente.</string>
+    <string name="appt_msg_cancel_changed">Esta marcação foi alterada entretanto. Nada foi cancelado. Tente novamente.</string>
+    <string name="appt_msg_not_done">Não foi possível. Tente novamente.</string>
+</resources>

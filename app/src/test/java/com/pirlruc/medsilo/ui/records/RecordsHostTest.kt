@@ -37,6 +37,7 @@ import com.pirlruc.medsilo.data.ocr.LabScanner
 import com.pirlruc.medsilo.data.ocr.PageRasterizer
 import com.pirlruc.medsilo.domain.record.MediaType
 import com.pirlruc.medsilo.domain.record.RecordDetails
+import com.pirlruc.medsilo.ui.appointments.FakeAppointmentsData
 import com.pirlruc.medsilo.ui.medication.FakeMedicationData
 import com.pirlruc.medsilo.ui.readings.FakeReadingsData
 import com.pirlruc.medsilo.ui.records.lab.LabSamples
@@ -111,6 +112,7 @@ class RecordsHostTest {
         csvFiles = FakeCsvFiles(),
         medications = FakeMedicationData(),
         reminderAccess = FakeReminderAccess(),
+        appointments = FakeAppointmentsData(),
     )
 
     private fun show(session: () -> RecordsSession?) {

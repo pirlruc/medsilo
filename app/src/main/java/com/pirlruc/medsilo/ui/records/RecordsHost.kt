@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -28,7 +29,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.data.files.PdfRendererPages
+import com.pirlruc.medsilo.domain.appointment.VisitRecord
 import com.pirlruc.medsilo.domain.record.MediaType
+import com.pirlruc.medsilo.ui.appointments.AppointmentNav
+import com.pirlruc.medsilo.ui.appointments.AppointmentRouteContent
 import com.pirlruc.medsilo.ui.medication.MedicationNav
 import com.pirlruc.medsilo.ui.medication.MedicationReminders
 import com.pirlruc.medsilo.ui.medication.MedicationRouteContent
@@ -36,6 +40,8 @@ import com.pirlruc.medsilo.ui.records.lab.LabReviewScreen
 import com.pirlruc.medsilo.ui.records.lab.LabReviewViewModel
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 
 /** MIME types offered by the document picker. The stored type is sniffed from the bytes, not taken from here. */
 internal val PICKER_TYPES: Array<String> = MediaType.entries.map { it.mime }.toTypedArray()
@@ -89,30 +95,51 @@ fun RecordsHostAt(session: RecordsSession?, personName: String, externalUi: (Boo
             )
             is RecordsRoute.Edit -> EditRoute(
                 session,
-                route.recordId,
+                route,
                 onSaved = { stack = RecordsNav.saved(stack, it, newKey()) },
                 onBack = back,
             )
-            is RecordsRoute.Viewer -> ViewerRoute(session, route, back)
-            is RecordsRoute.LabReview -> LabReviewRoute(session, route, back)
-            is RecordsRoute.HealthRoute -> HealthRouteContent(
+            else -> SectionRoute(
                 route,
                 session,
                 personName,
                 externalUi,
-                HealthNav(push = { stack = RecordsNav.push(stack, it, newKey()) }, back = back),
-            )
-            is RecordsRoute.MedicationRoute -> MedicationRouteContent(
-                route,
-                session.medications,
-                MedicationNav(
-                    push = { stack = RecordsNav.push(stack, it, newKey()) },
-                    replace = { stack = RecordsNav.replaceTop(stack, it, newKey()) },
-                    back = back,
-                ),
-                MedicationReminders(session.reminderAccess, externalUi),
+                push = { stack = RecordsNav.push(stack, it, newKey()) },
+                replace = { stack = RecordsNav.replaceTop(stack, it, newKey()) },
+                back = back,
             )
         }
+    }
+}
+
+/** The routes that do not belong to one record: viewer, lab review, health, medication and appointments. */
+@Composable
+private fun SectionRoute(
+    route: RecordsRoute,
+    session: RecordsSession,
+    personName: String,
+    externalUi: (Boolean) -> Unit,
+    push: (RecordsRoute) -> Unit,
+    replace: (RecordsRoute) -> Unit,
+    back: () -> Unit,
+) {
+    when (route) {
+        is RecordsRoute.Viewer -> ViewerRoute(session, route, back)
+        is RecordsRoute.LabReview -> LabReviewRoute(session, route, back)
+        is RecordsRoute.HealthRoute -> HealthRouteContent(route, session, personName, externalUi, HealthNav(push = push, back = back))
+        is RecordsRoute.MedicationRoute -> MedicationRouteContent(
+            route,
+            session.medications,
+            MedicationNav(push = push, replace = replace, back = back),
+            MedicationReminders(session.reminderAccess, externalUi),
+        )
+        is RecordsRoute.AppointmentRoute -> AppointmentRouteContent(
+            route,
+            session.appointments,
+            session.appointmentClock,
+            AppointmentNav(push = push, replace = replace, back = back, externalUi = externalUi),
+        )
+        RecordsRoute.List, is RecordsRoute.Detail, is RecordsRoute.Edit -> Unit
     }
 }
 
@@ -170,6 +197,8 @@ private fun DetailRoute(
         },
     )
     val state by model.state.collectAsStateWithLifecycle()
+    val visitFlow = remember(session, recordId) { session.appointments.observeVisitOf(recordId).catch { emit(null) } }
+    val visit by visitFlow.collectAsStateWithLifecycle(null)
     LaunchedEffect(state.closed) { if (state.closed) onClosed() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         externalUi(false)
@@ -193,6 +222,7 @@ private fun DetailRoute(
         onLab = { navigate(RecordsRoute.LabReview(recordId, it)) },
         onBack = onBack,
         onTrend = { navigate(RecordsRoute.TrendDetail(it)) },
+        visit = visit?.let { appointment -> VisitLink(appointment.time.date) { navigate(RecordsRoute.AppointmentDetail(appointment.id)) } },
     )
 }
 
@@ -208,8 +238,19 @@ internal fun launchExternal(externalUi: (Boolean) -> Unit, launch: () -> Unit, f
 }
 
 @Composable
-private fun EditRoute(session: RecordsSession, recordId: String?, onSaved: (String) -> Unit, onBack: () -> Unit) {
-    val model: RecordEditViewModel = viewModel(factory = viewModelFactory { initializer { RecordEditViewModel(recordId, session.data) } })
+private fun EditRoute(session: RecordsSession, route: RecordsRoute.Edit, onSaved: (String) -> Unit, onBack: () -> Unit) {
+    val recordId = route.recordId
+    val fallbackTitle = stringResource(R.string.appt_visit_title)
+    val model: RecordEditViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                val visit = route.fromAppointment?.let { id ->
+                    VisitPrefill(id) { session.appointments.observe(id).first()?.let { VisitRecord.draftFor(it, fallbackTitle) } }
+                }
+                RecordEditViewModel(recordId, session.data, visit = visit)
+            }
+        },
+    )
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.savedId) { state.savedId?.let(onSaved) }
     RecordEditScreen(state, isNew = recordId == null, onEvent = model::onEvent, onBack = onBack)

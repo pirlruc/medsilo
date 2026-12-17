@@ -3,6 +3,7 @@ package com.pirlruc.medsilo.ui.records
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pirlruc.medsilo.data.SaveResult
+import com.pirlruc.medsilo.data.VisitSaveResult
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordDetails
 import com.pirlruc.medsilo.domain.record.RecordDraft
@@ -71,6 +72,11 @@ data class RecordForm(
             return RecordForm(record.type, record.title, record.dateEpochDay, end, text, record.tags)
         }
 
+        /** A form showing [draft], for a new record that starts prefilled. */
+        fun of(draft: RecordDraft): RecordForm = of(
+            MedicalRecord("", draft.title, draft.dateEpochDay, draft.provider, draft.notes, draft.details, 0L, 0L, draft.tags, emptyList()),
+        )
+
         private fun detailText(details: RecordDetails): Map<FormField, String> = when (details) {
             RecordDetails.Other, RecordDetails.LabPanel, is RecordDetails.SickLeave -> emptyList()
             is RecordDetails.Consultation -> listOf(FormField.SPECIALTY to details.specialty, FormField.CLINICIAN to details.clinician)
@@ -99,6 +105,9 @@ sealed interface RecordEditEvent {
     data object Save : RecordEditEvent
 
     data object DismissError : RecordEditEvent
+
+    /** The person read that the visit record was saved without its link; the screen leaves. */
+    data object AcknowledgeUnlinked : RecordEditEvent
 }
 
 /** Form changes. Pure; property-tested. */
@@ -111,7 +120,7 @@ object RecordFormReducer {
         RecordEditEvent.AddTag -> form.copy(tags = withTags(form.tags, form[FormField.TAG_INPUT]), text = form.text - FormField.TAG_INPUT)
         is RecordEditEvent.AddSuggested -> form.copy(tags = withTags(form.tags, event.tag))
         is RecordEditEvent.RemoveTag -> form.copy(tags = form.tags.filterNot { same(it, event.tag) })
-        RecordEditEvent.Save, RecordEditEvent.DismissError -> form
+        RecordEditEvent.Save, RecordEditEvent.DismissError, RecordEditEvent.AcknowledgeUnlinked -> form
     }
 
     /** [tags] plus the comma-separated names in [typed], trimmed, without blanks or duplicates by tag key. */
@@ -138,8 +147,16 @@ data class RecordEditUiState(
     val knownTags: List<String> = emptyList(),
     /** The vault closed (lock, eviction, person switch): the draft was dropped and the form takes no more input. Terminal. */
     val closed: Boolean = false,
+    /** A visit record was saved, but its appointment could not be linked; the screen says so before it leaves. */
+    val unlinkedId: String? = null,
 ) {
     val issues: Set<RecordIssue> get() = if (showIssues) form.issues() else emptySet()
+
+    /**
+     * Save does nothing now: the form is closed, busy, or already saved. Once saved the screen is leaving, and a second
+     * tap must not create a second record.
+     */
+    val saveBlocked: Boolean get() = closed || saving || loading || savedId != null || unlinkedId != null
 
     /** Existing tags not on this record that contain what is being typed. */
     val suggestions: List<String>
@@ -156,13 +173,22 @@ data class RecordEditUiState(
     }
 }
 
-/** Create ([recordId] null) or edit a record (CUI-ARCH-001). */
+/**
+ * "Record this visit" (owner decision 10): a new record starts from [draft], the appointment's consultation draft (null
+ * when the appointment is gone), and is saved with its link to [appointmentId].
+ */
+class VisitPrefill(val appointmentId: String, val draft: suspend () -> RecordDraft?)
+
+/** Create ([recordId] null) or edit a record (CUI-ARCH-001). A new record from [visit] starts prefilled and is linked on save. */
 class RecordEditViewModel(
     private val recordId: String?,
     private val data: RecordsData,
+    private val visit: VisitPrefill? = null,
     today: () -> Long = { LocalDate.now().toEpochDay() },
 ) : ViewModel() {
-    private val _state = MutableStateFlow(RecordEditUiState(RecordForm(dateEpochDay = today()), loading = recordId != null))
+    private val _state = MutableStateFlow(
+        RecordEditUiState(RecordForm(dateEpochDay = today()), loading = recordId != null || visit != null),
+    )
     val state: StateFlow<RecordEditUiState> = _state.asStateFlow()
 
     /** Drops the unsaved draft when the vault closes. Declared before [init] so an already-closed vault wipes at once. */
@@ -180,6 +206,7 @@ class RecordEditViewModel(
 
     init {
         recordId?.let(::load)
+        if (recordId == null) visit?.let(::prefill)
         viewModelScope.launch {
             data.observeTags()
                 .catch { emit(emptyList()) }
@@ -191,6 +218,7 @@ class RecordEditViewModel(
         when (event) {
             RecordEditEvent.Save -> save()
             RecordEditEvent.DismissError -> settle { it.copy(failed = false) }
+            RecordEditEvent.AcknowledgeUnlinked -> settle { it.copy(savedId = it.unlinkedId) }
             else -> settle { it.copy(form = RecordFormReducer.reduce(it.form, event)) }
         }
     }
@@ -211,16 +239,26 @@ class RecordEditViewModel(
         }
     }
 
+    private fun prefill(visit: VisitPrefill) {
+        viewModelScope.launch {
+            val draft = guarded { visit.draft() }
+            settle { state -> state.copy(form = draft?.let(RecordForm::of) ?: state.form, loading = false) }
+        }
+    }
+
     private fun save() {
         val current = _state.value
-        if (current.closed) return
-        // Once saved, the screen is leaving; a second tap must not create a second record.
-        if (current.saving || current.loading || current.savedId != null) return
+        if (current.saveBlocked) return
         if (current.form.issues().isNotEmpty()) {
             settle { it.copy(showIssues = true) }
             return
         }
         settle { it.copy(saving = true, showIssues = true) }
+        val link = visit?.takeIf { recordId == null }
+        if (link != null) {
+            saveVisit(current.form.toDraft(), link.appointmentId)
+            return
+        }
         viewModelScope.launch {
             val result = guarded { data.save(recordId, current.form.toDraft()) }
             settle {
@@ -228,6 +266,20 @@ class RecordEditViewModel(
                     is SaveResult.Saved -> it.copy(saving = false, savedId = result.id)
                     is SaveResult.Invalid -> it.copy(saving = false)
                     SaveResult.NotFound -> it.copy(saving = false, missing = true)
+                    null -> it.copy(saving = false, failed = true)
+                }
+            }
+        }
+    }
+
+    private fun saveVisit(draft: RecordDraft, appointmentId: String) {
+        viewModelScope.launch {
+            val result = guarded { data.saveFromAppointment(draft, appointmentId) }
+            settle {
+                when (result) {
+                    is VisitSaveResult.Saved -> it.copy(saving = false, savedId = result.id)
+                    is VisitSaveResult.SavedWithoutLink -> it.copy(saving = false, unlinkedId = result.id)
+                    is VisitSaveResult.Invalid -> it.copy(saving = false)
                     null -> it.copy(saving = false, failed = true)
                 }
             }

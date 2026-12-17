@@ -19,6 +19,15 @@
     <uses-permission android:name="android.permission.health.READ_WEIGHT" />
 
     <!--
+      Appointments (MS-050), direct mode only: requested when a person's "Keep calendar events up to date" is turned on,
+      never at launch. Used to list owned calendars and to find, update and delete MedSilo's own events by their random
+      UID or sync id. Android records MedSilo as the writer of those events (mutators). The default is the ACTION_INSERT
+      hand-off, which needs no permission.
+    -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
+    <!--
       ML Kit's telemetry transport (transport-backend-cct) declares these. The app never
       talks to the network, so the merge removes them; without INTERNET the kernel denies
       sockets to this uid. scripts/check-merged-manifest.py and ManifestNetworkTest enforce it.
@@ -108,7 +117,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Not exported: the camera app gets a one-off grant for a single file under cache/capture. -->
+        <!-- Not exported: the camera app gets a one-off grant for a single file under cache/capture, and a chosen app one for an .ics under cache/export. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.captures"

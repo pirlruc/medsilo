@@ -1,0 +1,77 @@
+# CUI-TEST-002 (MS-050-T2b): share an appointment as an .ics file. The "leaves encryption" warning comes first, and with
+# every "In the calendar" box off its preview holds only "Appointment", never the reason. Continue opens the share
+# sheet. The date is relative (a new appointment starts tomorrow at 09:00). Needs no calendar and no permission. Run
+# with scripts/run-maestro.sh. Synthetic text only.
+appId: com.pirlruc.medsilo
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: setup_pin
+- inputText: "2468"
+- tapOn:
+    id: setup_pin_confirm
+- inputText: "2468"
+- hideKeyboard
+- tapOn:
+    id: setup_saved
+- tapOn:
+    id: setup_continue
+- tapOn:
+    id: person_row_default
+- tapOn:
+    id: records_appointments
+- tapOn:
+    id: appt_add
+- tapOn:
+    id: appt_edit_reason
+- inputText: "Synthetic check-up"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: appt_edit_save
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: appt_edit_save
+- extendedWaitUntil:
+    visible:
+      id: appt_calendar
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: cal_share
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: cal_share
+# The warning: the default text only.
+- extendedWaitUntil:
+    visible:
+      id: cal_warning_preview
+    timeout: 10000
+- assertVisible:
+    text: "Appointment"
+    childOf:
+      id: cal_warning_preview
+- assertNotVisible:
+    text: "Synthetic check-up"
+    childOf:
+      id: cal_warning_preview
+- assertVisible:
+    id: cal_warning_destination
+- tapOn:
+    id: cal_warning_continue
+# The share sheet covers the app; Back returns to the detail without a lock.
+- extendedWaitUntil:
+    notVisible:
+      id: cal_warning
+    timeout: 10000
+# If no sheet had opened, Back would leave the detail and the next wait would fail.
+- back
+- extendedWaitUntil:
+    visible:
+      id: appt_calendar
+    timeout: 10000
+- assertNotVisible:
+    id: cal_note

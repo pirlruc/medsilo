@@ -15,6 +15,7 @@ import com.pirlruc.medsilo.domain.record.RecordDetails
 import com.pirlruc.medsilo.domain.record.RecordQuery
 import com.pirlruc.medsilo.domain.record.RecordType
 import com.pirlruc.medsilo.ui.theme.MedsiloTheme
+import java.time.LocalDate
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,6 +95,14 @@ class RecordsScreenshotTest {
     fun listLargeFont() = snap("records_list_large_font", fontScale = 2f, content = list(ready))
 
     @Test
+    fun detailFromAppointment() = snap(
+        "record_detail_from_appointment",
+        content = @Composable {
+            RecordDetailScreen(RecordDetailUiState(record = Load.Ready(vaccine)), {}, {}, {}, {}, {}, {}, {}, visit = VisitLink(LocalDate.of(2026, 12, 9)) {})
+        },
+    )
+
+    @Test
     fun detailLoading() = snap("record_detail_loading", content = detail(RecordDetailUiState()))
 
     @Test
@@ -137,6 +146,9 @@ class RecordsScreenshotTest {
 
     @Test
     fun editLargeFont() = snap("record_edit_large_font", fontScale = 2f, content = edit(RecordEditUiState(form)))
+
+    @Test
+    fun editVisitUnlinked() = snap("record_edit_visit_unlinked", content = edit(RecordEditUiState(form, saving = false, unlinkedId = "visit")))
 
     @Test
     fun viewerPdfPage() {

@@ -12,6 +12,7 @@ import com.pirlruc.medsilo.data.LabReviewSave
 import com.pirlruc.medsilo.data.LabSaveResult
 import com.pirlruc.medsilo.data.SaveResult
 import com.pirlruc.medsilo.data.TrendableAnalyte
+import com.pirlruc.medsilo.data.VisitSaveResult
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.domain.lab.LabResult
 import com.pirlruc.medsilo.domain.lab.trend.Trend
@@ -124,6 +125,26 @@ internal class FakeRecordsData : RecordsData {
             val stored = MedicalRecord(result.id, draft.title, draft.dateEpochDay, draft.provider, draft.notes, draft.details, 1L, 2L, draft.tags, emptyList())
             records.value = records.value.filterNot { it.id == result.id } + stored
         }
+        return result
+    }
+
+    val visits = mutableListOf<Pair<RecordDraft, String>>()
+
+    /** Forced result of [saveFromAppointment]; null saves and links. */
+    var visitResult: VisitSaveResult? = null
+
+    override suspend fun saveFromAppointment(draft: RecordDraft, appointmentId: String): VisitSaveResult {
+        gate?.await()
+        failSave?.let { throw it }
+        visits += draft to appointmentId
+        val result = visitResult ?: VisitSaveResult.Saved("visit")
+        val id = when (result) {
+            is VisitSaveResult.Saved -> result.id
+            is VisitSaveResult.SavedWithoutLink -> result.id
+            is VisitSaveResult.Invalid -> return result
+        }
+        val stored = MedicalRecord(id, draft.title, draft.dateEpochDay, draft.provider, draft.notes, draft.details, 1L, 2L, draft.tags, emptyList())
+        records.value = records.value.filterNot { it.id == id } + stored
         return result
     }
 

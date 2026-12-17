@@ -2,15 +2,20 @@ package com.pirlruc.medsilo.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pirlruc.medsilo.AppContainer
 import com.pirlruc.medsilo.PersonCreation
+import com.pirlruc.medsilo.calendar.CleanupReport
+import com.pirlruc.medsilo.calendar.CleanupResult
+import com.pirlruc.medsilo.calendar.SkipReason
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** What the app does with the person profiles on this device. */
 interface PeopleSource {
@@ -35,6 +40,15 @@ interface PeopleSource {
 
     fun delete(id: String): Boolean
 
+    /**
+     * Removes [id]'s calendar events before [delete]. It never blocks the delete (a skip, a timeout or a failure still lets
+     * it go on) but a [CleanupResult.Cancelled] must stop it. The default does nothing.
+     */
+    suspend fun cleanUp(id: String): CleanupResult = CleanupResult.Skipped(SkipReason.NOT_READY, CleanupReport(), null)
+
+    /** True while the keyring is open. A delete is not started, or not finished, without it. */
+    fun keyringOpen(): Boolean = true
+
     /** True when the registry of names cannot be read: people are listed as "Person N" and nothing can be added or deleted. */
     fun unreadable(): Boolean = false
 }
@@ -51,6 +65,10 @@ data class HomeUiState(
     val addFailed: Boolean = false,
     val switchFailed: Boolean = false,
     val deleteFailed: Boolean = false,
+    /** The calendar cleanup was cancelled or the keyring closed, so nothing was deleted: "Delete not finished; try again". */
+    val deleteNotFinished: Boolean = false,
+    /** What the last delete did to the person's calendar events; null when there was nothing to say. */
+    val calendarReport: CleanupReport? = null,
 )
 
 /** Outcome of tapping a person. */
@@ -72,6 +90,8 @@ sealed interface HomeEvent {
 }
 
 class HomeViewModel(private val source: PeopleSource) : ViewModel() {
+    /** Main only: the people whose delete is in flight. A second tap on the same person is ignored. */
+    private val deleting = mutableSetOf<String>()
     private val _state = MutableStateFlow(snapshot())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
@@ -80,14 +100,29 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
             is HomeEvent.Add -> add(event.name)
             is HomeEvent.Delete -> delete(event.id)
             HomeEvent.ClearErrors -> _state.update {
-                it.copy(nameRejected = false, addFailed = false, switchFailed = false, deleteFailed = false)
+                it.copy(
+                    nameRejected = false,
+                    addFailed = false,
+                    switchFailed = false,
+                    deleteFailed = false,
+                    deleteNotFinished = false,
+                    calendarReport = null,
+                )
             }
         }
     }
 
-    /** Reads everything again. Unlock calls it: this model outlives a lock, and unlock may open another person than before. */
+    /**
+     * Reads everything again. Unlock calls it: this model outlives a lock, and unlock may open another person than before.
+     * The delete outcome (counts only, no PHI) stays in memory across it, so a lock during the cleanup wait does not
+     * hide "events may remain". `ClearErrors`, the next delete, or process death clears it.
+     */
     fun refresh() {
-        _state.value = snapshot()
+        val current = _state.value
+        _state.value = snapshot().copy(
+            calendarReport = current.calendarReport,
+            deleteNotFinished = current.deleteNotFinished,
+        )
     }
 
     fun select(id: String): Selection {
@@ -100,11 +135,37 @@ class HomeViewModel(private val source: PeopleSource) : ViewModel() {
         return outcome
     }
 
+    /**
+     * Cleans up the person's calendar events, then deletes them. A cancelled cleanup (the session closed) or a closed
+     * keyring stops the delete, the writer is let go again, and the person sees "Delete not finished; try again".
+     */
     private fun delete(id: String) {
-        if (source.unreadable()) return
-        val deleted = source.delete(id)
-        _state.value = snapshot().copy(deleteFailed = !deleted)
+        if (source.unreadable() || !deleting.add(id)) return
+        viewModelScope.launch {
+            var removed = false
+            var result: CleanupResult? = null
+            try {
+                result = source.cleanUp(id)
+                if (result !is CleanupResult.Cancelled && source.keyringOpen()) {
+                    removed = source.delete(id)
+                    _state.value = snapshot().copy(deleteFailed = !removed, calendarReport = reportOf(result)?.takeIf { removed })
+                } else {
+                    _state.value = snapshot().copy(deleteNotFinished = true)
+                }
+            } finally {
+                if (!removed) result?.quiesced?.resume()
+                deleting.remove(id)
+            }
+        }
     }
+
+    private fun reportOf(result: CleanupResult): CleanupReport? = when (result) {
+        is CleanupResult.Done -> result.report
+        is CleanupResult.Skipped -> result.report
+        is CleanupResult.TimedOut -> result.report
+        is CleanupResult.Failed -> result.report
+        is CleanupResult.Cancelled -> null
+    }?.takeIf { it.needsAttention }
 
     private fun add(name: String) {
         if (source.unreadable()) return
@@ -149,6 +210,10 @@ class ContainerPeople(private val container: AppContainer) : PeopleSource {
     override fun available(id: String): Boolean = container.isAvailable(id)
 
     override fun delete(id: String): Boolean = container.deletePerson(id)
+
+    override suspend fun cleanUp(id: String): CleanupResult = container.personCleanup.run(id)
+
+    override fun keyringOpen(): Boolean = container.keyring.isOpen()
 
     override fun unreadable(): Boolean = container.peopleUnreadable()
 }

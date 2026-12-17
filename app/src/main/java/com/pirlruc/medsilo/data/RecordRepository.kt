@@ -9,6 +9,7 @@ import com.pirlruc.medsilo.data.files.ImportOutcome
 import com.pirlruc.medsilo.data.files.ImportRefused
 import com.pirlruc.medsilo.data.files.ImportSource
 import com.pirlruc.medsilo.data.files.StoredFile
+import com.pirlruc.medsilo.data.local.AppointmentRecordEntity
 import com.pirlruc.medsilo.data.local.AttachmentEntity
 import com.pirlruc.medsilo.data.local.LabResultMapper
 import com.pirlruc.medsilo.data.local.MedsiloDatabase
@@ -55,6 +56,18 @@ sealed interface SaveResult {
     data object NotFound : SaveResult
 }
 
+/** Outcome of [RecordRepository.saveFromAppointment]. */
+sealed interface VisitSaveResult {
+    /** The record is saved and linked to its appointment. */
+    data class Saved(val id: String) : VisitSaveResult
+
+    /** The record is saved, but the appointment was deleted meanwhile or already has a record: there is no link. */
+    data class SavedWithoutLink(val id: String) : VisitSaveResult
+
+    /** The draft broke at least one rule; nothing was written. */
+    data class Invalid(val issues: Set<RecordIssue>) : VisitSaveResult
+}
+
 /** Outcome of [RecordRepository.attach]. [Added.duplicate] is true when a file with the same hash is already stored. */
 sealed interface AttachResult {
     data class Added(val attachment: AttachmentInfo, val duplicate: Boolean) : AttachResult
@@ -86,6 +99,8 @@ class RecordRepository(
     private val attachments = database.attachmentDao()
     private val tags = database.tagDao()
     private val labResults = database.labResultDao()
+    private val appointments = database.appointmentDao()
+    private val appointmentLinks = database.appointmentRecordDao()
 
     /** Records matching [query], newest first by record date. */
     fun observeRecords(query: RecordQuery = RecordQuery()): Flow<List<MedicalRecord>> {
@@ -119,6 +134,30 @@ class RecordRepository(
             records.upsert(RecordMapper.toEntity(recordId, clean, existing?.let { it.record.createdAt } ?: now, now))
             replaceTags(recordId, clean.tags)
             SaveResult.Saved(recordId)
+        }
+    }
+
+    /**
+     * Creates a record from [draft] and links it to [appointmentId], in one transaction. When the appointment is gone, or
+     * already has a record, the record is still saved and the result says it has no link ([VisitSaveResult.SavedWithoutLink]).
+     * Both are checked inside the transaction, so the link insert cannot fail on a key.
+     */
+    suspend fun saveFromAppointment(draft: RecordDraft, appointmentId: String): VisitSaveResult {
+        val clean = RecordValidator.clean(draft)
+        val issues = RecordValidator.check(clean)
+        if (issues.isNotEmpty()) return VisitSaveResult.Invalid(issues)
+        return database.withTransaction {
+            val now = nowMs()
+            val recordId = newId()
+            records.upsert(RecordMapper.toEntity(recordId, clean, now, now))
+            replaceTags(recordId, clean.tags)
+            val linkable = appointments.find(appointmentId) != null && appointmentLinks.countFor(appointmentId, recordId) == 0
+            if (linkable) {
+                appointmentLinks.insert(AppointmentRecordEntity(appointmentId, recordId))
+                VisitSaveResult.Saved(recordId)
+            } else {
+                VisitSaveResult.SavedWithoutLink(recordId)
+            }
         }
     }
 

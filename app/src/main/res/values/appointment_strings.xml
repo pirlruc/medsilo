@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Appointment screens (MS-050-T1b). Display only: no advice. AppointmentStringsCopyTest checks both locales. No string takes a person's name. -->
+<resources>
+    <string name="appt_title">Appointments</string>
+    <string name="appt_add">Add appointment</string>
+    <string name="appt_search">Search appointments</string>
+    <string name="appt_upcoming">Upcoming</string>
+    <string name="appt_past">Past</string>
+    <string name="appt_empty">No appointments yet. Add one to keep its date, time and place together.</string>
+    <string name="appt_empty_upcoming">No upcoming appointments.</string>
+    <string name="appt_empty_past">No past appointments.</string>
+    <string name="appt_no_matches">No appointments match this search.</string>
+    <string name="appt_clear_search">Clear search</string>
+    <string name="appt_load_failed">Could not load the appointments.</string>
+    <string name="appt_closed">The records locked. Nothing from this screen was kept.</string>
+    <string name="appt_missing">This appointment is no longer here.</string>
+    <string name="appt_untitled">Appointment</string>
+    <string name="appt_badge_cancelled">Cancelled</string>
+    <string name="appt_badge_visit">Visit recorded</string>
+    <string name="appt_all_day">All day</string>
+    <string name="appt_time_range">%1$s – %2$s</string>
+    <string name="appt_date_time">%1$s · %2$s</string>
+    <string name="appt_duration_value">%1$d min</string>
+    <string name="appt_zone_label">Time in %1$s</string>
+
+    <string name="appt_detail_title">Appointment</string>
+    <string name="appt_detail_failed">Could not open this appointment.</string>
+    <string name="appt_edit">Edit appointment</string>
+    <string name="appt_status_cancelled">This appointment was cancelled.</string>
+    <string name="appt_visit_record">Record this visit</string>
+    <string name="appt_visit_open">Open the visit record</string>
+    <string name="appt_visit_title">Visit</string>
+    <string name="record_visit_unlinked">Saved. It could not be linked to the appointment.</string>
+    <string name="appt_calendar">Calendar</string>
+    <string name="appt_calendar_none">Not in a calendar</string>
+    <string name="appt_cancel">Cancel appointment</string>
+    <string name="appt_cancel_title">Cancel this appointment?</string>
+    <string name="appt_cancel_body">It stays in the list, marked as cancelled.</string>
+    <string name="appt_keep">Keep</string>
+    <string name="appt_delete">Delete appointment</string>
+    <string name="appt_delete_title">Delete this appointment?</string>
+    <string name="appt_delete_body">It is removed from this device. A record made from it stays. This cannot be undone.</string>
+    <string name="appt_delete_confirm">Delete</string>
+
+    <string name="appt_new_title">New appointment</string>
+    <string name="appt_edit_title">Edit appointment</string>
+    <string name="appt_field_date">Date</string>
+    <string name="appt_field_all_day">All day</string>
+    <string name="appt_field_time">Time</string>
+    <string name="appt_field_duration">Duration (minutes)</string>
+    <string name="appt_field_zone">Time zone: %1$s</string>
+    <string name="appt_use_device_zone">Use this phone\'s time zone</string>
+    <string name="appt_field_reason">Reason</string>
+    <string name="appt_field_provider">Doctor or service</string>
+    <string name="appt_field_place">Place</string>
+    <string name="appt_field_notes">Preparation notes</string>
+    <string name="appt_note_gap">This time does not exist on this date in %1$s because the clocks go forward an hour. It will be saved as %2$s.</string>
+    <string name="appt_note_overlap">This time happens twice on this date in %1$s because the clocks go back an hour. The first one is used.</string>
+    <string name="appt_reminder">Calendar reminder</string>
+    <string name="appt_reminder_none">None</string>
+    <string name="appt_reminder_hour">1 hour before</string>
+    <string name="appt_reminder_day">1 day before</string>
+    <string name="appt_reminder_hint">Shown by your calendar app, not by MedSilo.</string>
+    <string name="appt_reload">Reload</string>
+
+    <string name="appt_issue_reason">Reason: up to 200 characters, on one line.</string>
+    <string name="appt_issue_provider">Doctor or service: up to 120 characters, on one line.</string>
+    <string name="appt_issue_place">Place: up to 200 characters, on one line.</string>
+    <string name="appt_issue_notes">Preparation notes: up to 2000 characters.</string>
+    <string name="appt_issue_own_title">Calendar title: up to 120 characters, on one line.</string>
+    <string name="appt_issue_date">Choose a date from 1900 to 2100.</string>
+    <string name="appt_issue_minute">Choose a time.</string>
+    <string name="appt_issue_duration">Duration: 5 to 1440 minutes.</string>
+    <string name="appt_issue_zone">This time zone cannot be used.</string>
+
+    <string name="appt_msg_changed">This appointment was changed elsewhere. Nothing was saved. Reload to see the latest version.</string>
+    <string name="appt_msg_not_found">This appointment is no longer here. Nothing was saved.</string>
+    <string name="appt_msg_locked">The records locked. Nothing was saved.</string>
+    <string name="appt_msg_failed">Saving did not work. Try again.</string>
+    <string name="appt_msg_cancel_changed">This appointment changed meanwhile. Nothing was cancelled. Try again.</string>
+    <string name="appt_msg_not_done">That did not work. Try again.</string>
+</resources>

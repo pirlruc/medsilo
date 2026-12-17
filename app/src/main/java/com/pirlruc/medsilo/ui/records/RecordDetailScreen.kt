@@ -51,8 +51,11 @@ import com.pirlruc.medsilo.domain.record.AttachmentInfo
 import com.pirlruc.medsilo.domain.record.MedicalRecord
 import com.pirlruc.medsilo.domain.record.RecordDetails
 import com.pirlruc.medsilo.domain.record.RecordType
+import com.pirlruc.medsilo.ui.appointments.AppointmentTags
+import com.pirlruc.medsilo.ui.appointments.AppointmentText
 import com.pirlruc.medsilo.ui.records.lab.LabResultsSection
 import com.pirlruc.medsilo.ui.records.lab.LabTags
+import java.time.LocalDate
 
 @Composable
 fun RecordDetailScreen(
@@ -65,6 +68,7 @@ fun RecordDetailScreen(
     onLab: (attachmentId: String?) -> Unit,
     onBack: () -> Unit,
     onTrend: (analyteId: String) -> Unit = {},
+    visit: VisitLink? = null,
 ) {
     val record = (state.record as? Load.Ready)?.value
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag(RecordsTags.DETAIL)) {
@@ -85,7 +89,7 @@ fun RecordDetailScreen(
                 MessageState(stringResource(R.string.record_missing), RecordsTags.MISSING)
             } else {
                 val actions = FileActions(onOpenFile, onPickFile, onTakePhoto, onLab, onTrend)
-                RecordBody(load.value, state, onEvent, actions)
+                RecordBody(load.value, state, onEvent, actions, visit)
             }
         }
     }
@@ -114,7 +118,13 @@ private fun ConfirmFor(confirm: DetailConfirm, onEvent: (RecordDetailEvent) -> U
 }
 
 @Composable
-private fun RecordBody(record: MedicalRecord, state: RecordDetailUiState, onEvent: (RecordDetailEvent) -> Unit, actions: FileActions) {
+private fun RecordBody(
+    record: MedicalRecord,
+    state: RecordDetailUiState,
+    onEvent: (RecordDetailEvent) -> Unit,
+    actions: FileActions,
+    visit: VisitLink?,
+) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(120.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -123,6 +133,7 @@ private fun RecordBody(record: MedicalRecord, state: RecordDetailUiState, onEven
         modifier = Modifier.fillMaxSize(),
     ) {
         full { Facts(record) }
+        visit?.let { link -> full { VisitBackLink(link) } }
         if (record.type == RecordType.LAB_PANEL || state.labResults.isNotEmpty()) {
             full { LabResultsSection(state.labResults, onEdit = { actions.lab(null) }, onTrend = actions.trend) }
         }
@@ -284,5 +295,16 @@ private fun TileButton(icon: ImageVector, label: Int, modifier: Modifier, onClic
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)) {
             Icon(icon, contentDescription = stringResource(label), modifier = Modifier.padding(4.dp))
         }
+    }
+}
+
+/** The appointment a visit record was made from: its date, and where a tap leads. Ids and a date only. */
+class VisitLink(val date: LocalDate, val open: () -> Unit)
+
+/** "From the appointment of <date>", the way back from a visit record to its appointment. */
+@Composable
+private fun VisitBackLink(link: VisitLink) {
+    OutlinedButton(onClick = link.open, modifier = Modifier.heightIn(min = TouchTarget).testTag(AppointmentTags.RECORD_FROM)) {
+        Text(stringResource(R.string.cal_record_from, AppointmentText.weekdayDate(link.date, currentLocale())))
     }
 }

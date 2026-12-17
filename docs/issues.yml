@@ -454,7 +454,7 @@ milestones:
   - name: Phase 5 — Calendar
     epics:
       - id: MS-050
-        status: open
+        status: done
         title: Appointments and calendar integration
         overview:
           problem: >-
@@ -465,21 +465,30 @@ milestones:
             syncs, and an .ics export for Apple users.
         decision: >-
           In the context of calendar integration, facing OAuth apps and tokens
-          for Google and Microsoft, we decided to write through Android's
-          CalendarContract to the device calendars and export .ics files, to
-          achieve Google, Outlook and Apple coverage without any account in the
-          app, accepting that the calendar event holds only the text the user allows.
+          for Google and Microsoft, we decided on a hand-off by default (the
+          calendar app saves the event, no permission) with an opt-in direct
+          mode that writes through Android's CalendarContract and manages only
+          the app's own events, plus .ics export with no VALARM, to achieve
+          Google, Outlook and Apple coverage without any account in the app,
+          accepting that the event holds only the text the user allows, that
+          direct-mode events carry MedSilo's package name as their creator
+          (disclosed in the setting and the privacy policy) and that a
+          hand-off cannot be changed or removed later.
         acceptance_criteria:
           - The user picks the target calendar and the event text
           - .ics export works through the share sheet
+          - Hand-off is the default and needs no permission; direct mode is opt-in per person and touches only MedSilo's own events
         guardrail_refs:
           - ANDROID-SEC-001
+          - ANDROID-SEC-002
+          - ANDROID-SEC-003
+          - APP-LOG-001
         tasks:
           - id: MS-050-T1
-            status: open
+            status: done
             title: Appointment model and screens
           - id: MS-050-T2
-            status: open
+            status: done
             title: CalendarContract writer and .ics export
 
   - name: Phase 6 — Export & share
@@ -512,6 +521,8 @@ milestones:
           - id: MS-060-T1
             status: open
             title: Backup codec and .msl family bundle (architect-critical)
+            verification:
+              - Restore clears appointment_event and calendar_setting (event ids and the target calendar belong to one device; MS-050, data-handling C11)
           - id: MS-060-T2
             status: open
             title: Doctor-visit summary and emergency-card PDFs

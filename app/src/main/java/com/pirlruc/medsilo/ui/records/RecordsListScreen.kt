@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Search
@@ -111,7 +112,7 @@ private fun LazyListScope.content(state: RecordsListUiState, onEvent: (RecordsLi
     }
 }
 
-/** Entry points to the person's lab trends, readings and medicines. */
+/** Entry points to the person's lab trends, readings, medicines and appointments. */
 @Composable
 private fun Sections(onSection: (RecordsRoute) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -123,6 +124,9 @@ private fun Sections(onSection: (RecordsRoute) -> Unit) {
         }
         SectionButton(stringResource(R.string.med_title), Icons.Filled.Medication, RecordsTags.MEDICATIONS) {
             onSection(RecordsRoute.Medications)
+        }
+        SectionButton(stringResource(R.string.appt_title), Icons.Filled.Event, RecordsTags.APPOINTMENTS) {
+            onSection(RecordsRoute.Appointments)
         }
     }
 }

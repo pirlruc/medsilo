@@ -145,9 +145,11 @@ class AppContainerTest {
     @After
     fun tearDown() {
         databases.forEach { runCatching { it.close() } }
+        // The export sweep makes FileProvider URIs, and FileProvider caches its roots statically.
+        com.pirlruc.medsilo.ui.records.resetFileProviderRoots()
     }
 
-    private fun container(dispatcher: CoroutineDispatcher = Dispatchers.IO, over: SharedPreferences = prefs, random: java.security.SecureRandom = java.security.SecureRandom(), afterStepHook: (PersonStep) -> Unit = {}): AppContainer = AppContainer(application, over, { fileName, passphrase, guard ->
+    private fun container(dispatcher: CoroutineDispatcher = Dispatchers.IO, over: SharedPreferences = prefs, random: java.security.SecureRandom = java.security.SecureRandom(), afterStepHook: (PersonStep) -> Unit = {}, calendar: com.pirlruc.medsilo.calendar.CalendarServices? = null): AppContainer = AppContainer(application, over, { fileName, passphrase, guard ->
         opened += fileName to passphrase
         if (failOpen || fileName in failFiles) error("not a database")
         val builder = if (onDisk) {
@@ -160,7 +162,7 @@ class AppContainerTest {
     }, credentialSync = { syncOk }, storage = storage, vaultDispatcher = dispatcher, remindersFactory = { keyring -> engine(keyring::hasPerson) }, afterStep = { step ->
         if (step == stopAt) throw Killed()
         afterStepHook(step)
-    }, random = random)
+    }, random = random, calendar = calendar ?: com.pirlruc.medsilo.calendar.CalendarServices.production(application))
 
     private class Killed : RuntimeException()
 
@@ -450,6 +452,11 @@ class AppContainerTest {
         assertSame(open.records, session.key)
         val draft = ReadingDraft(ReadingKind.WEIGHT, Instant.now().minusSeconds(60), 0, "70", null, "kg", null, null)
         assertTrue(session.readings.saveManual(null, draft) is ReadingSaveResult.Saved)
+        val appointmentDraft = com.pirlruc.medsilo.domain.appointment.AppointmentDraft(
+            com.pirlruc.medsilo.domain.appointment.AppointmentTime.AllDay(java.time.LocalDate.of(2026, 5, 4), java.time.ZoneId.of("UTC")),
+        )
+        assertTrue(open.appointments.create(appointmentDraft) is com.pirlruc.medsilo.data.AppointmentSaveResult.Saved)
+        assertEquals(1, open.appointments.observeList().first().size)
         assertEquals(1, session.readings.observeWindow(ReadingKind.WEIGHT, 0, Long.MAX_VALUE).first().readings.size)
         var closed = 0
         session.readings.onVaultClosed { closed++ }
@@ -457,10 +464,76 @@ class AppContainerTest {
         assertNull(container.openVault())
         assertNull(container.recordsSession())
         assertEquals(ReadingSaveResult.Locked, open.readings.saveManual(null, draft))
+        assertEquals(com.pirlruc.medsilo.data.AppointmentSaveResult.Locked, open.appointments.create(appointmentDraft))
         assertEquals(ImportResult.Locked, open.readings.saveImport(ReadingImport(ReadingSource.CSV_METER, emptyList())))
         container.openDatabase()
         assertNotSame(open, container.openVault())
         assertNotSame(open.vault, checkNotNull(container.openVault()).vault)
+    }
+
+    @Test
+    fun theOpenVaultHasACalendarWriterThatIsOffUntilTheTogglesTurnedOnAndRetiresWithTheVault() = runBlocking {
+        val container = unlocked()
+        container.openDatabase()
+        val open = checkNotNull(container.openVault())
+        assertFalse(open.calendarWriter.observeDirectMode().first())
+        assertEquals(com.pirlruc.medsilo.calendar.CalendarResult.Done, open.calendarWriter.setDirectEnabled(true))
+        container.closeDatabase()
+        assertEquals(com.pirlruc.medsilo.calendar.CalendarResult.Locked, open.calendarWriter.setDirectEnabled(false))
+    }
+
+    @Test
+    fun thePersonCleanupSkipsAPersonWithoutAFileAndAnUnknownOne() = runBlocking {
+        val container = unlocked()
+        val person = container.add("Maria")
+        val missing = container.personCleanup.run(person.id)
+        assertEquals(com.pirlruc.medsilo.calendar.SkipReason.NO_FILE, (missing as com.pirlruc.medsilo.calendar.CleanupResult.Skipped).reason)
+        val unknown = container.personCleanup.run("ghost") as com.pirlruc.medsilo.calendar.CleanupResult.Skipped
+        assertEquals(com.pirlruc.medsilo.calendar.SkipReason.NOT_READY, unknown.reason)
+        val owner = container.personCleanup.run("default") as com.pirlruc.medsilo.calendar.CleanupResult.Skipped
+        assertEquals(com.pirlruc.medsilo.calendar.SkipReason.NOT_READY, owner.reason)
+    }
+
+    @Test
+    fun theSessionEndingDuringTheCleanupGivesCancelledKeepsThePersonAndALaterDeleteWorks() = runBlocking {
+        onDisk = true
+        val reached = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var pause = true
+        val services = com.pirlruc.medsilo.calendar.CalendarServices(
+            port = com.pirlruc.medsilo.calendar.FakeCalendarPort(),
+            permission = com.pirlruc.medsilo.calendar.CalendarPermission { true },
+            reader = com.pirlruc.medsilo.calendar.PersonDatabaseReader { _, _ -> com.pirlruc.medsilo.calendar.PersonLinks(true, emptyList()) },
+            hook = com.pirlruc.medsilo.calendar.CalendarHook { point ->
+                if (pause && point == com.pirlruc.medsilo.calendar.CalendarPoints.CLEANUP_READ) {
+                    reached.complete(Unit)
+                    awaitCancellation()
+                }
+            },
+            labels = { com.pirlruc.medsilo.domain.appointment.EventLabels("t", "p") },
+        )
+        val container = container(calendar = services).also { assertTrue(it.keyring.provision("1234", recovery)) }
+        val anna = container.add("Anna")
+        container.switchPerson(anna.id)
+        val files = listOf("", "-wal", "-shm", "-journal").map { File(directory, anna.fileName + it) }
+        files.forEach { if (!it.exists()) it.writeText("x") }
+        val cleanup = CoroutineScope(Dispatchers.Default).async { container.personCleanup.run(anna.id) }
+        reached.await()
+        // Exactly what the lock's 15-minute eviction runs.
+        container.closeDatabase()
+        container.keyring.close()
+        val result = cleanup.await()
+        assertTrue(result is com.pirlruc.medsilo.calendar.CleanupResult.Cancelled)
+        assertTrue(File(directory, anna.fileName).isFile)
+        assertTrue(container.people().any { it.id == anna.id })
+        // After the unlock the delete the user tries again goes through.
+        pause = false
+        assertEquals(com.pirlruc.medsilo.domain.lock.Unlock.Ok, container.keyring.unlockWithPin("1234"))
+        assertTrue(container.keyring.hasPerson(anna.id))
+        result.quiesced?.resume()
+        val again = container.personCleanup.run(anna.id)
+        assertFalse(again is com.pirlruc.medsilo.calendar.CleanupResult.Cancelled)
+        assertTrue(container.deletePerson(anna.id))
+        assertEquals(listOf("default"), container.people().map { it.id })
     }
 
     @Test
@@ -508,6 +581,66 @@ class AppContainerTest {
         assertTrue(File(storage.attachments, "${anna.id}/123e4567-e89b-42d3-a456-426614174000.bin").exists())
         assertTrue(File(storage.attachments, "${slotOnly.id}/123e4567-e89b-42d3-a456-426614174000.bin").exists())
         assertTrue(File(storage.attachments, "default/123e4567-e89b-42d3-a456-426614174000.bin").exists())
+    }
+
+    private fun exportFolder(name: String, ageMs: Long): File = File(storage.export, name).also {
+        FileFixtures.write(File(it, "event.ics"), "BEGIN:VCALENDAR")
+        it.setLastModified(System.currentTimeMillis() - ageMs)
+    }
+
+    @Test
+    fun startupSweepRemovesExpiredExportsEvenWhileBlockedAndKeepsFreshOnes() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val slots = PrefsSlotStore(prefs) { true }
+        // No people slot is an old install: blocked, so nothing but temporary files may be touched.
+        slots.commit(mapOf(Slots.PEOPLE to null))
+        assertTrue(container.installState().blocked)
+        val stale = exportFolder("stale", 16 * 60_000L)
+        val future = exportFolder("future", -60 * 60_000L)
+        val fresh = exportFolder("fresh", 60_000L)
+        container.startupSweep()
+        runBlocking { container.joinVault() }
+        assertFalse(stale.exists())
+        assertFalse(future.exists())
+        assertTrue(fresh.exists())
+    }
+
+    @Test
+    fun theActivityStartSweepRemovesExpiredExports() {
+        val container = container(Dispatchers.Unconfined)
+        val stale = exportFolder("stale", 20 * 60_000L)
+        val fresh = exportFolder("fresh", 1_000L)
+        container.sweepExports()
+        runBlocking { container.joinVault() }
+        assertFalse(stale.exists())
+        assertTrue(fresh.exists())
+    }
+
+    @Test
+    fun unlockSweepsExpiredExportsButLeavesFreshOnes() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val stale = exportFolder("stale", 16 * 60_000L)
+        val fresh = exportFolder("fresh", 60_000L)
+        container.openDatabase()
+        runBlocking { container.joinVault() }
+        assertFalse(stale.exists())
+        assertTrue(fresh.exists())
+    }
+
+    @Test
+    fun everyEndOfASessionWipesAllExportsFreshOnesIncluded() {
+        val container = unlocked(Dispatchers.Unconfined)
+        val anna = container.add("Anna")
+        container.openDatabase()
+        val first = exportFolder("one", 1_000L)
+        container.switchPerson(anna.id)
+        assertFalse("a person switch ends the session", first.exists())
+        val second = exportFolder("two", 1_000L)
+        container.closeDatabase()
+        assertFalse("a lock ends the session", second.exists())
+        val third = exportFolder("three", 1_000L)
+        assertTrue(container.deletePerson(anna.id))
+        assertFalse("a delete leaves the person and closes the session", third.exists())
     }
 
     @Test
@@ -1388,6 +1521,10 @@ class AppContainerTest {
         val a = container.add("A")
         val b = container.add("B")
         container.switchPerson(a.id)
+        // A's first session publishes her rules in the background; let it finish so what is compared is only what the later open does.
+        runBlocking { container.joinVault() }
+        container.reminders.awaitIdle()
+        val rulesOfA = reminderState().rules.persons.filter { it.personId == a.id }
         container.closeDatabase()
         container.keyring.close()
         assertEquals(Unlock.Ok, container.keyring.unlockWithPin("1234"))
@@ -1403,7 +1540,7 @@ class AppContainerTest {
         assertEquals(a.id, prefs.getString("active_person", null))
         assertEquals(before, filesOf(storage.attachments, directory))
         container.reminders.awaitIdle()
-        assertTrue(reminderState().rules.persons.none { it.personId == a.id })
+        assertEquals(rulesOfA, reminderState().rules.persons.filter { it.personId == a.id })
         // Every failed attempt zeroed its own key.
         assertTrue(opened.take(2).all { (_, key) -> key.all { it == 0.toByte() } })
     }

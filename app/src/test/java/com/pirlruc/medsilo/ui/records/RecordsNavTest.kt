@@ -70,6 +70,35 @@ class RecordsNavTest {
     }
 
     @Test
+    fun theAppointmentRoutesAndAVisitEditRoundTripAndHaveNoRecord() {
+        val routes = listOf(
+            RecordsRoute.Appointments,
+            RecordsRoute.AppointmentDetail("p1"),
+            RecordsRoute.AppointmentEdit(null),
+            RecordsRoute.AppointmentEdit("p2"),
+            RecordsRoute.CalendarSettings,
+            RecordsRoute.Edit(null, fromAppointment = "p3"),
+            RecordsRoute.Edit("r1", fromAppointment = null),
+        )
+        var stack = RecordsNav.start(key())
+        routes.forEach { stack = RecordsNav.push(stack, it, key()) }
+        assertEquals(stack, RecordsNav.decode(RecordsNav.encode(stack)) { "fresh" })
+        assertEquals(stack.take(1) + stack.drop(1).filter { it.route is RecordsRoute.AppointmentRoute || (it.route as? RecordsRoute.Edit)?.recordId == null }, RecordsNav.closeRecord(stack, "r1"))
+        val fresh = RecordsNav.start("fresh")
+        listOf("a|appts|x", "a|appt", "a|appt-edit", "a|calendar|x", "a|edit|r1|b|c").forEach { line ->
+            assertEquals(fresh, RecordsNav.decode(listOf("k|list", line)) { "fresh" })
+        }
+    }
+
+    @Test
+    fun anEditSavedBeforeVisitRecordsExistedStillDecodes() {
+        assertEquals(
+            listOf(NavEntry("k", RecordsRoute.List), NavEntry("e", RecordsRoute.Edit("r1"))),
+            RecordsNav.decode(listOf("k|list", "e|edit|r1")) { "fresh" },
+        )
+    }
+
+    @Test
     fun theTrendReadingAndImportRoutesRoundTripAndHaveNoRecord() {
         val routes = listOf(
             RecordsRoute.Trends,

@@ -34,6 +34,7 @@ import com.pirlruc.medsilo.domain.reading.GlucoseUnit
 import com.pirlruc.medsilo.domain.reading.ReadingKind
 import com.pirlruc.medsilo.domain.reading.ReadingSource
 import com.pirlruc.medsilo.domain.record.RecordDetails
+import com.pirlruc.medsilo.ui.appointments.FakeAppointmentsData
 import com.pirlruc.medsilo.ui.imports.ImportSamples
 import com.pirlruc.medsilo.ui.imports.ImportTags
 import com.pirlruc.medsilo.ui.medication.FakeMedicationData
@@ -101,6 +102,7 @@ class HealthHostTest {
         csvFiles = csv,
         medications = medications,
         reminderAccess = FakeReminderAccess(),
+        appointments = FakeAppointmentsData(),
     )
 
     private fun show() {

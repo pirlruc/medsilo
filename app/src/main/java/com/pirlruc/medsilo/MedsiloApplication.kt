@@ -10,6 +10,11 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import com.pirlruc.medsilo.calendar.CalendarServices
+import com.pirlruc.medsilo.calendar.CalendarWriter
+import com.pirlruc.medsilo.calendar.CleanupHost
+import com.pirlruc.medsilo.calendar.PersonCalendarCleanup
+import com.pirlruc.medsilo.data.AppointmentRepository
 import com.pirlruc.medsilo.data.MedicationRepository
 import com.pirlruc.medsilo.data.PersonProfileRepository
 import com.pirlruc.medsilo.data.ReadingRepository
@@ -34,6 +39,7 @@ import com.pirlruc.medsilo.data.security.PrefsSlotStore
 import com.pirlruc.medsilo.data.security.SecurePreferences
 import com.pirlruc.medsilo.data.security.StorageSync
 import com.pirlruc.medsilo.data.security.commitObserved
+import com.pirlruc.medsilo.domain.export.ics.IcsWriter
 import com.pirlruc.medsilo.domain.lock.Keyring
 import com.pirlruc.medsilo.domain.lock.LockoutSample
 import com.pirlruc.medsilo.domain.lock.Slots
@@ -46,6 +52,8 @@ import com.pirlruc.medsilo.domain.person.PersonNames
 import com.pirlruc.medsilo.domain.person.PersonRecord
 import com.pirlruc.medsilo.domain.person.PersonRegistry
 import com.pirlruc.medsilo.domain.person.PersonSelection
+import com.pirlruc.medsilo.export.ExportFiles
+import com.pirlruc.medsilo.export.IcsExport
 import com.pirlruc.medsilo.reminder.ReminderServices
 import com.pirlruc.medsilo.ui.lock.BiometricMasterWrap
 import com.pirlruc.medsilo.ui.reminders.ReminderAccessPort
@@ -130,6 +138,8 @@ internal class OpenVault(
     val records: RecordRepository,
     val readings: ReadingRepository,
     val medications: MedicationRepository,
+    val appointments: AppointmentRepository,
+    val calendarWriter: CalendarWriter,
 )
 
 /** Points inside creating and deleting a person where a test may stop the process, to prove every half-way state is safe. */
@@ -165,6 +175,7 @@ class AppContainer internal constructor(
     remindersFactory: (Keyring) -> ReminderServices = { ReminderServices.production(application, it) },
     private val afterStep: (PersonStep) -> Unit = {},
     private val random: SecureRandom = SecureRandom(),
+    internal val calendar: CalendarServices = CalendarServices.production(application),
 ) {
     val personSelection = PersonSelection()
     private val slots = PrefsSlotStore(credentials, credentialSync)
@@ -205,6 +216,35 @@ class AppContainer internal constructor(
     @Volatile
     private var openVault: OpenVault? = null
 
+    /**
+     * Removes a person's calendar events before [deletePerson]. It is never part of that delete: it reads the named file
+     * read-only, runs in the vault's scope under a timeout and answers with what it did.
+     */
+    internal val personCleanup = PersonCalendarCleanup(
+        object : CleanupHost {
+            override fun ready(id: String): Boolean {
+                val ready = peopleState() as? PeopleState.Ready
+                return ready != null && id != PersonRegistry.DEFAULT_ID && PersonRegistry.contains(ready.rows, id) && keyring.isOpen()
+            }
+
+            override fun scope(): CoroutineScope = this@AppContainer.scope()
+
+            override fun retiredJobs(id: String): List<Job> = retiredFor(id)
+
+            override fun openWriter(id: String): CalendarWriter? = openVault?.takeIf { it.personId == id }?.calendarWriter
+
+            override fun databaseFile(id: String): File = File(databaseDirectory(), PersonRegistry.fileName(id))
+
+            override fun recordsIntact(id: String): Boolean = this@AppContainer.recordsIntact(id)
+
+            override fun personKeyCopy(id: String): ByteArray? = this@AppContainer.personKeyCopy(id)
+        },
+        calendar.reader,
+        calendar.port,
+        calendar.permission,
+        calendar.hook,
+    )
+
     /** Owner of the encrypted attachment files. Works while the database is closed; it needs only a key copy. */
     val attachmentStore = AttachmentStore(storage, ::personKeyCopy, Build.VERSION.SDK_INT >= HEIF_API)
 
@@ -222,6 +262,12 @@ class AppContainer internal constructor(
 
     /** Camera temp files and the FileProvider grant behind them. */
     val captureFiles = CaptureFiles(application, storage.capture)
+
+    /** The only owner of `cache/export/`: plaintext files that wait for another app. Swept at start, on activity start, at unlock and at close. */
+    val exportFiles = ExportFiles(application, storage.export)
+
+    /** The `.ics` path for the appointment screens: the warning, then the file. */
+    val icsExport = IcsExport(exportFiles, IcsWriter(System::currentTimeMillis))
 
     /** Decoded thumbnails, in memory only; emptied on lock and on person switch. */
     val thumbnails = ThumbnailCache()
@@ -393,10 +439,19 @@ class AppContainer internal constructor(
      * the app is not blocked, and reminder state is pruned under the same condition.
      */
     fun startupSweep() {
+        sweepExports()
         val ready = peopleState() as? PeopleState.Ready
         val registered = ready?.takeUnless { installState().blocked }?.rows?.map { it.id }?.toSet()?.plus(PersonRegistry.DEFAULT_ID)
         bestEffort { attachmentStore.startupSweep(registered, keyring::hasPerson, System.currentTimeMillis()) }
         if (registered != null) reminders.pruneAsync(registered)
+    }
+
+    /**
+     * Deletes plaintext export files that are too old, on IO and best effort. It needs no key and no unlocked state, so it
+     * also runs while the app is blocked; the activity calls it on every start and the session calls it at unlock.
+     */
+    fun sweepExports() {
+        bestEffort { exportFiles.sweep() }
     }
 
     /** Housekeeping that is retried at the next start or unlock, so a failure here only leaves files for that run. */
@@ -515,9 +570,20 @@ class AppContainer internal constructor(
         val records = RecordRepository(db, attachmentStore, DecryptedPdf(storage.view), active.id, vault)
         val personId = active.id
         val medications = MedicationRepository(db, vault, onChanged = { repository -> reminders.publish(personId, repository) })
-        openVault = OpenVault(vault, vaultScope, personId, records, ReadingRepository(db, vault), medications)
+        val writer = CalendarWriter(db, vault, calendar.port, calendar.permission, calendar.labels, calendar.hook)
+        openVault = OpenVault(
+            vault,
+            vaultScope,
+            personId,
+            records,
+            ReadingRepository(db, vault),
+            medications,
+            AppointmentRepository(db, vault),
+            writer,
+        )
         // A database that was missing, empty or just created has nothing to compare with: its attachments are never taken for orphans.
         if (!fresh && !guard.created) vaultScope.launch { runCatching { records.sweep() } }
+        vaultScope.launch { runCatching { exportFiles.sweepOnIo() } }
         vaultScope.launch { syncReminders(personId, medications, publish = true) }
     }
 
@@ -575,6 +641,8 @@ class AppContainer internal constructor(
 
     private fun closeDatabaseHandle() {
         retireVault(openVault?.personId)
+        // Plaintext exports never outlive the session that made them (lock-eviction, switch, delete-leave).
+        runCatching { exportFiles.wipeAll() }
         thumbnails.clear()
         val db = database
         database = null
