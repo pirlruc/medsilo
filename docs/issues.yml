@@ -501,7 +501,7 @@ milestones:
             Records must reach doctors and family members, and survive a lost phone.
           goal: >-
             Originals ZIP, CSV, doctor-visit summary PDF, emergency-card PDF,
-            an encrypted family bundle, and encrypted backup with optional WebDAV.
+            an encrypted family bundle, and an encrypted backup saved through the file picker.
         decision: >-
           In the context of sharing health records without a server, facing
           plaintext exports leaving the app, we decided share-sheet and email
@@ -513,7 +513,7 @@ milestones:
           - Every plaintext export shows a warning before it leaves the app
           - The .msl bundle needs a passphrase and imports into another phone
           - The doctor-visit summary covers a chosen period, labs, glucose and current medication
-          - WebDAV upload is opt-in and HTTPS only
+          - Backups are saved through the system file picker (Nextcloud, Drive or a WebDAV mount); the app gains no network permission
         guardrail_refs:
           - APP-TLS-001
           - APP-PARSE-001
@@ -522,13 +522,14 @@ milestones:
             status: open
             title: Backup codec and .msl family bundle (architect-critical)
             verification:
-              - Restore clears appointment_event and calendar_setting (event ids and the target calendar belong to one device; MS-050, data-handling C11)
+              - Restore leaves appointment_event, calendar_setting and calendar_leftover empty (event ids and the target calendar belong to one device; MS-050, data-handling C11)
+              - Restore writes the registry row and key slots before any database file, so the MS-072-T2 orphan sweep never removes a restored person
           - id: MS-060-T2
             status: open
-            title: Doctor-visit summary and emergency-card PDFs
+            title: Doctor-visit summary PDF
           - id: MS-060-T3
             status: open
-            title: Share sheet, FileProvider and WebDAV upload
+            title: CSV and originals ZIP exports, share sheet and file-picker backup
 
   - name: Phase 7 — Hardening
     epics:
@@ -565,6 +566,82 @@ milestones:
           - id: MS-070-T3
             status: open
             title: MASVS security review and 1.0.0 private release
+          - id: MS-070-T4
+            status: open
+            title: Prove reminder delivery on API 37
+            verification:
+              - On an API 37 device or emulator image, a dose reminder and a refill reminder fire at their time with the app killed and after a reboot
+              - Taken and Snooze from the notification are applied at the next unlock
+          - id: MS-070-T5
+            status: open
+            title: Check the CSV header aliases against real LibreView and meter header lines
+            verification:
+              - Header lines only (no data rows) from LibreView and each supported meter export match an alias; fixtures hold synthetic rows under the real headers
+              - ./gradlew :domain:test
+          - id: MS-070-T6
+            status: open
+            title: Show the cross-source overlap note in the glucose import preview (Q8)
+            verification:
+              - The preview shows one line when another source's last reading falls inside the import range, and none otherwise (JVM test)
+              - No automatic merge across sources
+          - id: MS-070-T7
+            status: open
+            title: Show a person delete in progress on Home
+            verification:
+              - HomeUiState has a deleting state; the row shows it and the delete button is disabled until the answer (Compose test)
+              - A second tap during a delete starts nothing
+          - id: MS-070-T8
+            status: open
+            title: Make every dialog that shows records secure on its own
+            verification:
+              - Every dialog passes SecureFlagPolicy.dialog; a test asserts FLAG_SECURE on each dialog window in a host that is not secure
+              - grep finds no dialog content that relies on SecureOn() alone
+          - id: MS-070-T9
+            status: open
+            title: Add edit-times-while-pending-insert and the safe-remove soft delete to the calendar TLA+ model
+            verification:
+              - TLC on the extended model finishes with no violation and the state count is recorded
+              - A mutant without the soft delete fails with a counterexample
+          - id: MS-070-T10
+            status: open
+            title: Use one pt-PT verb for delete
+            verification:
+              - en and pt-PT strings use one verb per action across appointment, calendar, medication and records files (owner picks Eliminar or Apagar)
+              - Copy tests pass in both locales
+          - id: MS-070-T11
+            status: open
+            title: Run the 0.5.1 device-only checks
+            verification:
+              - Release build keeps the Room CreateGuard callback (R8)
+              - P1 in full - after a delete, save a real attachment and a medicine schedule, then dumpsys alarm
+              - H1 with a real 15-minute expiry and a rotation
+              - Install over the previous release, a cut credentials file, delete and re-add a person, the main path on the release build
+              - API 26 and API 35 smoke, and an IME that types NFD text
+              - The "No schedule yet" race and a restored calendar delete (V11 round 1) are watched and recorded
+          - id: MS-070-T12
+            status: open
+            title: Give each CI job its own Gradle cache key in androiddevops
+            verification:
+              - The change is proposed in pirlruc/androiddevops with owner approval, and medsilo bumps the pinned caller
+              - Three consecutive CI runs pass the gradle job with no Maven Central 429
+          - id: MS-070-T13
+            status: open
+            title: Emergency-card PDF
+            verification:
+              - The card is built from the MS-070-T1 emergency information through ExportFiles and PlainExportWarning, like the MS-060 summary PDF
+              - Roborazzi page goldens in en and pt-PT
+          - id: MS-070-T14
+            status: open
+            title: Bump compileSdk to 37.1 with Compose BOM 2026.12.00
+            verification:
+              - compileSdk 37.1 is provisioned locally and in CI (toolchain install with owner approval)
+              - PasswordVisualTransformation uses move to SecureTextField (LockChrome, UnlockScreen); goldens reviewed
+          - id: MS-070-T15
+            status: open
+            title: Move to Kotlin 2.5 when CodeQL supports it
+            verification:
+              - The codeql / analyze job passes on Kotlin 2.5.x
+              - ./gradlew gates pass with allWarningsAsErrors
 
       - id: MS-071
         status: done
@@ -608,6 +685,104 @@ milestones:
           - id: MS-071-T2
             status: done
             title: Random person ids, encrypted registry and data-loss guards
+
+      - id: MS-072
+        status: open
+        title: As-needed dose logging and durable deletes and credential writes (0.6.1)
+        overview:
+          problem: >-
+            Doses of as-needed medicines cannot be logged. A deleted person's
+            database can come back after a power loss with no key and nothing
+            to remove it, and lockout and PIN writes can roll back after a
+            power loss.
+          goal: >-
+            A "Log a dose" path for as-needed medicines on the existing schema,
+            a person delete whose file removals reach storage before the row
+            goes, and credential writes that are on storage before the app acts
+            on them.
+        decision: >-
+          In the context of a 0.6.1 maintenance release before Phase 6, facing
+          a dose log that has no write path for unscheduled doses and
+          SharedPreferences and file deletes that never sync their directory,
+          we decided to store as-needed doses as schedule-less dose_log rows
+          with no stock deduction, to make every credential commit durable
+          inside the slot store, and to sync the person's directories before
+          the registry row is removed plus a startup sweep of database files
+          that have neither row nor key, to achieve a usable as-needed log and
+          no lowered lockout or unreadable leftovers after a power loss,
+          accepting one more fsync per unlock attempt and the first sweep that
+          deletes database files outside a user delete.
+        acceptance_criteria:
+          - An as-needed dose can be logged from Today and from the medicine, shows in Today and the history, and can be removed
+          - As-needed doses change neither stock nor any estimate, and no screen shows a limit, interval or dosing advice
+          - The database stays at version 6
+          - A wrong PIN attempt is on storage before the PIN is checked; a PIN change, recovery rotation or biometric change survives a power loss whole or not at all
+          - After a power loss during or after a person delete, no file of that person remains after the next start
+        guardrail_refs:
+          - ANDROID-SEC-004
+          - APP-SQL-001
+          - KT-TEST-002
+        out_of_scope:
+          - Stock deduction or a refill estimate for as-needed medicines (owner decision, MS-040)
+          - Logging an extra dose of a scheduled medicine
+        tasks:
+          - id: MS-072-T1
+            status: open
+            title: Log, show and remove as-needed doses
+            instructions:
+              files:
+                - domain/src/main/kotlin/com/pirlruc/medsilo/domain/medication
+                - app/src/main/java/com/pirlruc/medsilo/data
+                - app/src/main/java/com/pirlruc/medsilo/ui/medication
+                - app/src/main/res
+                - .maestro/medication_today.yaml
+            verification:
+              - ./gradlew :domain:test :app:testDebugUnitTest
+              - No app/schemas/com.pirlruc.medsilo.data.local.MedsiloDatabase/7.json exists
+              - MedicationStringsCopyTest bans limit, maximum and "too soon" wording in en and pt-PT
+              - Maestro on one emulator logs, shows and removes an as-needed dose ("N/N Flows Passed")
+            guardrail_refs:
+              - KT-TEST-002
+          - id: MS-072-T2
+            status: open
+            title: Sync a deleted person's directories before the row goes, and sweep orphan databases
+            instructions:
+              files:
+                - app/src/main/java/com/pirlruc/medsilo/MedsiloApplication.kt
+                - app/src/main/java/com/pirlruc/medsilo/data/files/AttachmentStore.kt
+                - app/src/main/java/com/pirlruc/medsilo/data/security/FileSync.kt
+                - docs/data-handling.md
+            verification:
+              - ./gradlew :app:testDebugUnitTest --tests '*AppContainerTest' --tests '*AttachmentStoreTest'
+              - A failed directory sync keeps the row and a repeat finishes the delete (JVM test)
+              - The create/delete model with sync_files and orphan_sweep is clean, and fails VISIBLE without both
+              - Emulator, three runs - delete a person, emu kill, cold boot, no file of that id under databases or files/attachments
+            guardrail_refs:
+              - ANDROID-SEC-004
+          - id: MS-072-T3
+            status: open
+            title: Make every credential and lockout write durable
+            instructions:
+              files:
+                - app/src/main/java/com/pirlruc/medsilo/data/security
+                - domain/src/main/kotlin/com/pirlruc/medsilo/domain/lock
+            verification:
+              - ./gradlew :domain:test --tests '*KeyringTest' && ./gradlew :app:testDebugUnitTest --tests '*PrefsSlotStoreTest'
+              - A failed sync answers false and memory reads the previous values, an unreadable slot kept byte for byte (JVM test)
+              - Emulator, three runs - five wrong PINs, emu kill, cold boot, the lockout is still shown
+              - Emulator, three runs - change the PIN, emu kill, cold boot, the new PIN opens
+              - architect-critical review of the diff has no open finding
+            guardrail_refs:
+              - ANDROID-SEC-004
+          - id: MS-072-T4
+            status: open
+            title: Sync the attachment directory after an import, before the row is written
+            instructions:
+              files:
+                - app/src/main/java/com/pirlruc/medsilo/data/files/AttachmentStore.kt
+            verification:
+              - The rename of .part to .bin is followed by a sync of the person directory (and of attachments/ when it was created) before the commit step runs (JVM test with a recording sync)
+              - A failed sync fails the import and leaves no .part or .bin
 
   - name: Deferred
     epics:
