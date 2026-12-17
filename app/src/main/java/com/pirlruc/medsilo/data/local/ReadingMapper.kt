@@ -18,7 +18,7 @@ import java.time.Instant
  */
 internal object ReadingMapper {
     private const val MANUAL_PREFIX = "manual:"
-    private val PLAIN_DECIMAL = Regex("\\d{1,15}(\\.\\d{1,9})?")
+    private val PLAIN_DECIMAL = Regex("""\d{1,15}(\.\d{1,9})?""")
 
     /** The row of a checked [reading]. A manual row stores `manual:<id>` as its key, so the unique index always applies. */
     fun toEntity(reading: Reading, createdAt: Long): ReadingEntity = ReadingEntity(

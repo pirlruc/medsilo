@@ -16,6 +16,7 @@ import com.pirlruc.medsilo.domain.reminder.Alias
 import com.pirlruc.medsilo.domain.reminder.PendingDose
 import com.pirlruc.medsilo.domain.reminder.PendingQueue
 import com.pirlruc.medsilo.domain.reminder.ReminderUri
+import com.pirlruc.medsilo.runIgnoringFailure
 import java.math.BigDecimal
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -93,7 +94,7 @@ class ReminderEngineDbTest {
     fun close() {
         job.cancel()
         vaultThread.shutdownNow()
-        runCatching { database.close() }
+        runIgnoringFailure { database.close() }
     }
 
     private fun seed() = runBlocking {

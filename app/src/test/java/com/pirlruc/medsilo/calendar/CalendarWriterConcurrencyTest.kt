@@ -2,6 +2,7 @@ package com.pirlruc.medsilo.calendar
 
 import android.app.Application
 import com.pirlruc.medsilo.domain.appointment.LinkState
+import com.pirlruc.medsilo.runIgnoringFailure
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -72,7 +73,7 @@ class CalendarWriterConcurrencyTest {
         rig.enable()
         val id = rig.create()
         rig.atPoint = { if (it == CalendarPoints.AFTER_PENDING) throw Crash() }
-        runCatching { rig.add(id) }
+        runIgnoringFailure { rig.add(id) }
         val hold = Hold(CalendarPoints.AFTER_PENDING)
         rig.atPoint = hold::hit
         val first = async(Dispatchers.Default) { rig.writer.reconcile(id) }

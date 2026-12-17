@@ -144,7 +144,7 @@ class AppContainerTest {
 
     @After
     fun tearDown() {
-        databases.forEach { runCatching { it.close() } }
+        databases.forEach { runIgnoringFailure { it.close() } }
         // The export sweep makes FileProvider URIs, and FileProvider caches its roots statically.
         com.pirlruc.medsilo.ui.records.resetFileProviderRoots()
     }

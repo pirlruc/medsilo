@@ -3,6 +3,7 @@ package com.pirlruc.medsilo.calendar
 import android.app.Application
 import android.database.sqlite.SQLiteException
 import com.pirlruc.medsilo.domain.appointment.LinkState
+import com.pirlruc.medsilo.runIgnoringFailure
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -30,7 +31,7 @@ class CalendarWriterReviewTest {
 
     private suspend fun crashAt(point: String, block: suspend () -> Unit) {
         rig.atPoint = { if (it == point) throw Crash() }
-        runCatching { block() }
+        runIgnoringFailure { block() }
         rig.atPoint = {}
     }
 
@@ -130,7 +131,7 @@ class CalendarWriterReviewTest {
         rig.enable()
         val id = rig.create()
         rig.atPoint = { if (it == CalendarPoints.AFTER_PENDING) rig.job.cancel() }
-        runCatching { rig.add(id) }
+        runIgnoringFailure { rig.add(id) }
         assertEquals(0, rig.port.count("insert"))
         assertEquals(0, rig.port.events.size)
     }

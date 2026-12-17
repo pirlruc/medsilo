@@ -19,6 +19,7 @@ import com.pirlruc.medsilo.domain.appointment.AppointmentStatus
 import com.pirlruc.medsilo.domain.appointment.AppointmentTime
 import com.pirlruc.medsilo.domain.appointment.EventLabels
 import com.pirlruc.medsilo.domain.appointment.VisitRecord
+import com.pirlruc.medsilo.runIgnoringFailure
 import com.pirlruc.medsilo.ui.records.RepositoryRecords
 import java.time.Duration
 import java.time.Instant
@@ -65,7 +66,7 @@ class RepositoryAppointmentsTest {
     @After
     fun close() {
         job.cancel()
-        runCatching { database.close() }
+        runIgnoringFailure { database.close() }
     }
 
     private fun draft(reason: String) = AppointmentDraft(AppointmentTime.Timed(AppointmentSamples.TODAY, 600, 30, AppointmentSamples.LISBON), reason = reason)

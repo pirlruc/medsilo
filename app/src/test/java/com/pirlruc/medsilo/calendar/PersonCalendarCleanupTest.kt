@@ -6,6 +6,7 @@ import com.pirlruc.medsilo.domain.appointment.CalendarLink
 import com.pirlruc.medsilo.domain.appointment.EventHash
 import com.pirlruc.medsilo.domain.appointment.LinkState
 import com.pirlruc.medsilo.domain.appointment.WrittenValues
+import com.pirlruc.medsilo.runIgnoringFailure
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -453,10 +454,10 @@ class PersonCalendarCleanupTest {
             rig.enable()
             val id = rig.create()
             rig.atPoint = { if (it == CalendarPoints.AFTER_PENDING) throw Crash() }
-            runCatching { rig.add(id) }
+            runIgnoringFailure { rig.add(id) }
             rig.retime(id, 720)
             rig.atPoint = { if (it == CalendarPoints.AFTER_INSERT) throw Crash() }
-            runCatching { rig.writer.reconcile(id) }
+            runIgnoringFailure { rig.writer.reconcile(id) }
             assertEquals(1, rig.port.events.size)
             val stored = CalendarLinkMapper.toDomain(checkNotNull(rig.link(id)))
             links = PersonLinks(true, listOf(checkNotNull(stored)))

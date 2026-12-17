@@ -4,6 +4,7 @@ import com.pirlruc.medsilo.domain.record.MediaType
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -179,7 +180,7 @@ class AttachmentStoreTest {
         assertNull(store.open("anna", id(15), file.plainSize))
         File(person(), "${id(15)}.bin").also { it.writeBytes(it.readBytes().also { b -> b[b.size - 1] = (b[b.size - 1] + 1).toByte() }) }
         val stream = checkNotNull(store.open("default", id(15), file.plainSize))
-        assertThrows(IOException::class.java) { stream.use { it.readBytes() } }
+        assertThrows(IOException::class.java) { stream.use { it.transferTo(OutputStream.nullOutputStream()) } }
     }
 
     @Test
@@ -188,7 +189,7 @@ class AttachmentStoreTest {
         val plain = FileFixtures.pdf(70_000)
         val file = (import(FileFixtures.source(plain)) as ImportOutcome.Imported<*>).file
         val count = AtomicInteger()
-        store.open("default", id(16), file.plainSize) { count.incrementAndGet() }!!.use { it.readBytes() }
+        store.open("default", id(16), file.plainSize) { count.incrementAndGet() }!!.use { it.transferTo(OutputStream.nullOutputStream()) }
         assertEquals(2, count.get())
     }
 

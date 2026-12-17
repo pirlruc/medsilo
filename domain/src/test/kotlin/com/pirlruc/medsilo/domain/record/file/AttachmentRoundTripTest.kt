@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -65,14 +66,14 @@ class AttachmentRoundTripTest {
         assertThrows(AttachmentFormatException::class.java) { Fixtures.readAll(file + 0, size) }
         // The file length matches but the stream ends early or runs on: the reader still refuses.
         assertThrows(AttachmentFormatException::class.java) {
-            Fixtures.open(file.copyOf(file.size - 20), size, cipherLength = file.size.toLong()).use { it.readBytes() }
+            Fixtures.open(file.copyOf(file.size - 20), size, cipherLength = file.size.toLong()).use { it.transferTo(OutputStream.nullOutputStream()) }
         }
         assertThrows(AttachmentFormatException::class.java) {
-            Fixtures.open(file + 0, size, cipherLength = file.size.toLong()).use { it.readBytes() }
+            Fixtures.open(file + 0, size, cipherLength = file.size.toLong()).use { it.transferTo(OutputStream.nullOutputStream()) }
         }
         val chunk = AttachmentFormat.CHUNK_CIPHER
         val dropped = file.copyOfRange(0, 61 + chunk) + file.copyOfRange(61 + 2 * chunk, file.size)
-        assertThrows(IOException::class.java) { Fixtures.open(dropped + ByteArray(chunk), size).use { it.readBytes() } }
+        assertThrows(IOException::class.java) { Fixtures.open(dropped + ByteArray(chunk), size).use { it.transferTo(OutputStream.nullOutputStream()) } }
     }
 
     @Test
@@ -191,7 +192,7 @@ class AttachmentRoundTripTest {
             file.size.toLong(),
             plain.size.toLong(),
             onChunk = { opened++ },
-        ).use { it.readBytes() }
+        ).use { it.transferTo(OutputStream.nullOutputStream()) }
         assertEquals(3, opened)
     }
 

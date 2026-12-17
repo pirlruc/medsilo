@@ -70,7 +70,9 @@ fun rememberReminderSettings(port: ReminderAccessPort, externalUi: (Boolean) -> 
     }
     val screens = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult(), back)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), back)
-    val open = { intent: Intent? -> intent?.let { launchExternal(externalUi, { screens.launch(it) }) { holder.refresh() } } }
+    val open = { intent: Intent? ->
+        if (intent != null) launchExternal(externalUi, { screens.launch(intent) }) { holder.refresh() }
+    }
     return ReminderSettingsController(holder) { event ->
         when (event) {
             ReminderSettingsEvent.AllowNotifications -> ReminderSettingsIntents.notificationPermission()?.let { name ->

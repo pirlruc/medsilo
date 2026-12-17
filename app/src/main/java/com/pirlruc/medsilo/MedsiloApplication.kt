@@ -456,7 +456,7 @@ class AppContainer internal constructor(
 
     /** Housekeeping that is retried at the next start or unlock, so a failure here only leaves files for that run. */
     private fun bestEffort(block: () -> Unit) {
-        scope().launch { runCatching(block) }
+        scope().launch { runIgnoringFailure(block) }
     }
 
     /** Suspends until every coroutine now running in the vault (sweeps, imports) has finished. */
@@ -582,8 +582,8 @@ class AppContainer internal constructor(
             writer,
         )
         // A database that was missing, empty or just created has nothing to compare with: its attachments are never taken for orphans.
-        if (!fresh && !guard.created) vaultScope.launch { runCatching { records.sweep() } }
-        vaultScope.launch { runCatching { exportFiles.sweepOnIo() } }
+        if (!fresh && !guard.created) vaultScope.launch { runIgnoringFailure { records.sweep() } }
+        vaultScope.launch { runIgnoringFailure { exportFiles.sweepOnIo() } }
         vaultScope.launch { syncReminders(personId, medications, publish = true) }
     }
 
@@ -642,7 +642,7 @@ class AppContainer internal constructor(
     private fun closeDatabaseHandle() {
         retireVault(openVault?.personId)
         // Plaintext exports never outlive the session that made them (lock-eviction, switch, delete-leave).
-        runCatching { exportFiles.wipeAll() }
+        runIgnoringFailure { exportFiles.wipeAll() }
         thumbnails.clear()
         val db = database
         database = null

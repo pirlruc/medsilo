@@ -37,13 +37,17 @@ python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml do
 
 - `docs/guardrails` at 1.21.0, `.github/scaffold` at 1.20.0 (`scripts/analog-pins.env`).
 - androiddevops 1.12.2 (`ba380335…`) and commondevops as in finsilo's callers.
-- Toolchain as finsilo: AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.1, compileSdk/targetSdk 37, minSdk 26, Room 2.8.5, SQLCipher 4.20.0.
+- Toolchain as finsilo: AGP 9.5.3, Kotlin 2.4.21, Gradle 9.9.3, compileSdk/targetSdk 37, minSdk 26, Room 2.8.5, SQLCipher 4.21.0.
 
 ## Coverage
 
 `:domain` 99.3% line / 96.3% branch (after the final-review fixes). `:app` 98.01% line / 81.00% branch (after the V11 safe-remove screens; 81.06 after the V11 writer; 81.03 after the final-review fixes; 80.98 after the MS-050-T2b list badges; 80.7 after the T2a-2 review fixes) under a KT-TEST-002 `branch_coverage` deviation (79, Epic MS-002, review 2027-06-30) for Compose compiler skip branches. Upstream proposal: GR-COMPOSE-COV-001, [pirlruc/guardrails#742](https://github.com/pirlruc/guardrails/issues/742). Drop the deviation when it lands.
 
 ## Known pitfalls
+
+- Kotlin stays on 2.4.x until CodeQL supports 2.5 (the `codeql / analyze` job fails with "Kotlin version 2.5.0 is too recent. CodeQL currently supports versions below 2.4.30"). Kotlin 2.5 reports a discarded return value as a warning, and `allWarningsAsErrors` makes it an error. ktlint 14 reads `val _ =` as a backing property, so `runIgnoringFailure` (`app/.../RunIgnoringFailure.kt`) replaces a bare `runCatching` for best-effort cleanup.
+- detekt 2.0.0-alpha.7 moved `UseCheckOrError` to the `standard-library` rule set; config keys under the old `style` set fail the run.
+- Compose BOM 2026.12.00 needs compileSdk 37.1; the host has platform 37.0 only. The BOM stays at 2026.09.00 until the 37.1 platform is installed (needs owner approval) and CI provisions it.
 
 All of finsilo's apply. The ones most likely to bite:
 
@@ -181,4 +185,4 @@ All of finsilo's apply. The ones most likely to bite:
 - V11 safe remove (branch `feature-calendar`): `feat(domain)` probe plan and `STILL_IN_CALENDAR`, `feat(data)` Room v6 `delete_tries` and `calendar_leftover`, `feat(calendar)` probe, retry and leftovers (app-engineer); `feat(domain)` `CalendarSection.removing` and `feat(appointments)` still-in-calendar detail, badge, leftover banner, report lines, GONE wording and goldens (ui-designer)
 - V11 picker report (ui-designer, branch `feature-calendar`): `fix(appointments)` sorts the calendar picker by account and name and scrolls the chosen calendar into view; a 25-calendar scroll-and-pick test. The report's root cause (secondary calendars filtered out) is fixed by owner decision 15, see Known pitfalls
 
-*Last updated: 2026-12-17 (0.6.0 release: V11 passed, MS-050 done)*
+*Last updated: 2026-12-17 (dependency bump: AGP 9.5.3, Gradle 9.9.3; Kotlin 2.5 and Compose BOM held)*

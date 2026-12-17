@@ -17,6 +17,7 @@ import com.pirlruc.medsilo.domain.medication.SchedulePattern
 import com.pirlruc.medsilo.domain.medication.StockEvent
 import com.pirlruc.medsilo.domain.medication.StockEventKind
 import com.pirlruc.medsilo.domain.reminder.PendingDose
+import com.pirlruc.medsilo.runIgnoringFailure
 import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.Instant
@@ -61,7 +62,7 @@ class MedicationRepositoryTest {
     @After
     fun close() {
         job.cancel()
-        runCatching { database.close() }
+        runIgnoringFailure { database.close() }
     }
 
     private fun uuid(n: Int) = "00000000-0000-4000-8000-%012x".format(n)

@@ -33,8 +33,6 @@ style:
   LoopWithTooManyJumpStatements:
     active: true
     maxJumpCount: 1
-  UseCheckOrError:
-    active: false
 
 exceptions:
   TooGenericExceptionCaught:
@@ -43,3 +41,8 @@ exceptions:
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']
+
+standard-library:
+  # Moved out of style in detekt 2.0.0-alpha.7; value unchanged.
+  UseCheckOrError:
+    active: false

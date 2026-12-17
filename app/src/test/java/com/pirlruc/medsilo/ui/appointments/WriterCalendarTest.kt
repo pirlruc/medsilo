@@ -15,6 +15,7 @@ import com.pirlruc.medsilo.domain.appointment.LinkState
 import com.pirlruc.medsilo.domain.export.ics.IcsWriter
 import com.pirlruc.medsilo.export.ExportFiles
 import com.pirlruc.medsilo.export.IcsExport
+import com.pirlruc.medsilo.runIgnoringFailure
 import com.pirlruc.medsilo.ui.records.resetFileProviderRoots
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -217,7 +218,7 @@ class WriterCalendarTest {
         rig.enable()
         val id = rig.create()
         rig.atPoint = { if (it == point) throw Crash() }
-        runCatching { calendar.add(id, rig.hashOf(id)) }
+        runIgnoringFailure { calendar.add(id, rig.hashOf(id)) }
         rig.atPoint = {}
         assertEquals(LinkState.PENDING_INSERT, rig.state(id))
         rig.reshare(id, EventShare(reason = true))
@@ -266,7 +267,7 @@ class WriterCalendarTest {
         rig.enable()
         val id = rig.create()
         rig.atPoint = { if (it == CalendarPoints.AFTER_PENDING) throw Crash() }
-        runCatching { calendar.add(id, rig.hashOf(id)) }
+        runIgnoringFailure { calendar.add(id, rig.hashOf(id)) }
         rig.atPoint = {}
         assertEquals(CalendarBadge.IN_CALENDAR, calendar.observeBadges().first()[id])
     }
@@ -323,7 +324,7 @@ class WriterCalendarTest {
     private suspend fun pendingInsert(): String {
         val id = rig.create()
         rig.atPoint = { if (it == CalendarPoints.AFTER_PENDING) throw Crash() }
-        runCatching { calendar.add(id, rig.hashOf(id)) }
+        runIgnoringFailure { calendar.add(id, rig.hashOf(id)) }
         rig.atPoint = {}
         assertEquals(LinkState.PENDING_INSERT, rig.state(id))
         return id

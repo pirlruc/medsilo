@@ -211,7 +211,7 @@ class ContentResolverCalendarTest {
             { calendar.insert(1, fields, "u") },
             { calendar.setReminder(1, 5) },
         ).forEach {
-            assertEquals(CalendarPortException.Kind.NO_PERMISSION, assertThrows(CalendarPortException::class.java) { it() }.kind)
+            assertEquals(CalendarPortException.Kind.NO_PERMISSION, assertThrows(CalendarPortException::class.java) { it().let { } }.kind)
         }
         provider.denied = false
         provider.refuse = true
