@@ -883,7 +883,15 @@ class AppContainerTest {
         assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PEOPLE to null)))
         sweptContainer()
         assertTrue("missing", orphan.all { it.exists() })
-        sweptContainer { assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PIN to null))) }
+    }
+
+    @Test
+    fun theStartupSweepRemovesNothingWhileTheAppIsBlockedEvenWithAReadableRegistry() {
+        unlocked(Dispatchers.Unconfined)
+        val orphan = orphanFiles()
+        // The registry stays readable, so only the blocked check can stop the sweep.
+        val swept = sweptContainer { assertTrue(PrefsSlotStore(prefs) { true }.commit(mapOf(Slots.PIN to null))) }
+        assertTrue(swept.peopleState() is com.pirlruc.medsilo.domain.person.PeopleState.Ready)
         assertTrue("blocked", orphan.all { it.exists() })
     }
 
