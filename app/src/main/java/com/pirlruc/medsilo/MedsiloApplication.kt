@@ -426,7 +426,7 @@ class AppContainer internal constructor(
             PersonStep.REMINDERS_REMOVED to { reminders.removePerson(id) },
             PersonStep.ATTACHMENTS_REMOVED to { attachmentStore.wipe(id) },
             PersonStep.DATABASE_REMOVED to { deleteDatabaseFiles(id) },
-            PersonStep.FILES_SYNCED to { storageSync.directory(databaseDirectory()) },
+            PersonStep.FILES_SYNCED to { databaseDirectory().let { !it.exists() || storageSync.directory(it) } },
             PersonStep.ROW_REMOVED to { peopleStore.remove(id) },
         ).all { (step, run) -> run().also { done -> if (done) afterStep(step) } }
             .also { finished -> if (finished) deleting.remove(id) }

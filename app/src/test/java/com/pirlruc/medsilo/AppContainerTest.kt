@@ -83,7 +83,8 @@ class AppContainerTest {
 
         override fun directory(directory: File): Boolean {
             events += "dir:${directory.name}"
-            return directory !in failDirs
+            // Like PosixSync, a path that does not exist cannot be synced.
+            return directory.exists() && directory !in failDirs
         }
     }
     private var stopAt: PersonStep? = null
@@ -968,6 +969,19 @@ class AppContainerTest {
         assertTrue(next.isAvailable(person.id))
         assertTrue(next.deletePerson(person.id))
         assertFalse(next.keyring.hasPerson(person.id))
+    }
+
+    @Test
+    fun aMissingDatabasesFolderDoesNotBlockTheDeleteForever() {
+        var gone = false
+        val container = container(afterStepHook = { step ->
+            // The folder disappears after the database files were removed, before the folder sync.
+            if (step == PersonStep.DATABASE_REMOVED) gone = directory.deleteRecursively()
+        }).also { assertTrue(it.keyring.provision("1234", recovery)) }
+        val person = container.add("Maria")
+        assertTrue(container.deletePerson(person.id))
+        assertTrue(gone)
+        assertEquals(listOf("default"), container.people().map { it.id })
     }
 
     @Test
