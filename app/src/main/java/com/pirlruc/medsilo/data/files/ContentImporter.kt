@@ -3,6 +3,7 @@ package com.pirlruc.medsilo.data.files
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.pirlruc.medsilo.runIgnoringFailure
 
 /**
  * Turns a picker result into an [ImportSource]. The URI is read once through the resolver and then
@@ -12,7 +13,7 @@ class ContentImporter(private val resolver: ContentResolver) {
     fun fromUri(uri: Uri): ImportSource {
         var name: String? = null
         var size: Long? = null
-        runCatching {
+        runIgnoringFailure {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     name = cursor.getString(0)?.let(::tidy)

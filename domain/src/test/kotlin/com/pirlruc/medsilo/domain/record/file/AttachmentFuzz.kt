@@ -2,6 +2,7 @@ package com.pirlruc.medsilo.domain.record.file
 
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.io.OutputStream
 
 /**
  * Jazzer entry for attachment files, which come from disk. Whatever the bytes and whatever size the
@@ -24,7 +25,7 @@ class AttachmentFuzz {
             }
             val cipherLength = if (data.size % 2 == 0) data.size.toLong() else AttachmentFormat.cipherLength(claimed)
             try {
-                DecryptingInputStream.open(key, "default", ID, ByteArrayInputStream(data), cipherLength, claimed).use { it.readBytes() }
+                DecryptingInputStream.open(key, "default", ID, ByteArrayInputStream(data), cipherLength, claimed).use { it.transferTo(OutputStream.nullOutputStream()) }
                 error("random bytes authenticated")
             } catch (_: IOException) {
                 // The only allowed failure.

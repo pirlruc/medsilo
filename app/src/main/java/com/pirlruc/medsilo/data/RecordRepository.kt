@@ -292,7 +292,7 @@ class RecordRepository(
         drafts: List<LabResultDraft>,
     ): LabSaveResult {
         val recordId = request.recordId
-        attachments.find(request.attachmentId)?.takeIf { it.recordId == recordId } ?: return LabSaveResult.AttachmentGone
+        if (attachments.find(request.attachmentId)?.recordId != recordId) return LabSaveResult.AttachmentGone
         if (labResults.countOutside(recordId, request.attachmentId) + drafts.size > LabResultValidator.MAX_ROWS) return tooMany()
         val header = headerChange(full, request.header)
         val headerIssues = header?.let(RecordValidator::check).orEmpty()

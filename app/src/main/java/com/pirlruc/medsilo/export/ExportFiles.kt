@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.pirlruc.medsilo.runIgnoringFailure
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -109,7 +110,7 @@ class ExportFiles(
 
     private fun revokeAll(entry: File) {
         ExportName.entries.forEach { name ->
-            runCatching { revoke(FileProvider.getUriForFile(context, authority, File(entry, name.fileName))) }
+            runIgnoringFailure { revoke(FileProvider.getUriForFile(context, authority, File(entry, name.fileName))) }
         }
     }
 

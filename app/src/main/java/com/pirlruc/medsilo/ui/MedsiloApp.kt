@@ -119,11 +119,12 @@ internal fun UnlockedApp(
         if (opened) {
             openedFor = id
             openToday = today
+            // Only a reminder tap asks for today, and each opened tap is counted.
+            if (today) routed += 1
         }
         show(if (opened) AppScreen.RECORDS else AppScreen.HOME)
-        opened
     }
-    ReminderTaps(lock, routing) { id -> if (open(id, true)) routed += 1 }
+    ReminderTaps(lock, routing) { id -> open(id, true) }
     val state by home.state.collectAsStateWithLifecycle()
     BackHandler(enabled = shown != AppScreen.HOME) { show(AppScreen.HOME) }
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { padding ->

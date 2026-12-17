@@ -12,6 +12,7 @@ import com.pirlruc.medsilo.data.local.MedsiloDatabase
 import com.pirlruc.medsilo.domain.medication.DoseOutcome
 import com.pirlruc.medsilo.domain.medication.DoseSlot
 import com.pirlruc.medsilo.domain.medication.RefillEstimate
+import com.pirlruc.medsilo.runIgnoringFailure
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +40,7 @@ class RepositoryMedicationTest {
     @After
     fun close() {
         job.cancel()
-        runCatching { database.close() }
+        runIgnoringFailure { database.close() }
     }
 
     @Test

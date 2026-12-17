@@ -148,8 +148,8 @@ private class ReportScan(private val rowParser: RowParser, private val limits: P
         val COLLECTION_WORDS = setOf("colheita", "recolha")
         val FALLBACK_WORDS = setOf("emissao", "data")
         val LAB_WORDS = listOf("laborat", "analises clinicas", "clinica", "hospital", "diagnostic")
-        val DMY_DATE = Regex("(?<!\\d)(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4})(?!\\d)")
-        val ISO_DATE = Regex("(?<!\\d)(\\d{4})-(\\d{2})-(\\d{2})(?!\\d)")
+        val DMY_DATE = Regex("""(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?!\d)""")
+        val ISO_DATE = Regex("""(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)""")
         val SECTIONS =
             mapOf(
                 "hemograma" to AnalyteGroup.HEMATOLOGY,

@@ -15,6 +15,7 @@ import com.pirlruc.medsilo.domain.reading.ReadingIssue
 import com.pirlruc.medsilo.domain.reading.ReadingKind
 import com.pirlruc.medsilo.domain.reading.ReadingSource
 import com.pirlruc.medsilo.domain.reading.ReadingValidator
+import com.pirlruc.medsilo.runIgnoringFailure
 import com.pirlruc.medsilo.ui.readings.RepositoryReadings
 import java.math.BigDecimal
 import java.time.Instant
@@ -86,7 +87,7 @@ class ReadingRepositoryTest {
     @After
     fun close() {
         jobs.forEach { it.cancel() }
-        opened.forEach { runCatching { it.close() } }
+        opened.forEach { runIgnoringFailure { it.close() } }
     }
 
     private fun glucose(key: String?, minutes: Long = 0, value: String = "100", unit: String = "mg/dL", offset: Int = 0) = ReadingDraft(
