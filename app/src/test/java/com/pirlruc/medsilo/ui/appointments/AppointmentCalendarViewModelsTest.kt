@@ -230,6 +230,54 @@ class AppointmentCalendarViewModelsTest {
     }
 
     @Test
+    fun anEventThatCameBackIsOpenedByIdAndTriedAgainWithoutAWarning() {
+        calendar.section.value = CalendarSection(Kind.STILL_IN_CALENDAR, holdsEvent = true, eventId = 42, canRetry = true)
+        val model = detail()
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.OPEN_EVENT))
+        assertNull(model.panel().warning)
+        assertEquals(CalendarLaunch.ViewEvent(42), model.panel().launch)
+        assertEquals(CalendarWork.OPEN_EVENT, model.panel().working)
+        model.onEvent(CalendarPanelEvent.Launched(false))
+        assertEquals(CalendarNote(CalendarNote.Kind.DELETE_IN_CALENDAR_APP), model.panel().note)
+        assertNull(model.panel().working)
+
+        calendar.outcome = CalendarOutcome.Removed(0, 0, waiting = 1)
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.TRY_AGAIN))
+        assertNull(model.panel().warning)
+        assertEquals(listOf("reconcile", "tryAgain"), calendar.calls)
+        assertEquals(CalendarNote(CalendarNote.Kind.WAITING_FOR_SYNC), model.panel().note)
+
+        calendar.outcome = CalendarOutcome.Busy
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.TRY_AGAIN))
+        assertEquals(CalendarNote(CalendarNote.Kind.REMOVE_FIRST), model.panel().note)
+    }
+
+    @Test
+    fun openingAnEventWhoseIdIsUnknownDoesNothing() {
+        calendar.section.value = CalendarSection(Kind.STILL_IN_CALENDAR, holdsEvent = true)
+        val model = detail()
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.OPEN_EVENT))
+        assertNull(model.panel().launch)
+        assertNull(model.panel().working)
+    }
+
+    @Test
+    fun addingAgainAnEventMedSiloCannotFindWarnsThatACopyMayExist() {
+        data.directMode.value = true
+        calendar.section.value = CalendarSection(Kind.GONE)
+        val model = detail()
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.ADD))
+        assertTrue(model.panel().warning!!.copyMayExist)
+        model.onEvent(CalendarPanelEvent.CancelWarning)
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.SHARE))
+        assertFalse(model.panel().warning!!.copyMayExist)
+        model.onEvent(CalendarPanelEvent.CancelWarning)
+        calendar.section.value = CalendarSection(Kind.NOT_ADDED)
+        model.onEvent(CalendarPanelEvent.Ask(CalendarWork.ADD))
+        assertFalse(model.panel().warning!!.copyMayExist)
+    }
+
+    @Test
     fun aFileThatCannotBeWrittenSaysSo() {
         val model = detail()
         model.onEvent(CalendarPanelEvent.Ask(CalendarWork.SHARE))
@@ -415,12 +463,64 @@ class AppointmentCalendarViewModelsTest {
         assertEquals(listOf("reconcileOpen"), calendar.calls)
     }
 
+    private fun AppointmentListViewModel.banner() = (state.value as AppointmentListUiState.Open).leftovers
+
+    private val stillThere = LeftoverView("uid-1", 42, 1_800_000_000_000, false, "Europe/Lisbon", stillThere = true)
+    private val waiting = LeftoverView("uid-2", null, null, true, null, stillThere = false)
+
+    @Test
+    fun theListShowsLeftoversOpensThemByIdAndTriesAgainThroughTheWriter() {
+        calendar.leftovers.value = listOf(stillThere, waiting)
+        val model = list()
+        assertEquals(listOf(stillThere, waiting), model.banner().leftovers)
+        model.onEvent(LeftoverEvent.Open(42))
+        assertEquals(42L, model.banner().launch)
+        // One thing at a time: neither a second open nor a Try again starts while the calendar app opens.
+        model.onEvent(LeftoverEvent.TryAgain("uid-1"))
+        assertNull(model.banner().working)
+        model.onEvent(LeftoverEvent.Launched(false))
+        assertNull(model.banner().launch)
+        assertEquals(CalendarNote(CalendarNote.Kind.DELETE_IN_CALENDAR_APP), model.banner().note)
+        model.onEvent(LeftoverEvent.DismissNote)
+        assertNull(model.banner().note)
+
+        val gate = CompletableDeferred<Unit>()
+        calendar.gate = gate
+        calendar.outcome = CalendarOutcome.Removed(0, 0, waiting = 1)
+        model.onEvent(LeftoverEvent.TryAgain("uid-1"))
+        assertEquals("uid-1", model.banner().working)
+        model.onEvent(LeftoverEvent.TryAgain("uid-1"))
+        gate.complete(Unit)
+        assertEquals(1, calendar.calls.count { it == "tryAgainLeftover=uid-1" })
+        assertNull(model.banner().working)
+        assertEquals(CalendarNote(CalendarNote.Kind.WAITING_FOR_SYNC), model.banner().note)
+
+        calendar.leftovers.value = emptyList()
+        assertEquals(emptyList<LeftoverView>(), model.banner().leftovers)
+    }
+
+    @Test
+    fun aTryAgainThatThrowsSaysItFailedAndARefusedOneSaysRemoveItFirst() {
+        calendar.leftovers.value = listOf(stillThere)
+        val model = list()
+        calendar.failWrite = IllegalStateException("synthetic")
+        model.onEvent(LeftoverEvent.TryAgain("uid-1"))
+        assertEquals(CalendarNote(CalendarNote.Kind.FAILED), model.banner().note)
+        calendar.failWrite = null
+        calendar.outcome = CalendarOutcome.Busy
+        model.onEvent(LeftoverEvent.TryAgain("uid-1"))
+        assertEquals(CalendarNote(CalendarNote.Kind.REMOVE_FIRST), model.banner().note)
+        model.onEvent(LeftoverEvent.Launched(true))
+        assertEquals(CalendarNote(CalendarNote.Kind.REMOVE_FIRST), model.banner().note)
+    }
+
     @Test
     fun aFailedCalendarReadOrReconcileLeavesTheListWithoutBadges() {
         calendar.failSection = IOException("synthetic")
         calendar.failWrite = IllegalStateException("synthetic lock")
         val model = list()
         assertEquals(emptyMap<String, CalendarBadge>(), model.content().calendar)
+        assertEquals(emptyList<LeftoverView>(), model.banner().leftovers)
         assertEquals(3, model.content().buckets.upcoming.size + model.content().buckets.past.size)
     }
 }

@@ -30,8 +30,12 @@ data class AppointmentListContent(
 
 /** The appointment list (CUI-ARCH-001). [Closed] is terminal: the appointments are dropped when the vault closes. */
 sealed interface AppointmentListUiState {
-    /** [query] is the typed search; it lives in memory only. */
-    data class Open(val query: String = "", val content: Load<AppointmentListContent> = Load.Loading) : AppointmentListUiState {
+    /** [query] is the typed search; it lives in memory only. [leftovers] is the banner of events of deleted appointments. */
+    data class Open(
+        val query: String = "",
+        val content: Load<AppointmentListContent> = Load.Loading,
+        val leftovers: LeftoverBanner = LeftoverBanner(),
+    ) : AppointmentListUiState {
         /** True when a search is typed, so an empty result reads "no matches" instead of "no appointments yet". */
         val searching: Boolean get() = query.isNotBlank()
     }
@@ -68,6 +72,10 @@ class AppointmentListViewModel(private val data: AppointmentsData, private val c
                 read(text).collect { loaded -> update { open(it)?.copy(content = loaded) ?: it } }
             }
         }
+        // A failed read shows no banner rather than failing the list.
+        track {
+            data.calendar.observeLeftovers().catch { emit(emptyList()) }.collect { rows -> banner { LeftoverReducer.loaded(it, rows) } }
+        }
     }
 
     private fun read(text: String) = combine(data.observeList(text), data.observeLinked(), badges(), clock.ticks()) {
@@ -96,7 +104,24 @@ class AppointmentListViewModel(private val data: AppointmentsData, private val c
             is AppointmentListEvent.Search -> query.value = event.text
             AppointmentListEvent.ClearSearch -> query.value = ""
             AppointmentListEvent.Retry -> retries.update { it + 1 }
+            is LeftoverEvent -> onLeftover(event)
         }
+    }
+
+    /** The banner's reducer decides; a "Try again" it accepted runs here, through the writer like the detail's. */
+    private fun onLeftover(event: LeftoverEvent) {
+        val (before, after) = banner { LeftoverReducer.event(it, event) }
+        if (event !is LeftoverEvent.TryAgain || before?.working != null || after?.working != event.key) return
+        track {
+            val outcome = guarded { data.calendar.tryAgainLeftover(event.key) }
+            banner { LeftoverReducer.triedAgain(it, outcome) }
+        }
+    }
+
+    /** Applies [change] to the banner of an open list; returns the banners before and after (null once closed). */
+    private fun banner(change: (LeftoverBanner) -> LeftoverBanner): Pair<LeftoverBanner?, LeftoverBanner?> {
+        val (before, after) = update { open(it)?.let { list -> list.copy(leftovers = change(list.leftovers)) } ?: it }
+        return open(before)?.leftovers to open(after)?.leftovers
     }
 
     private fun open(state: AppointmentListUiState) = state as? AppointmentListUiState.Open

@@ -3,17 +3,25 @@ package com.pirlruc.medsilo.ui.appointments
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import com.pirlruc.medsilo.domain.appointment.AppointmentBuckets
 import com.pirlruc.medsilo.domain.appointment.CalendarBadge
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
@@ -131,6 +139,52 @@ class AppointmentCalendarScreensTest {
     }
 
     @Test
+    fun anEventThatCameBackSaysSoAndOffersOpenInCalendarAndTryAgain() {
+        detail(CalendarPanel(CalendarSection(Kind.STILL_IN_CALENDAR, holdsEvent = true, eventId = 42, canRetry = true), true))
+        compose.onNodeWithText("Still in your calendar.").assertExists()
+        compose.onNodeWithText("MedSilo removed it, but your calendar put it back. Remove it in your calendar app.").assertExists()
+        missing(AppointmentTags.CAL_DELETE_IN_APP)
+        missing(AppointmentTags.CAL_ADD)
+        missing(AppointmentTags.CAL_REMOVE)
+        compose.onNodeWithTag(AppointmentTags.CAL_OPEN_EVENT).assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag(AppointmentTags.CAL_TRY_AGAIN).assertHeightIsAtLeast(48.dp)
+        click(AppointmentTags.CAL_OPEN_EVENT)
+        click(AppointmentTags.CAL_TRY_AGAIN)
+        assertEquals(listOf(CalendarWork.OPEN_EVENT, CalendarWork.TRY_AGAIN).map { CalendarPanelEvent.Ask(it) }, detailEvents)
+    }
+
+    @Test
+    fun anEventThatCameBackWithoutAnIdSaysWhereToDeleteItAndAClosedGateOffersNoRetry() {
+        detail(CalendarPanel(CalendarSection(Kind.STILL_IN_CALENDAR, holdsEvent = true), true))
+        exists(AppointmentTags.CAL_DELETE_IN_APP)
+        compose.onNodeWithText("Open your calendar app and delete the event.").assertExists()
+        missing(AppointmentTags.CAL_OPEN_EVENT)
+        missing(AppointmentTags.CAL_TRY_AGAIN)
+    }
+
+    @Test
+    fun aPendingRemovalSaysItWaitsForTheCalendarAndAMissingEventSaysMedSiloCannotFindIt() {
+        detail(CalendarPanel(CalendarSection(Kind.PENDING, removing = true), true))
+        compose.onNodeWithText("Removing from your calendar. This finishes when your calendar syncs.").assertExists()
+        detail(CalendarPanel(CalendarSection(Kind.PENDING), true))
+        compose.onNodeWithText("MedSilo is finishing the last calendar change.").assertExists()
+        detail(CalendarPanel(CalendarSection(Kind.GONE), true, note = CalendarNote(CalendarNote.Kind.WAITING_FOR_SYNC)))
+        compose.onNodeWithText("MedSilo can't find this event in your calendar any more. If it is still there, MedSilo no longer manages it.")
+            .assertExists()
+        compose.onNodeWithText("MedSilo removed the event. Your calendar finishes removing it when it syncs.").assertExists()
+    }
+
+    @Test
+    fun theAddAgainWarningSaysACopyMayAlreadyBeThere() {
+        val warning = CalendarWarnings.of(CalendarWork.ADD, AppointmentSamples.upcoming, labels, CalendarSettingView(), false, eventGone = true)
+        detail(CalendarPanel(CalendarSection(Kind.GONE), true, warning = warning))
+        exists(AppointmentTags.CAL_WARNING_GONE_COPY)
+        compose.onNodeWithText("If the earlier event is still in your calendar, you will have two.").assertExists()
+        detail(CalendarPanel(CalendarSection(Kind.NOT_ADDED), true, warning = warning.copy(copyMayExist = false)))
+        missing(AppointmentTags.CAL_WARNING_GONE_COPY)
+    }
+
+    @Test
     fun whileWorkingNoActionShowsAndANoteWithACountReadsIt() {
         detail(CalendarPanel(CalendarSection(Kind.NOT_ADDED), true, working = CalendarWork.ADD, note = CalendarNote(CalendarNote.Kind.COPIES_LEFT, 3)))
         exists(AppointmentTags.CAL_WORKING)
@@ -231,8 +285,68 @@ class AppointmentCalendarScreensTest {
         exists(AppointmentTags.badge(AppointmentSamples.CANCELLED_ID, ListBadge.CANCELLED))
         exists(AppointmentTags.badge(AppointmentSamples.CANCELLED_ID, ListBadge.GONE_FROM_CALENDAR))
         compose.onNodeWithText("Changed in calendar").assertExists()
-        compose.onNodeWithText("Removed from calendar").assertExists()
+        compose.onNodeWithText("Not found in calendar").assertExists()
         missing(AppointmentTags.badge(AppointmentSamples.UPCOMING_ID, ListBadge.IN_CALENDAR))
+    }
+
+    @Test
+    fun anEventThatCameBackHasItsOwnBadge() {
+        val zone = AppointmentSamples.LISBON
+        val content = AppointmentListContent(
+            AppointmentBuckets.split(listOf(AppointmentSamples.upcoming), AppointmentSamples.NOW, zone),
+            emptySet(),
+            zone,
+            mapOf(AppointmentSamples.UPCOMING_ID to CalendarBadge.STILL_IN_CALENDAR),
+        )
+        show { AppointmentListScreen(AppointmentListUiState.Open(content = Load.Ready(content)), {}, AppointmentListNavigation({}, {}, {})) }
+        exists(AppointmentTags.badge(AppointmentSamples.UPCOMING_ID, ListBadge.STILL_IN_CALENDAR))
+        compose.onNodeWithText("Still in calendar").assertExists()
+        missing(AppointmentTags.badge(AppointmentSamples.UPCOMING_ID, ListBadge.IN_CALENDAR))
+    }
+
+    private val listEvents = mutableListOf<AppointmentListEvent>()
+
+    private val emptyList = Load.Ready(AppointmentListContent(AppointmentBuckets.split(emptyList(), AppointmentSamples.NOW, AppointmentSamples.LISBON), emptySet(), AppointmentSamples.LISBON))
+
+    private val came = LeftoverView("uid-1", 42, java.time.Instant.parse("2026-12-20T10:30:00Z").toEpochMilli(), false, "UTC", stillThere = true)
+    private val waits = LeftoverView("uid-2", 43, null, true, null, stillThere = false)
+    private val lost = LeftoverView("uid-3", null, null, false, null, stillThere = true)
+
+    private fun leftovers(banner: LeftoverBanner) = show {
+        AppointmentListScreen(AppointmentListUiState.Open(content = emptyList, leftovers = banner), { listEvents += it }, AppointmentListNavigation({}, {}, {}))
+    }
+
+    @Test
+    fun theLeftoverBannerCountsTheEventsAndEachRowOffersWhatItCan() {
+        leftovers(LeftoverBanner(listOf(came, waits, lost), note = CalendarNote(CalendarNote.Kind.CAME_BACK)))
+        compose.onNodeWithText("3 deleted appointments are still in your calendar.").assertExists()
+        val locale = java.util.Locale.getDefault()
+        val day = AppointmentText.weekdayDate(java.time.LocalDate.of(2026, 12, 20), locale)
+        compose.onNodeWithText("$day · ${AppointmentText.clock(10 * 60 + 30, locale)}").assertExists()
+        compose.onAllNodesWithText("Date not known").assertCountEquals(2)
+        compose.onNodeWithText("Waiting for your calendar to sync.").assertExists()
+        compose.onAllNodesWithText("Still in your calendar. Remove it in your calendar app.").assertCountEquals(2)
+        exists(AppointmentTags.leftoverOpen(1))
+        missing(AppointmentTags.leftoverTryAgain(1))
+        missing(AppointmentTags.leftoverOpen(2))
+        exists(AppointmentTags.leftoverTryAgain(2))
+        compose.onNodeWithTag(AppointmentTags.leftoverOpen(0)).assertHeightIsAtLeast(48.dp)
+        click(AppointmentTags.leftoverOpen(0))
+        click(AppointmentTags.leftoverTryAgain(0))
+        click(AppointmentTags.LEFTOVER_NOTE_DISMISS)
+        assertEquals(listOf(LeftoverEvent.Open(42), LeftoverEvent.TryAgain("uid-1"), LeftoverEvent.DismissNote), listEvents)
+    }
+
+    @Test
+    fun theLeftoverBannerIsAHeadingShowsNothingWhenEmptyAndWaitsWhileOneRuns() {
+        leftovers(LeftoverBanner(listOf(came)))
+        compose.onNodeWithText("1 deleted appointment is still in your calendar.").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        leftovers(LeftoverBanner(listOf(came, waits), working = "uid-1"))
+        missing(AppointmentTags.leftoverTryAgain(0))
+        exists(AppointmentTags.leftoverOpen(1))
+        compose.onNodeWithTag(AppointmentTags.leftoverOpen(1)).assertIsNotEnabled()
+        leftovers(LeftoverBanner())
+        missing(AppointmentTags.LEFTOVERS)
     }
 
     @Test
@@ -321,6 +435,14 @@ class AppointmentCalendarScreensTest {
         settings(off.copy(report = RemoveAllReport(0, 0, 0, 0, updatesOff = 2)))
         compose.onNodeWithText("2 calendar events were left because calendar updates are off for this person. Turn them on to remove them.")
             .performScrollTo().assertExists()
+    }
+
+    @Test
+    fun theReportSaysWhichEventsWaitForSyncAndWhichCameBack() {
+        settings(off.copy(report = RemoveAllReport(0, 0, 0, 0, waiting = 2, stillThere = 1)))
+        compose.onNodeWithText("2 events are waiting for your calendar to sync.").performScrollTo().assertExists()
+        compose.onNodeWithText("1 event came back in your calendar: delete it there.").performScrollTo().assertExists()
+        compose.onNodeWithText("No calendar events were removed.").assertDoesNotExist()
     }
 
     @Test

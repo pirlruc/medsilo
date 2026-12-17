@@ -140,6 +140,9 @@ private fun CalendarReportLines(report: CleanupReport) {
         ReportLine(R.plurals.home_calendar_extra, report.extraCopies),
         ReportLine(R.plurals.home_calendar_skipped, report.skipped),
         ReportLine(R.plurals.home_calendar_handed_off, report.handedOff),
+        // The person's records are wiped next, so MedSilo cannot follow these up; the lines say so.
+        ReportLine(R.plurals.home_calendar_waiting, report.waiting, HomeTags.CALENDAR_WAITING),
+        ReportLine(R.plurals.home_calendar_still_there, report.stillThere, HomeTags.CALENDAR_STILL_THERE),
     )
     Column(
         Modifier.testTag(HomeTags.CALENDAR_REPORT).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },

@@ -106,6 +106,9 @@ object AppointmentTags {
     const val CAL_CHECK_TEXT = "cal_check_text"
     const val CAL_REMOVE = "cal_remove"
     const val CAL_SHARE = "cal_share"
+    const val CAL_OPEN_EVENT = "cal_open_event"
+    const val CAL_TRY_AGAIN = "cal_try_again"
+    const val CAL_DELETE_IN_APP = "cal_delete_in_app"
     const val CAL_SETTINGS = "cal_settings"
     const val CAL_WORKING = "cal_working"
     const val CAL_NOTE = "cal_note"
@@ -116,6 +119,7 @@ object AppointmentTags {
     const val CAL_WARNING_DESTINATION = "cal_warning_destination"
     const val CAL_WARNING_CONTINUE = "cal_warning_continue"
     const val CAL_WARNING_CANCEL = "cal_warning_cancel"
+    const val CAL_WARNING_GONE_COPY = "cal_warning_gone_copy"
     const val SHARE_OWN_TITLE = "appt_edit_own_title"
     const val SHARE_PREVIEW = "appt_edit_share_preview"
 
@@ -136,6 +140,10 @@ object AppointmentTags {
     const val SETTINGS_FAILED = "cal_settings_failed"
     const val RECORD_FROM = "record_from_appointment"
 
+    const val LEFTOVERS = "cal_leftovers"
+    const val LEFTOVER_NOTE = "cal_leftover_note"
+    const val LEFTOVER_NOTE_DISMISS = "cal_leftover_note_dismiss"
+
     fun row(appointmentId: String): String = "appt_row_$appointmentId"
 
     /** A calendar in the picker, by its provider id; never its name or account. */
@@ -147,6 +155,15 @@ object AppointmentTags {
     internal fun badge(appointmentId: String, badge: ListBadge): String = "appt_badge_${badge.name.lowercase()}_$appointmentId"
 
     fun reminder(choice: ReminderChoice): String = "appt_reminder_${choice.name.lowercase()}"
+
+    /** One leftover row of the list banner, by its index in the banner: a leftover carries no appointment id. */
+    fun leftover(index: Int): String = "cal_leftover_$index"
+
+    /** "Open in calendar" of leftover [index]. */
+    fun leftoverOpen(index: Int): String = "cal_leftover_open_$index"
+
+    /** "Try again" of leftover [index]. */
+    fun leftoverTryAgain(index: Int): String = "cal_leftover_try_again_$index"
 }
 
 /** A note on the typed time: it does not exist ([Gap], saved as [Gap.savedMinute]) or happens twice ([Overlap]). */

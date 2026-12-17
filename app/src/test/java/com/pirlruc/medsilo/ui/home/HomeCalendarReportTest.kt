@@ -112,6 +112,27 @@ class HomeCalendarReportTest {
     }
 
     @Test
+    fun eventsWaitingForSyncOrThatCameBackSayMedSiloCanNoLongerCheckThem() {
+        show(CleanupReport(removed = 1, waiting = 2, stillThere = 1))
+        line(HomeTags.CALENDAR_WAITING).assertTextEquals(
+            "2 calendar events were still waiting for your calendar to sync. MedSilo can no longer check these.",
+        )
+        line(HomeTags.CALENDAR_STILL_THERE).assertTextEquals(
+            "1 calendar event came back in your calendar: delete it there. MedSilo can no longer check it.",
+        )
+        assertEquals(0, count(HomeTags.CALENDAR_REPORT_LINE))
+        // The other quantity of each.
+        assertEquals(
+            "1 calendar event was still waiting for your calendar to sync. MedSilo can no longer check it.",
+            resources.getQuantityString(R.plurals.home_calendar_waiting, 1, 1),
+        )
+        assertEquals(
+            "3 calendar events came back in your calendar: delete them there. MedSilo can no longer check these.",
+            resources.getQuantityString(R.plurals.home_calendar_still_there, 3, 3),
+        )
+    }
+
+    @Test
     fun theReportIsReadAsOneItemAndAnnounced() {
         show(CleanupReport(notReached = 2, unchecked = true))
         val report = compose.onNodeWithTag(HomeTags.CALENDAR_REPORT)
@@ -142,5 +163,17 @@ class HomeCalendarReportTest {
                 "Alguns ainda podem estar no calendário; remova-os na sua aplicação de calendário.",
         )
         assertTrue(notReached(4).startsWith("4 eventos ainda podem estar no calendário"))
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w411dp-h2000dp")
+    fun portugueseSaysWhichEventsWaitOrCameBack() {
+        show(CleanupReport(waiting = 1, stillThere = 2))
+        line(HomeTags.CALENDAR_WAITING).assertTextEquals(
+            "1 evento do calendário ainda estava à espera que o seu calendário sincronizasse. O MedSilo já não o pode verificar.",
+        )
+        line(HomeTags.CALENDAR_STILL_THERE).assertTextEquals(
+            "2 eventos voltaram ao seu calendário: apague-os lá. O MedSilo já não os pode verificar.",
+        )
     }
 }

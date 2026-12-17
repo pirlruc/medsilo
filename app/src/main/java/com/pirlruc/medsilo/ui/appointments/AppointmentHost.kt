@@ -45,12 +45,20 @@ internal fun AppointmentRouteContent(
 private fun ListRoute(data: AppointmentsData, clock: AppointmentClock, nav: AppointmentNav) {
     val model: AppointmentListViewModel = viewModel(factory = viewModelFactory { initializer { AppointmentListViewModel(data, clock) } })
     val state by model.state.collectAsStateWithLifecycle()
+    val calendarApp = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { nav.externalUi(false) }
     val navigation = AppointmentListNavigation(
         add = { nav.push(RecordsRoute.AppointmentEdit(null)) },
         open = { nav.push(RecordsRoute.AppointmentDetail(it)) },
         back = nav.back,
         settings = { nav.push(RecordsRoute.CalendarSettings) },
     )
+    val launch = (state as? AppointmentListUiState.Open)?.leftovers?.launch
+    LaunchedEffect(launch) {
+        launch ?: return@LaunchedEffect
+        var ok = true
+        CalendarIntents.send(CalendarIntents.view(launch), nav.externalUi, { calendarApp.launch(it) }) { ok = false }
+        model.onEvent(LeftoverEvent.Launched(ok))
+    }
     AppointmentListScreen(state, model::onEvent, navigation)
 }
 
@@ -74,8 +82,8 @@ private fun DetailRoute(data: AppointmentsData, clock: AppointmentClock, appoint
 }
 
 /**
- * Makes [launch] once: the calendar app's insert screen, or the share sheet, through [launchExternal] so the app does not
- * relock while it is open. [launched] is told whether an app took it.
+ * Makes [launch] once: the calendar app's insert or view screen, or the share sheet, through [launchExternal] so the app
+ * does not relock while it is open. [launched] is told whether an app took it.
  */
 @Composable
 private fun CalendarLaunches(launch: CalendarLaunch?, externalUi: (Boolean) -> Unit, launched: (Boolean) -> Unit) {
@@ -93,6 +101,9 @@ private fun CalendarLaunches(launch: CalendarLaunch?, externalUi: (Boolean) -> U
                     ok = false
                 }
             is CalendarLaunch.Share -> ShareSheet.send(context, launch.export, words.shareTitle(), externalUi, chooser::launch) {
+                ok = false
+            }
+            is CalendarLaunch.ViewEvent -> CalendarIntents.send(CalendarIntents.view(launch.eventId), externalUi, calendarApp::launch) {
                 ok = false
             }
             null -> return@LaunchedEffect

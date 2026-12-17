@@ -6,7 +6,11 @@
     <string name="cal_pending">MedSilo is finishing the last calendar change.</string>
     <string name="cal_confirm_text">Not added: confirm the calendar text.</string>
     <string name="cal_linked">In your calendar. MedSilo keeps it up to date.</string>
-    <string name="cal_gone">Removed from your calendar.</string>
+    <string name="cal_gone">MedSilo can\'t find this event in your calendar any more. If it is still there, MedSilo no longer manages it.</string>
+    <string name="cal_removing">Removing from your calendar. This finishes when your calendar syncs.</string>
+    <string name="cal_still_there">Still in your calendar.</string>
+    <string name="cal_still_there_body">MedSilo removed it, but your calendar put it back. Remove it in your calendar app.</string>
+    <string name="cal_delete_in_app">Open your calendar app and delete the event.</string>
     <string name="cal_access_off">Calendar access is off. MedSilo can\'t add, change or remove calendar events until it is allowed again.</string>
     <string name="cal_direct_off_event">Calendar updates are off for this person, so MedSilo no longer changes or removes this event.</string>
     <string name="cal_no_storage">This phone has no calendar storage.</string>
@@ -22,10 +26,13 @@
     <string name="cal_update">Update calendar</string>
     <string name="cal_check_text">Check the calendar text</string>
     <string name="cal_remove">Remove from calendar</string>
+    <string name="cal_open_event">Open in calendar</string>
+    <string name="cal_try_again">Try again</string>
     <string name="cal_share_file">Share as a calendar file (.ics)</string>
     <string name="cal_settings">Calendar settings</string>
     <string name="cal_working">Working on the calendar…</string>
     <string name="cal_second_event">If you saved it the first time, your calendar app will hold a second event.</string>
+    <string name="cal_gone_copy">If the earlier event is still in your calendar, you will have two.</string>
 
     <!-- Detail: one-off notes after an action -->
     <string name="cal_note_no_app">No calendar app found. Export the .ics file instead.</string>
@@ -35,6 +42,9 @@
     <string name="cal_note_busy">Another calendar change is still running. Try again.</string>
     <string name="cal_note_failed">The calendar did not take the change. Nothing else changed. Try again.</string>
     <string name="cal_note_removal_pending">Not removed yet. MedSilo tries again the next time this appointment opens.</string>
+    <string name="cal_note_waiting">MedSilo removed the event. Your calendar finishes removing it when it syncs.</string>
+    <string name="cal_note_came_back">The event is still in your calendar. Remove it in your calendar app.</string>
+    <string name="cal_note_remove_first">Remove it from your calendar first.</string>
     <plurals name="cal_note_copies_left">
         <item quantity="one">%d other copy was left in your calendar.</item>
         <item quantity="other">%d other copies were left in your calendar.</item>
@@ -102,12 +112,29 @@
         <item quantity="one">%d calendar event was left because calendar updates are off for this person. Turn them on to remove it.</item>
         <item quantity="other">%d calendar events were left because calendar updates are off for this person. Turn them on to remove them.</item>
     </plurals>
+    <plurals name="cal_report_waiting">
+        <item quantity="one">%d event is waiting for your calendar to sync.</item>
+        <item quantity="other">%d events are waiting for your calendar to sync.</item>
+    </plurals>
+    <plurals name="cal_report_still_there">
+        <item quantity="one">%d event came back in your calendar: delete it there.</item>
+        <item quantity="other">%d events came back in your calendar: delete them there.</item>
+    </plurals>
 
     <!-- Record detail: the visit's appointment -->
     <string name="cal_record_from">From the appointment of %1$s</string>
     <!-- Appointment list: calendar badges -->
     <string name="cal_badge_in_calendar">In calendar</string>
     <string name="cal_badge_opened">Opened in calendar app</string>
-    <string name="cal_badge_gone">Removed from calendar</string>
+    <string name="cal_badge_gone">Not found in calendar</string>
     <string name="cal_badge_changed">Changed in calendar</string>
+    <string name="cal_badge_still">Still in calendar</string>
+    <!-- Appointment list: events of deleted appointments that MedSilo still tracks. No appointment text, no name. -->
+    <plurals name="cal_leftover_title">
+        <item quantity="one">%d deleted appointment is still in your calendar.</item>
+        <item quantity="other">%d deleted appointments are still in your calendar.</item>
+    </plurals>
+    <string name="cal_leftover_waiting">Waiting for your calendar to sync.</string>
+    <string name="cal_leftover_still">Still in your calendar. Remove it in your calendar app.</string>
+    <string name="cal_leftover_no_date">Date not known</string>
 </resources>

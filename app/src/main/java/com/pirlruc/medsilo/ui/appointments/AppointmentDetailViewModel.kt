@@ -132,13 +132,25 @@ class AppointmentDetailViewModel(
     private fun ask(shown: AppointmentDetailUiState.Shown, work: CalendarWork) {
         val panel = shown.calendar
         if (panel.working != null || panel.warning != null) return
-        if (work == CalendarWork.REMOVE) {
-            dispatch(CalendarPanelResult.Started(work))
-            track { dispatch(CalendarPanelResult.Done(work, guarded { calendar.remove(appointmentId) })) }
-            return
+        when (work) {
+            CalendarWork.REMOVE -> startNow(work) { calendar.remove(appointmentId) }
+            CalendarWork.TRY_AGAIN -> startNow(work) { calendar.tryAgain(appointmentId) }
+            CalendarWork.OPEN_EVENT -> panel.section?.eventId?.let { eventId ->
+                dispatch(CalendarPanelResult.Started(work))
+                dispatch(CalendarPanelResult.Launch(CalendarLaunch.ViewEvent(eventId)))
+            }
+            else -> {
+                val gone = panel.section?.kind == CalendarSection.Kind.GONE
+                val warning = CalendarWarnings.of(work, shown.view.appointment, calendar.labels(), panel.setting, panel.handedOff, gone)
+                dispatch(CalendarPanelResult.ShowWarning(warning))
+            }
         }
-        val warning = CalendarWarnings.of(work, shown.view.appointment, calendar.labels(), panel.setting, secondEvent = panel.handedOff)
-        dispatch(CalendarPanelResult.ShowWarning(warning))
+    }
+
+    /** Runs [work], which sends no text, without a warning. */
+    private fun startNow(work: CalendarWork, call: suspend () -> CalendarOutcome) {
+        dispatch(CalendarPanelResult.Started(work))
+        track { dispatch(CalendarPanelResult.Done(work, guarded { call() })) }
     }
 
     /** Runs [warning]'s action with the hash of the text the person just read. */

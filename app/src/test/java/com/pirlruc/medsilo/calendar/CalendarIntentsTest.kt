@@ -36,6 +36,14 @@ class CalendarIntentsTest {
     )
 
     @Test
+    fun theViewIntentCarriesTheEventIdAndNothingElse() {
+        val intent = CalendarIntents.view(42)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("content://com.android.calendar/events/42", intent.data.toString())
+        assertNull(intent.extras)
+    }
+
+    @Test
     fun aTimedEventCarriesTheTextTheTimesAndPrivateBusy() {
         val time = AppointmentTime.Timed(LocalDate.of(2026, 5, 4), 600, 30, zone)
         val intent = CalendarIntents.insert(appointment(time), EventText("Appointment", "Room 2", "Bring nothing", false))

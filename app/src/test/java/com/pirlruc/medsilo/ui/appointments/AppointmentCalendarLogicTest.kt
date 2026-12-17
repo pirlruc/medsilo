@@ -71,6 +71,66 @@ class AppointmentCalendarLogicTest {
         assertEquals(R.string.cal_not_updated, CalendarNoteText.of(CalendarNote.Kind.NOT_UPDATED))
         assertEquals(Kind.entries.size, Kind.entries.map { CalendarStateText.of(it) }.size)
         assertEquals(R.string.cal_linked, CalendarStateText.of(Kind.LINKED))
+        assertEquals(R.string.cal_still_there, CalendarStateText.of(Kind.STILL_IN_CALENDAR))
+        assertEquals(R.string.cal_gone, CalendarStateText.of(Kind.GONE))
+        // A pending removal says it waits for the calendar's sync; a pending add keeps the plain "finishing" line.
+        assertEquals(R.string.cal_removing, CalendarStateText.of(CalendarSection(Kind.PENDING, removing = true)))
+        assertEquals(R.string.cal_pending, CalendarStateText.of(CalendarSection(Kind.PENDING)))
+        assertEquals(R.string.cal_linked, CalendarStateText.of(CalendarSection(Kind.LINKED, removing = true)))
+    }
+
+    @Test
+    fun anEventThatCameBackOffersOpenAndTryAgainOnlyWhenEachCanRunAndNothingThatWritesIt() {
+        val share = CalendarWork.SHARE
+        val both = CalendarSection(Kind.STILL_IN_CALENDAR, holdsEvent = true, eventId = 42, canRetry = true)
+        assertEquals(listOf(CalendarWork.OPEN_EVENT, CalendarWork.TRY_AGAIN, share), works(both))
+        assertEquals(listOf(CalendarWork.OPEN_EVENT, CalendarWork.TRY_AGAIN, share), works(both, direct = true))
+        assertEquals(listOf(CalendarWork.OPEN_EVENT, share), works(both.copy(canRetry = false)))
+        assertEquals(listOf(CalendarWork.TRY_AGAIN, share), works(both.copy(eventId = null)))
+        assertEquals(listOf(share), works(both.copy(eventId = null, canRetry = false)))
+        // A cancelled appointment keeps every way to get its event out of the calendar.
+        assertEquals(listOf(CalendarWork.OPEN_EVENT, CalendarWork.TRY_AGAIN), works(both, cancelled = true))
+        val actions = CalendarAppointmentActions.of(both, false, false)
+        assertEquals(listOf(R.string.cal_open_event, R.string.cal_try_again), actions.take(2).map { it.label })
+        assertEquals(listOf(true, false), actions.take(2).map { it.primary })
+        assertEquals(listOf(AppointmentTags.CAL_OPEN_EVENT, AppointmentTags.CAL_TRY_AGAIN), actions.take(2).map { it.tag })
+    }
+
+    @Test
+    fun aRemovalSaysWhatMattersMostAndARefusedWriteOnAnEventThatCameBackSaysRemoveItFirst() {
+        fun note(outcome: CalendarOutcome, still: Boolean = false) = CalendarPanelReducer.noteOf(outcome, still)
+        assertEquals(CalendarNote(CalendarNote.Kind.REMOVAL_PENDING), note(CalendarOutcome.Removed(1, 1, 1, 1)))
+        assertEquals(CalendarNote(CalendarNote.Kind.CAME_BACK), note(CalendarOutcome.Removed(2, 0, 1, 1)))
+        assertEquals(CalendarNote(CalendarNote.Kind.COPIES_LEFT, 2), note(CalendarOutcome.Removed(2, 0, 1, 0)))
+        assertEquals(CalendarNote(CalendarNote.Kind.WAITING_FOR_SYNC), note(CalendarOutcome.Removed(0, 0, 1, 0)))
+        assertNull(note(CalendarOutcome.Removed(0, 0)))
+        assertEquals(CalendarNote(CalendarNote.Kind.BUSY), note(CalendarOutcome.Busy))
+        assertEquals(CalendarNote(CalendarNote.Kind.REMOVE_FIRST), note(CalendarOutcome.Busy, still = true))
+        val stuck = CalendarPanel(CalendarSection(Kind.STILL_IN_CALENDAR), working = CalendarWork.HAND_OFF)
+        assertEquals(
+            CalendarNote(CalendarNote.Kind.REMOVE_FIRST),
+            CalendarPanelReducer.reduce(stuck, CalendarPanelResult.Done(CalendarWork.HAND_OFF, CalendarOutcome.Busy)).note,
+        )
+        val linked = stuck.copy(section = CalendarSection(Kind.LINKED))
+        assertEquals(
+            CalendarNote(CalendarNote.Kind.BUSY),
+            CalendarPanelReducer.reduce(linked, CalendarPanelResult.Done(CalendarWork.UPDATE, CalendarOutcome.Busy)).note,
+        )
+    }
+
+    @Test
+    fun openingTheEventEndsTheWorkAndAnEventNoAppCanShowSaysToDeleteItInTheCalendarApp() {
+        val opening = CalendarPanel(CalendarSection(Kind.STILL_IN_CALENDAR, eventId = 42), working = CalendarWork.OPEN_EVENT)
+            .let { CalendarPanelReducer.reduce(it, CalendarPanelResult.Launch(CalendarLaunch.ViewEvent(42))) }
+        assertEquals(CalendarLaunch.ViewEvent(42), opening.launch)
+        val opened = CalendarPanelReducer.reduce(opening, CalendarPanelEvent.Launched(true))
+        assertNull(opened.launch)
+        assertNull(opened.working)
+        assertNull(opened.note)
+        val noApp = CalendarPanelReducer.reduce(opening, CalendarPanelEvent.Launched(false))
+        assertNull(noApp.working)
+        assertEquals(CalendarNote(CalendarNote.Kind.DELETE_IN_CALENDAR_APP), noApp.note)
+        assertEquals(R.string.cal_delete_in_app, CalendarNoteText.of(CalendarNote.Kind.DELETE_IN_CALENDAR_APP))
     }
 
     @Test
@@ -100,6 +160,9 @@ class AppointmentCalendarLogicTest {
             assertEquals(destination == ExportDestination.CALENDAR_DIRECT, warning.warning.reminderSet)
             assertEquals(work == CalendarWork.HAND_OFF || work == CalendarWork.ADD, warning.secondEvent)
             assertFalse(CalendarWarnings.of(work, appointment, labels, setting, secondEvent = false).secondEvent)
+            // An event MedSilo can no longer find may still be there: a new one may make two.
+            assertEquals(warning.secondEvent, CalendarWarnings.of(work, appointment, labels, setting, false, eventGone = true).copyMayExist)
+            assertFalse(warning.copyMayExist)
             assertEquals(warning.text.hash(), warning.hash)
             assertEquals(if (destination == ExportDestination.CALENDAR_DIRECT) "Synthetic (a)" else null, warning.warning.calendarName)
         }
@@ -165,8 +228,10 @@ class AppointmentCalendarLogicTest {
             CalendarPanelResult.ShowWarning(CalendarWarnings.of(it, AppointmentSamples.upcoming, labels, CalendarSettingView(), false))
         },
         Arb.element(CalendarWork.entries).map { CalendarPanelResult.Started(it) },
-        Arb.element(CalendarLaunch.HandOff(AppointmentSamples.upcoming, AppointmentSamples.upcoming.let { com.pirlruc.medsilo.domain.appointment.EventText.of(it, labels) }))
-            .map { CalendarPanelResult.Launch(it) },
+        Arb.element(
+            CalendarLaunch.HandOff(AppointmentSamples.upcoming, AppointmentSamples.upcoming.let { com.pirlruc.medsilo.domain.appointment.EventText.of(it, labels) }),
+            CalendarLaunch.ViewEvent(42),
+        ).map { CalendarPanelResult.Launch(it) },
         Arb.element(CalendarWork.entries).map { CalendarPanelResult.Done(it, CalendarOutcome.Done) },
         Arb.element(Kind.entries).map { CalendarPanelResult.Loaded(CalendarSection(it), false, CalendarSettingView()) },
     )
@@ -241,6 +306,8 @@ class AppointmentCalendarLogicTest {
         assertTrue(RemoveAllReport(0, 0, 1, 0).hasProblems)
         assertTrue(RemoveAllReport(0, 0, 0, 1).hasProblems)
         assertTrue(RemoveAllReport(0, 0, 0, 0, updatesOff = 1).hasProblems)
+        assertTrue(RemoveAllReport(0, 0, 0, 0, waiting = 1).hasProblems)
+        assertTrue(RemoveAllReport(0, 0, 0, 0, stillThere = 1).hasProblems)
         assertEquals(PermissionAsk.ON, FakeCalendarAccess(granted = true).ask())
         assertEquals(PermissionAsk.BLOCKED, FakeCalendarAccess().apply { denials = 2 }.ask())
     }
@@ -264,11 +331,14 @@ class AppointmentCalendarLogicTest {
             ListBadges.of(AppointmentSamples.upcoming, content.copy(calendar = mapOf(AppointmentSamples.UPCOMING_ID to badge))).single()
         }
         assertEquals(
-            listOf(ListBadge.IN_CALENDAR, ListBadge.OPENED_IN_CALENDAR_APP, ListBadge.GONE_FROM_CALENDAR, ListBadge.CHANGED_IN_CALENDAR, ListBadge.IN_CALENDAR),
+            listOf(ListBadge.IN_CALENDAR, ListBadge.OPENED_IN_CALENDAR_APP, ListBadge.GONE_FROM_CALENDAR, ListBadge.CHANGED_IN_CALENDAR, ListBadge.STILL_IN_CALENDAR),
             each,
         )
         assertEquals(ListBadge.entries.size, ListBadge.entries.map(ListBadges::text).size)
         assertEquals(R.string.cal_badge_changed, ListBadges.text(ListBadge.CHANGED_IN_CALENDAR))
+        assertEquals(R.string.cal_badge_still, ListBadges.text(ListBadge.STILL_IN_CALENDAR))
+        // Every badge has its own words.
+        assertEquals(ListBadge.entries.size, ListBadge.entries.map(ListBadges::text).toSet().size)
         assertTrue(ListBadge.CANCELLED.error)
         assertFalse(ListBadge.IN_CALENDAR.error)
     }

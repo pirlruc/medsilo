@@ -56,6 +56,13 @@ internal fun CalendarWarningDialog(warning: CalendarWarning, onContinue: () -> U
                 )
                 words.paragraphs(plain).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 if (warning.secondEvent) Text(stringResource(R.string.cal_second_event), style = MaterialTheme.typography.bodyMedium)
+                if (warning.copyMayExist) {
+                    Text(
+                        stringResource(R.string.cal_gone_copy),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag(AppointmentTags.CAL_WARNING_GONE_COPY),
+                    )
+                }
             }
         },
         confirmButton = {

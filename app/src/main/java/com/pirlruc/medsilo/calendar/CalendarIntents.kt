@@ -1,5 +1,6 @@
 package com.pirlruc.medsilo.calendar
 
+import android.content.ContentUris
 import android.content.Intent
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Events
@@ -32,6 +33,12 @@ internal object CalendarIntents {
                 text.description?.let { putExtra(Events.DESCRIPTION, it) }
             }
     }
+
+    /**
+     * The calendar app's view of provider event [eventId] (`ACTION_VIEW` on `Events.CONTENT_URI/<id>`), the documented
+     * view intent. It carries the id only: no title, time or text.
+     */
+    fun view(eventId: Long): Intent = Intent(Intent.ACTION_VIEW).setData(ContentUris.withAppendedId(Events.CONTENT_URI, eventId))
 
     /**
      * Launches [intent] through [launchExternal], so the app does not relock while the calendar app is open. [noApp] runs

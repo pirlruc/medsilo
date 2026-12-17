@@ -114,6 +114,30 @@ class AppointmentCalendarHostTest {
     }
 
     @Test
+    fun anEventThatCameBackOpensInTheCalendarAppAndIsTriedAgain() {
+        calendar.section.value = CalendarSection(Kind.STILL_IN_CALENDAR, holdsEvent = true, eventId = 42, canRetry = true)
+        openUpcoming()
+        click(AppointmentTags.CAL_OPEN_EVENT)
+        waitUntil { external.contains(true) }
+        assertTrue(compose.onAllNodesWithTag(AppointmentTags.CAL_WARNING).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag(AppointmentTags.CAL_NOTE).fetchSemanticsNodes().isEmpty())
+        click(AppointmentTags.CAL_TRY_AGAIN)
+        waitUntil { "tryAgain" in calendar.calls }
+    }
+
+    @Test
+    fun theListOpensALeftoverEventInTheCalendarAppAndTriesItAgain() {
+        calendar.leftovers.value = listOf(LeftoverView("uid-1", 42, null, false, null, stillThere = true))
+        show()
+        click(RecordsTags.APPOINTMENTS)
+        click(AppointmentTags.leftoverOpen(0))
+        waitUntil { external.contains(true) }
+        click(AppointmentTags.leftoverTryAgain(0))
+        waitUntil { "tryAgainLeftover=uid-1" in calendar.calls }
+        assertTrue(compose.onAllNodesWithTag(AppointmentTags.LEFTOVER_NOTE).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun theFileGoesToTheShareSheetAfterTheWarning() {
         calendar.section.value = CalendarSection(Kind.DIRECT_OFF)
         calendar.exportOk()

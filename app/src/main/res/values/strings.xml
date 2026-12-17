@@ -66,6 +66,14 @@
         <item quantity="one">%d calendar event was left because calendar updates were off.</item>
         <item quantity="other">%d calendar events were left because calendar updates were off.</item>
     </plurals>
+    <plurals name="home_calendar_waiting">
+        <item quantity="one">%d calendar event was still waiting for your calendar to sync. MedSilo can no longer check it.</item>
+        <item quantity="other">%d calendar events were still waiting for your calendar to sync. MedSilo can no longer check these.</item>
+    </plurals>
+    <plurals name="home_calendar_still_there">
+        <item quantity="one">%d calendar event came back in your calendar: delete it there. MedSilo can no longer check it.</item>
+        <item quantity="other">%d calendar events came back in your calendar: delete them there. MedSilo can no longer check these.</item>
+    </plurals>
     <plurals name="home_calendar_handed_off">
         <item quantity="one">%d event you opened in your calendar app stays there; remove it there.</item>
         <item quantity="other">%d events you opened in your calendar app stay there; remove them there.</item>

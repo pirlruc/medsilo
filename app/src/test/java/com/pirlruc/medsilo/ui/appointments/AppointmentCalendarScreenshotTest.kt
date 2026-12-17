@@ -150,6 +150,50 @@ class AppointmentCalendarScreenshotTest {
     @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
     fun sectionEverythingPortuguese() = section("calendar_section_everything_pt", linkedWithEverything, direct = true, note = copiesLeft)
 
+    private val stillThere = CalendarSection(Kind.STILL_IN_CALENDAR, holdsEvent = true, eventId = 42, canRetry = true)
+
+    @Test
+    fun sectionStillThere() = section("calendar_section_still_there", stillThere, direct = true)
+
+    @Test
+    fun sectionStillThereDark() = section("calendar_section_still_there_dark", stillThere, direct = true, dark = true)
+
+    @Test
+    fun sectionStillThereLargeFont() = section("calendar_section_still_there_large_font", stillThere, direct = true, fontScale = 2f)
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun sectionStillTherePortuguese() = section("calendar_section_still_there_pt", stillThere, direct = true)
+
+    /** No id was ever read and the gate is closed: no button, and where to delete it instead. */
+    @Test
+    fun sectionStillThereWithoutId() = section(
+        "calendar_section_still_there_no_id",
+        stillThere.copy(eventId = null, canRetry = false),
+        note = CalendarNote(CalendarNote.Kind.REMOVE_FIRST),
+    )
+
+    @Test
+    fun sectionRemoving() = section(
+        "calendar_section_removing",
+        CalendarSection(Kind.PENDING, removing = true),
+        direct = true,
+        note = CalendarNote(CalendarNote.Kind.WAITING_FOR_SYNC),
+    )
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun sectionRemovingPortuguese() = section(
+        "calendar_section_removing_pt",
+        CalendarSection(Kind.PENDING, removing = true),
+        direct = true,
+        note = CalendarNote(CalendarNote.Kind.WAITING_FOR_SYNC),
+    )
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun sectionGonePortuguese() = section("calendar_section_gone_pt", CalendarSection(Kind.GONE), direct = true)
+
     @Test
     fun sectionGoneDirect() = section("calendar_section_gone_direct", CalendarSection(Kind.GONE), direct = true)
 
@@ -248,6 +292,37 @@ class AppointmentCalendarScreenshotTest {
     fun warningDirectSecondEventPortuguese() = snap("calendar_warning_direct_second_pt", content = warned(CalendarWork.ADD, second = true))
 
     @Test
+    fun warningAddAgain() = snap(
+        "calendar_warning_add_again",
+        content = detail(
+            shown(
+                CalendarPanel(
+                    CalendarSection(Kind.GONE),
+                    true,
+                    setting,
+                    CalendarWarnings.of(CalendarWork.ADD, AppointmentSamples.upcoming, labels, setting, false, eventGone = true),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun warningAddAgainPortuguese() = snap(
+        "calendar_warning_add_again_pt",
+        content = detail(
+            shown(
+                CalendarPanel(
+                    CalendarSection(Kind.GONE),
+                    true,
+                    setting,
+                    CalendarWarnings.of(CalendarWork.ADD, AppointmentSamples.upcoming, labels, setting, false, eventGone = true),
+                ),
+            ),
+        ),
+    )
+
+    @Test
     fun warningDirectEverything() = snap("calendar_warning_direct_everything", content = warned(CalendarWork.ADD, everything))
 
     @Test
@@ -327,10 +402,59 @@ class AppointmentCalendarScreenshotTest {
                 AppointmentSamples.ALL_DAY_ID to CalendarBadge.OPENED_IN_CALENDAR_APP,
                 AppointmentSamples.CANCELLED_ID to CalendarBadge.GONE,
                 AppointmentSamples.OTHER_ZONE_ID to CalendarBadge.CHANGED_IN_CALENDAR,
+                AppointmentSamples.PAST_ID to CalendarBadge.STILL_IN_CALENDAR,
             ),
         )
         AppointmentListScreen(AppointmentListUiState.Open(content = Load.Ready(content)), {}, AppointmentListNavigation({}, {}, {}))
     }
+
+    // List: the banner for events of deleted appointments. Times are in UTC so every test machine draws the same.
+
+    private val leftoverBanner = @Composable {
+        val zone = AppointmentSamples.LISBON
+        val content = AppointmentListContent(AppointmentBuckets.split(listOf(AppointmentSamples.upcoming), AppointmentSamples.NOW, zone), emptySet(), zone)
+        val banner = LeftoverBanner(
+            listOf(
+                LeftoverView("uid-1", 42, Instant.parse("2026-12-20T10:30:00Z").toEpochMilli(), false, "UTC", stillThere = true),
+                LeftoverView("uid-2", 43, Instant.parse("2026-12-22T00:00:00Z").toEpochMilli(), true, "UTC", stillThere = false),
+                LeftoverView("uid-3", null, null, false, null, stillThere = true),
+            ),
+            note = CalendarNote(CalendarNote.Kind.CAME_BACK),
+        )
+        AppointmentListScreen(AppointmentListUiState.Open(content = Load.Ready(content), leftovers = banner), {}, AppointmentListNavigation({}, {}, {}))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    fun listLeftovers() = snap("appointments_list_leftovers", content = leftoverBanner)
+
+    @Test
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    fun listLeftoversDark() = snap("appointments_list_leftovers_dark", dark = true, content = leftoverBanner)
+
+    @Test
+    @Config(qualifiers = "w360dp-h2400dp-xhdpi")
+    fun listLeftoversLargeFont() = snap("appointments_list_leftovers_large_font", fontScale = 2f, content = leftoverBanner)
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h1100dp-xhdpi")
+    fun listLeftoversPortuguese() = snap("appointments_list_leftovers_pt", content = leftoverBanner)
+
+    @Test
+    @Config(qualifiers = "w360dp-h1100dp-xhdpi")
+    fun listLeftoverWorking() = snap(
+        "appointments_list_leftover_working",
+        content = @Composable {
+            val zone = AppointmentSamples.LISBON
+            val content = AppointmentListContent(AppointmentBuckets.split(emptyList(), AppointmentSamples.NOW, zone), emptySet(), zone)
+            val one = LeftoverView("uid-1", 42, Instant.parse("2026-12-20T10:30:00Z").toEpochMilli(), false, "UTC", stillThere = true)
+            AppointmentListScreen(
+                AppointmentListUiState.Open(content = Load.Ready(content), leftovers = LeftoverBanner(listOf(one), working = "uid-1")),
+                {},
+                AppointmentListNavigation({}, {}, {}),
+            )
+        },
+    )
 
     @Test
     @Config(qualifiers = "w360dp-h1100dp-xhdpi")
@@ -405,6 +529,19 @@ class AppointmentCalendarScreenshotTest {
 
     @Test
     fun settingsReport() = snap("calendar_settings_report", content = settings(off.copy(report = RemoveAllReport(3, 1, 2, 1))))
+
+    @Test
+    fun settingsReportSync() = snap(
+        "calendar_settings_report_sync",
+        content = settings(off.copy(report = RemoveAllReport(1, 0, 0, 0, waiting = 2, stillThere = 1))),
+    )
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun settingsReportSyncPortuguese() = snap(
+        "calendar_settings_report_sync_pt",
+        content = settings(off.copy(report = RemoveAllReport(1, 0, 0, 0, waiting = 2, stillThere = 1))),
+    )
 
     @Test
     fun settingsNothingRemoved() = snap("calendar_settings_report_empty", content = settings(off.copy(report = RemoveAllReport(0, 0, 0, 0))))

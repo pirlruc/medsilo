@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pirlruc.medsilo.R
 import com.pirlruc.medsilo.domain.appointment.CalendarSection
@@ -45,7 +46,13 @@ internal fun AppointmentCalendarSection(
 ) {
     val section = panel.section ?: CalendarSection(Kind.NOT_ADDED)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stateText(section), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag(AppointmentTags.CAL_STATE))
+        Text(
+            stateText(section),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (section.kind == Kind.STILL_IN_CALENDAR) FontWeight.SemiBold else null,
+            modifier = Modifier.testTag(AppointmentTags.CAL_STATE),
+        )
+        if (section.kind == Kind.STILL_IN_CALENDAR) StillInCalendar(section)
         Notices(section)
         if (section.updateWaiting) {
             Text(
@@ -73,6 +80,22 @@ internal fun AppointmentCalendarSection(
 /** One button of the section: [label], its [work], whether it is the main one, and its test tag. */
 internal data class CalendarAction(@param:StringRes val label: Int, val work: CalendarWork, val primary: Boolean, val tag: String)
 
+/**
+ * What the detail adds under "Still in your calendar": why, and, when MedSilo never read the event's id (so "Open in
+ * calendar" cannot be offered), where to delete it instead.
+ */
+@Composable
+private fun StillInCalendar(section: CalendarSection) {
+    Text(stringResource(R.string.cal_still_there_body), style = MaterialTheme.typography.bodyMedium)
+    if (section.eventId == null) {
+        Text(
+            stringResource(R.string.cal_delete_in_app),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag(AppointmentTags.CAL_DELETE_IN_APP),
+        )
+    }
+}
+
 /** Which actions each state offers. Pure, so every branch is unit-tested. */
 internal object CalendarAppointmentActions {
     private val add = CalendarAction(R.string.cal_add, CalendarWork.ADD, true, AppointmentTags.CAL_ADD)
@@ -83,19 +106,27 @@ internal object CalendarAppointmentActions {
     private val check = CalendarAction(R.string.cal_check_text, CalendarWork.CONFIRM_PENDING, true, AppointmentTags.CAL_CHECK_TEXT)
     private val remove = CalendarAction(R.string.cal_remove, CalendarWork.REMOVE, false, AppointmentTags.CAL_REMOVE)
     private val share = CalendarAction(R.string.cal_share_file, CalendarWork.SHARE, false, AppointmentTags.CAL_SHARE)
+    private val openEvent = CalendarAction(R.string.cal_open_event, CalendarWork.OPEN_EVENT, true, AppointmentTags.CAL_OPEN_EVENT)
+    private val tryAgain = CalendarAction(R.string.cal_try_again, CalendarWork.TRY_AGAIN, false, AppointmentTags.CAL_TRY_AGAIN)
+
+    /** What a cancelled appointment still offers: only ways to get its event out of the calendar. */
+    private val removals = setOf(CalendarWork.REMOVE, CalendarWork.TRY_AGAIN, CalendarWork.OPEN_EVENT)
 
     /**
      * The actions for [section]. [direct] is this person's direct mode (setting and permission). A cancelled appointment
-     * can only lose its event. A closed gate that still holds an event offers nothing that would make a second one.
+     * can only lose its event. A closed gate that still holds an event offers nothing that would make a second one. An
+     * event that came back in the calendar offers "Open in calendar" when its id is known and "Try again" when the gate is
+     * open; nothing that would write it again.
      */
     fun of(section: CalendarSection, direct: Boolean, cancelled: Boolean): List<CalendarAction> {
         val main = when (section.kind) {
             Kind.LINKED -> listOfNotNull(update.takeIf { section.updateWaiting }, remove)
             Kind.CONFIRM_TEXT -> listOf(check, remove)
             Kind.PENDING -> emptyList()
+            Kind.STILL_IN_CALENDAR -> listOfNotNull(openEvent.takeIf { section.eventId != null }, tryAgain.takeIf { section.canRetry })
             else -> toAdd(section, direct)
         }
-        return if (cancelled) main.filter { it.work == CalendarWork.REMOVE } else main + share
+        return if (cancelled) main.filter { it.work in removals } else main + share
     }
 
     /** No managed event yet, or one gone: add it directly in direct mode, otherwise hand it to the calendar app. */
@@ -121,7 +152,7 @@ private fun ActionButton(action: CalendarAction, onClick: () -> Unit) {
 private fun stateText(section: CalendarSection): String = when (section.kind) {
     Kind.OPENED_IN_CALENDAR_APP -> stringResource(R.string.cal_opened, openedOn(section.openedAtMs))
     Kind.DIRECT_OFF -> stringResource(if (section.holdsEvent) R.string.cal_direct_off_event else R.string.appt_calendar_none)
-    else -> stringResource(CalendarStateText.of(section.kind))
+    else -> stringResource(CalendarStateText.of(section))
 }
 
 /** The sentence of each state that takes no argument. Pure. */
@@ -131,8 +162,7 @@ internal object CalendarStateText {
         Kind.PENDING to R.string.cal_pending,
         Kind.CONFIRM_TEXT to R.string.cal_confirm_text,
         Kind.LINKED to R.string.cal_linked,
-        // Temporary until the screens have the "Still in your calendar" text (ui-designer).
-        Kind.STILL_IN_CALENDAR to R.string.cal_linked,
+        Kind.STILL_IN_CALENDAR to R.string.cal_still_there,
         Kind.GONE to R.string.cal_gone,
         Kind.ACCESS_OFF to R.string.cal_access_off,
         Kind.DIRECT_OFF to R.string.appt_calendar_none,
@@ -143,6 +173,13 @@ internal object CalendarStateText {
 
     @StringRes
     fun of(kind: Kind): Int = texts.getValue(kind)
+
+    /** As [of] for the kind, except that a pending removal says it waits for the calendar's sync. */
+    @StringRes
+    fun of(section: CalendarSection): Int {
+        val removing = section.kind == Kind.PENDING && section.removing
+        return if (removing) R.string.cal_removing else of(section.kind)
+    }
 }
 
 /** The day the calendar app was opened, in the device zone. */
@@ -207,6 +244,10 @@ internal object CalendarNoteText {
         CalendarNote.Kind.REMOVAL_PENDING to R.string.cal_note_removal_pending,
         CalendarNote.Kind.NOT_UPDATED to R.string.cal_not_updated,
         CalendarNote.Kind.COPIES_LEFT to R.string.cal_notice_copy,
+        CalendarNote.Kind.WAITING_FOR_SYNC to R.string.cal_note_waiting,
+        CalendarNote.Kind.CAME_BACK to R.string.cal_note_came_back,
+        CalendarNote.Kind.DELETE_IN_CALENDAR_APP to R.string.cal_delete_in_app,
+        CalendarNote.Kind.REMOVE_FIRST to R.string.cal_note_remove_first,
     )
 
     @StringRes

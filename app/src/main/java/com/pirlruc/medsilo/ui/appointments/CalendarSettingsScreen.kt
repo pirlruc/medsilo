@@ -200,6 +200,8 @@ private fun Report(report: RemoveAllReport, onEvent: (CalendarSettingsEvent) -> 
                 R.plurals.cal_note_copies_left to report.extraCopies,
                 R.plurals.cal_report_not_ready to report.notReady,
                 R.plurals.cal_report_updates_off to report.updatesOff,
+                R.plurals.cal_report_waiting to report.waiting,
+                R.plurals.cal_report_still_there to report.stillThere,
             ).filter { it.second > 0 }
             if (lines.isEmpty()) Text(stringResource(R.string.cal_settings_nothing_removed))
             lines.forEach { (id, count) -> Text(pluralStringResource(id, count, count)) }

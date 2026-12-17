@@ -80,6 +80,8 @@ fun AppointmentListScreen(state: AppointmentListUiState, onEvent: (AppointmentLi
 }
 
 private fun LazyListScope.open(state: AppointmentListUiState.Open, onEvent: (AppointmentListEvent) -> Unit, onOpen: (String) -> Unit) {
+    // Events of deleted appointments come first: they have no row of their own below.
+    if (state.leftovers.leftovers.isNotEmpty()) item { LeftoverBannerCard(state.leftovers, onEvent) }
     item { SearchField(state.query, onEvent) }
     when (val content = state.content) {
         Load.Loading -> item { LoadingState() }
@@ -198,6 +200,7 @@ internal enum class ListBadge(val error: Boolean = false) {
     OPENED_IN_CALENDAR_APP,
     GONE_FROM_CALENDAR,
     CHANGED_IN_CALENDAR,
+    STILL_IN_CALENDAR,
     OTHER_ZONE,
 }
 
@@ -208,8 +211,7 @@ internal object ListBadges {
         CalendarBadge.OPENED_IN_CALENDAR_APP to ListBadge.OPENED_IN_CALENDAR_APP,
         CalendarBadge.GONE to ListBadge.GONE_FROM_CALENDAR,
         CalendarBadge.CHANGED_IN_CALENDAR to ListBadge.CHANGED_IN_CALENDAR,
-        // Temporary until the screens have their own "Still in calendar" badge (ui-designer).
-        CalendarBadge.STILL_IN_CALENDAR to ListBadge.IN_CALENDAR,
+        CalendarBadge.STILL_IN_CALENDAR to ListBadge.STILL_IN_CALENDAR,
     )
     private val texts = mapOf(
         ListBadge.CANCELLED to R.string.appt_badge_cancelled,
@@ -218,6 +220,7 @@ internal object ListBadges {
         ListBadge.OPENED_IN_CALENDAR_APP to R.string.cal_badge_opened,
         ListBadge.GONE_FROM_CALENDAR to R.string.cal_badge_gone,
         ListBadge.CHANGED_IN_CALENDAR to R.string.cal_badge_changed,
+        ListBadge.STILL_IN_CALENDAR to R.string.cal_badge_still,
         ListBadge.OTHER_ZONE to R.string.appt_zone_label,
     )
 

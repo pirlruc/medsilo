@@ -70,6 +70,16 @@
         <item quantity="many">Ficaram %d eventos no calendário porque as atualizações do calendário estavam desligadas.</item>
         <item quantity="other">Ficaram %d eventos no calendário porque as atualizações do calendário estavam desligadas.</item>
     </plurals>
+    <plurals name="home_calendar_waiting">
+        <item quantity="one">%d evento do calendário ainda estava à espera que o seu calendário sincronizasse. O MedSilo já não o pode verificar.</item>
+        <item quantity="many">%d eventos do calendário ainda estavam à espera que o seu calendário sincronizasse. O MedSilo já não os pode verificar.</item>
+        <item quantity="other">%d eventos do calendário ainda estavam à espera que o seu calendário sincronizasse. O MedSilo já não os pode verificar.</item>
+    </plurals>
+    <plurals name="home_calendar_still_there">
+        <item quantity="one">%d evento voltou ao seu calendário: apague-o lá. O MedSilo já não o pode verificar.</item>
+        <item quantity="many">%d eventos voltaram ao seu calendário: apague-os lá. O MedSilo já não os pode verificar.</item>
+        <item quantity="other">%d eventos voltaram ao seu calendário: apague-os lá. O MedSilo já não os pode verificar.</item>
+    </plurals>
     <plurals name="home_calendar_handed_off">
         <item quantity="one">%d evento que abriu na aplicação de calendário fica lá; remova-o lá.</item>
         <item quantity="many">%d eventos que abriu na aplicação de calendário ficam lá; remova-os lá.</item>

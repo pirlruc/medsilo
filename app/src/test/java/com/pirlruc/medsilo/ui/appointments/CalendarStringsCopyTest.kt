@@ -86,7 +86,19 @@ class CalendarStringsCopyTest {
         assertEquals(en.keys.filter { '.' !in it }.toSet(), pt.keys.filter { '.' !in it }.toSet())
         assertEquals(placeholders, arguments(en))
         assertEquals(placeholders, arguments(pt))
-        assertEquals(setOf("cal_note_copies_left", "cal_report_removed", "cal_report_failed", "cal_report_not_ready", "cal_report_updates_off"), plurals("values").keys)
+        assertEquals(
+            setOf(
+                "cal_note_copies_left",
+                "cal_report_removed",
+                "cal_report_failed",
+                "cal_report_not_ready",
+                "cal_report_updates_off",
+                "cal_report_waiting",
+                "cal_report_still_there",
+                "cal_leftover_title",
+            ),
+            plurals("values").keys,
+        )
         assertTrue(plurals("values").values.all { it == setOf("one", "other") })
         assertEquals(plurals("values").keys, plurals("values-pt-rPT").keys)
         assertTrue(plurals("values-pt-rPT").values.all { it == setOf("one", "many", "other") })
@@ -110,6 +122,15 @@ class CalendarStringsCopyTest {
         // Owner decision 3: MedSilo adds no name, whoever the appointment is for.
         assertTrue(en.getValue("cal_share_hint").endsWith("MedSilo never adds a name."))
         assertTrue(pt.getValue("cal_share_hint").endsWith("O MedSilo nunca adiciona um nome."))
+        // Owner decision 18: a GONE event is one MedSilo cannot find, not one known to be removed.
+        assertEquals(
+            "MedSilo can't find this event in your calendar any more. If it is still there, MedSilo no longer manages it.",
+            en["cal_gone"],
+        )
+        // Owner decision 16: an event that came back offers "Open in calendar" and "Try again".
+        assertEquals("Open in calendar" to "Abrir no calendário", en["cal_open_event"] to pt["cal_open_event"])
+        assertEquals("Try again" to "Tentar novamente", en["cal_try_again"] to pt["cal_try_again"])
+        assertEquals("Remove it from your calendar first." to "Remova-o primeiro do seu calendário.", en["cal_note_remove_first"] to pt["cal_note_remove_first"])
         // A hand-off event is out of MedSilo's reach: the line names the event and where to remove it.
         assertEquals(
             "The event stays in your calendar app. Remove it there." to

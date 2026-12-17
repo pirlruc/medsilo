@@ -12,6 +12,12 @@ object HomeTags {
     /** The line for events a timed-out delete read but did not finish. */
     const val CALENDAR_NOT_REACHED = "home_calendar_not_reached"
 
+    /** The line for deleted events the calendar had not synced yet. */
+    const val CALENDAR_WAITING = "home_calendar_waiting"
+
+    /** The line for events that came back in the calendar after MedSilo deleted them. */
+    const val CALENDAR_STILL_THERE = "home_calendar_still_there"
+
     /** The line for a delete whose time ran out before it read the events. */
     const val CALENDAR_UNCHECKED = "home_calendar_unchecked"
 }

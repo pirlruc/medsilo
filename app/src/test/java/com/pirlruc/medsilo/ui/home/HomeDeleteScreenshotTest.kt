@@ -127,6 +127,22 @@ class HomeDeleteScreenshotTest {
     @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
     fun timedOutHalfwayPt() = snap("home_delete_timed_out_halfway_pt", timedOutHalfway)
 
+    /** Events the delete could not confirm: two waiting for the calendar's sync, one that came back. */
+    private val cannotCheck = timedOut(CleanupReport(removed = 1, waiting = 2, stillThere = 1))
+
+    @Test
+    fun cannotCheck() = snap("home_delete_cannot_check", cannotCheck)
+
+    @Test
+    @Config(qualifiers = "pt-rPT-w360dp-h740dp-xhdpi")
+    fun cannotCheckPt() = snap("home_delete_cannot_check_pt", cannotCheck)
+
+    @Test
+    fun cannotCheckDark() = snap("home_delete_cannot_check_dark", cannotCheck, dark = true)
+
+    @Test
+    fun cannotCheckLargeFont() = snap("home_delete_cannot_check_large_font", cannotCheck, fontScale = 2f)
+
     @Test
     fun notFinished() = snap("home_delete_not_finished", listed.copy(deleteNotFinished = true))
 
