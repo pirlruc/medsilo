@@ -76,6 +76,24 @@ class CalendarWriterRemovalTest {
     }
 
     @Test
+    fun removeAllOnAStillInCalendarLinkIssuesNoDeleteAndReportsItStillThere(): Unit = runBlocking {
+        val (id, event) = syncedLink()
+        rig.writer.remove(id)
+        rig.port.undelete(event)
+        rig.writer.reconcile(id)
+        rig.port.undelete(event)
+        rig.writer.reconcile(id)
+        assertEquals(LinkState.STILL_IN_CALENDAR, rig.state(id))
+        val before = rig.port.calls.count { it.startsWith("delete") }
+        event.title = "Edited in the calendar app"
+
+        assertEquals(CalendarResult.Removed(0, 0, stillThere = 1), rig.writer.remove(id))
+        assertEquals(before, rig.port.calls.count { it.startsWith("delete") })
+        assertTrue(rig.port.events.single { it.id == event.id }.let { !it.deleted })
+        assertEquals(LinkState.STILL_IN_CALENDAR, rig.state(id))
+    }
+
+    @Test
     fun aRemovalIsNeverForgottenWhileTheRowIsOnlySoftDeletedAndEndsWhenItIsPurged(): Unit = runBlocking {
         val (id, event) = syncedLink()
         rig.writer.remove(id)

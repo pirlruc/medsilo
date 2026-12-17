@@ -498,4 +498,49 @@ class PersonCalendarCleanupTest {
         assertEquals(0, done.report.removed)
         assertTrue(done.report.needsAttention)
     }
+
+    private fun deleteCalls() = port.calls.count { it.startsWith("delete") }
+
+    @Test
+    fun aStillInCalendarLinkIsOnlyProbedAndReportedStillThere() = runBlocking<Unit> {
+        val own = event("uid-a")
+        links = PersonLinks(true, listOf(link("", LinkState.STILL_IN_CALENDAR, uid = "uid-a", event = own.id)))
+        val done = cleanup().run("p") as CleanupResult.Done
+        assertEquals(0, deleteCalls())
+        assertEquals(1, done.report.stillThere)
+        assertEquals(0, done.report.waiting)
+        assertEquals(0, done.report.removed)
+        assertEquals(listOf(own), port.events.filter { !it.deleted })
+    }
+
+    @Test
+    fun aRowEditedAfterItCameBackIsNeverDeletedByCleanup() = runBlocking<Unit> {
+        val own = event("uid-a", title = "Edited in the calendar app")
+        own.syncId = "s"
+        links = PersonLinks(true, listOf(link("", LinkState.STILL_IN_CALENDAR, uid = "uid-a", event = own.id)))
+        val done = cleanup().run("p") as CleanupResult.Done
+        assertEquals(0, deleteCalls())
+        assertEquals(1, done.report.stillThere)
+        assertTrue(own in port.events && !own.deleted)
+    }
+
+    @Test
+    fun aStillInCalendarLinkWhoseRowIsGoneCountsRemovedWithoutADelete() = runBlocking<Unit> {
+        links = PersonLinks(true, listOf(link("", LinkState.STILL_IN_CALENDAR, uid = "uid-a", event = 99)))
+        val done = cleanup().run("p") as CleanupResult.Done
+        assertEquals(0, deleteCalls())
+        assertEquals(1, done.report.removed)
+        assertEquals(0, done.report.stillThere)
+    }
+
+    @Test
+    fun aStillInCalendarLinkWhoseRowIsSoftDeletedIsWaitingWithoutADelete() = runBlocking<Unit> {
+        val own = event("uid-a")
+        own.syncId = "s"
+        own.deleted = true
+        links = PersonLinks(true, listOf(link("", LinkState.STILL_IN_CALENDAR, uid = "uid-a", event = own.id)))
+        val done = cleanup().run("p") as CleanupResult.Done
+        assertEquals(0, deleteCalls())
+        assertEquals(1, done.report.waiting)
+    }
 }

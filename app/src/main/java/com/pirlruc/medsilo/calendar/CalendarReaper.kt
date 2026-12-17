@@ -3,6 +3,7 @@ package com.pirlruc.medsilo.calendar
 import com.pirlruc.medsilo.domain.appointment.CalendarLink
 import com.pirlruc.medsilo.domain.appointment.CalendarPlan
 import com.pirlruc.medsilo.domain.appointment.EventRow
+import com.pirlruc.medsilo.domain.appointment.LinkState
 import com.pirlruc.medsilo.domain.appointment.Presence
 
 /**
@@ -61,9 +62,18 @@ internal object CalendarReaper {
     fun settled(done: Deleted, seen: ProbeResult): ReapResult =
         ReapResult(if (seen.presence == Presence.ABSENT) done.count else 0, 0, done.extraCopies, seen.presence, seen.syncId)
 
-    /** [delete] then [probe]. A provider failure stops the link and counts once; it never throws. */
+    /**
+     * [delete] then [probe]; a link already `STILL_IN_CALENDAR` is only probed and gets no provider write, so a row the
+     * person edited after it came back is never deleted by a cleanup. A probe that finds it gone counts it removed.
+     * A provider failure stops the link and counts once; it never throws.
+     */
     fun remove(port: CalendarPort, link: CalendarLink): ReapResult = try {
-        settled(delete(port, link), probe(port, link))
+        if (link.state == LinkState.STILL_IN_CALENDAR) {
+            val seen = probe(port, link)
+            settled(Deleted(if (seen.presence == Presence.ABSENT) 1 else 0, 0), seen)
+        } else {
+            settled(delete(port, link), probe(port, link))
+        }
     } catch (_: CalendarPortException) {
         ReapResult(0, 1, 0)
     }
