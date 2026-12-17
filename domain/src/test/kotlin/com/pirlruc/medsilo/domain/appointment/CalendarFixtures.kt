@@ -21,6 +21,7 @@ internal object CalendarFixtures {
         consented: String? = "consent",
         revision: Int? = 1,
         notices: Int = 0,
+        tries: Int = 0,
     ) = CalendarLink(
         appointmentId = "a1",
         state = state,
@@ -35,6 +36,7 @@ internal object CalendarFixtures {
         consentedTextHash = consented,
         notices = notices,
         changedAt = 0,
+        deleteTries = tries,
     )
 
     fun meta(
@@ -46,7 +48,17 @@ internal object CalendarFixtures {
         allDay: Boolean = false,
         zone: String? = ZONE,
         sync: String? = null,
-    ) = EventMeta(id, calendar, uid, sync, start, end, allDay, zone)
+        deleted: Boolean = false,
+    ) = EventMeta(id, calendar, uid, sync, start, end, allDay, zone, deleted)
 
     fun row(id: Long, text: String? = TEXT, uid: String? = UID, calendar: Long = CALENDAR, start: Long = START, end: Long = END, zone: String? = ZONE) = EventRow(meta(id, uid, calendar, start, end, zone = zone), text)
 }
+
+/** A row as the probe reports it: [deleted] rows have no text read. */
+internal fun probeRow(
+    id: Long,
+    deleted: Boolean = false,
+    text: String? = if (deleted) null else CalendarFixtures.TEXT,
+    uid: String? = CalendarFixtures.UID,
+    start: Long = CalendarFixtures.START,
+) = EventRow(CalendarFixtures.meta(id, uid = uid, start = start, deleted = deleted), text)

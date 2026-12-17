@@ -9,12 +9,12 @@ import org.junit.jupiter.api.Test
 
 class CalendarLinkStateTest {
     @Test
-    fun codesAreStableAndOnlyThreeStatesManageAnEvent() {
-        assertEquals(listOf("HANDED_OFF", "PENDING_INSERT", "LINKED", "PENDING_DELETE", "GONE"), LinkState.entries.map { it.code })
+    fun codesAreStableAndOnlyFourStatesManageAnEvent() {
+        assertEquals(listOf("HANDED_OFF", "PENDING_INSERT", "LINKED", "PENDING_DELETE", "GONE", "STILL_IN_CALENDAR"), LinkState.entries.map { it.code })
         LinkState.entries.forEach { assertEquals(it, LinkState.fromCode(it.code)) }
         assertNull(LinkState.fromCode("OTHER"))
         assertEquals(
-            setOf(LinkState.PENDING_INSERT, LinkState.LINKED, LinkState.PENDING_DELETE),
+            setOf(LinkState.PENDING_INSERT, LinkState.LINKED, LinkState.PENDING_DELETE, LinkState.STILL_IN_CALENDAR),
             LinkState.entries.filter { it.managesEvent }.toSet(),
         )
     }

@@ -13,6 +13,7 @@ class CalendarBadgeTest {
         assertEquals(CalendarBadge.GONE, CalendarBadge.of(link(state = LinkState.GONE, notices = Notices.CHANGED_IN_CALENDAR)))
         assertEquals(CalendarBadge.IN_CALENDAR, CalendarBadge.of(link(state = LinkState.PENDING_INSERT)))
         assertEquals(CalendarBadge.IN_CALENDAR, CalendarBadge.of(link(state = LinkState.PENDING_DELETE)))
+        assertEquals(CalendarBadge.STILL_IN_CALENDAR, CalendarBadge.of(link(state = LinkState.STILL_IN_CALENDAR)))
         assertEquals(CalendarBadge.IN_CALENDAR, CalendarBadge.of(link(state = LinkState.LINKED, notices = Notices.EXTRA_COPY)))
         val changed = Notices.CHANGED_IN_CALENDAR or Notices.ZONE_RULES_CHANGED
         assertEquals(CalendarBadge.CHANGED_IN_CALENDAR, CalendarBadge.of(link(state = LinkState.LINKED, notices = changed)))

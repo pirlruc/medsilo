@@ -29,6 +29,21 @@ class CalendarSectionTest {
     }
 
     @Test
+    fun aStuckLinkOffersOpenInCalendarWhateverTheGateAndRetryOnlyWhenOpen() {
+        val stuck = link(state = LinkState.STILL_IN_CALENDAR, eventId = 77, notices = Notices.CHANGED_IN_CALENDAR)
+        val open = kind(stuck)
+        assertEquals(Kind.STILL_IN_CALENDAR, open.kind)
+        assertEquals(77L, open.eventId)
+        assertTrue(open.canRetry)
+        assertTrue(open.holdsEvent)
+        assertEquals(Notices.CHANGED_IN_CALENDAR, open.notices)
+        val closed = kind(stuck, DirectGate.ACCESS_OFF)
+        assertEquals(Kind.STILL_IN_CALENDAR, closed.kind)
+        assertFalse(closed.canRetry)
+        assertEquals(77L, closed.eventId)
+    }
+
+    @Test
     fun aManagedLinkShowsItsStateWhileOpenAndTheGateWhenClosed() {
         assertEquals(Kind.PENDING, kind(link(state = LinkState.PENDING_INSERT, consented = "consent")).kind)
         assertEquals(Kind.CONFIRM_TEXT, kind(link(state = LinkState.PENDING_INSERT, consented = "old")).kind)

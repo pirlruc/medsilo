@@ -11,6 +11,10 @@ data class CalendarSection(
     val updateWaiting: Boolean = false,
     /** For a closed gate: MedSilo may still hold an event of its own here, so the screen offers no second copy. */
     val holdsEvent: Boolean = false,
+    /** For [Kind.STILL_IN_CALENDAR]: the provider's `_id`, for the "Open in calendar" view intent. Null when never read. */
+    val eventId: Long? = null,
+    /** For [Kind.STILL_IN_CALENDAR]: true when "Try again" can run now (the gate is open). */
+    val canRetry: Boolean = false,
 ) {
     /** The states of the section. */
     enum class Kind {
@@ -31,6 +35,9 @@ data class CalendarSection(
 
         /** "Removed from your calendar", with "Add again". */
         GONE,
+
+        /** MedSilo removed the event twice and the calendar put it back: "Open in calendar" and "Try again". */
+        STILL_IN_CALENDAR,
 
         /** Calendar updates are on but Android's calendar permission is off. */
         ACCESS_OFF,
@@ -56,6 +63,13 @@ data class CalendarSection(
             return when (link.state) {
                 LinkState.HANDED_OFF -> CalendarSection(Kind.OPENED_IN_CALENDAR_APP, openedAtMs = link.changedAt)
                 LinkState.GONE -> CalendarSection(Kind.GONE, link.notices)
+                LinkState.STILL_IN_CALENDAR -> CalendarSection(
+                    Kind.STILL_IN_CALENDAR,
+                    link.notices,
+                    holdsEvent = true,
+                    eventId = link.eventId,
+                    canRetry = gate == DirectGate.OPEN,
+                )
                 else -> if (gate ==
                     DirectGate.OPEN
                 ) {

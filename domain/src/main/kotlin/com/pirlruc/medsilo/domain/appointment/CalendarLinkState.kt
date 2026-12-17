@@ -16,13 +16,16 @@ enum class LinkState(val code: String) {
     /** A removal was recorded and must be finished. */
     PENDING_DELETE("PENDING_DELETE"),
 
-    /** The event is no longer in the calendar. */
+    /** MedSilo cannot find the event any more (not "removed": it may still be there under another id). */
     GONE("GONE"),
+
+    /** MedSilo deleted the event twice and the calendar put it back. No more writes; the person can try again. */
+    STILL_IN_CALENDAR("STILL_IN_CALENDAR"),
     ;
 
     /** True when MedSilo may have an event of its own in the provider for this link. */
     val managesEvent: Boolean
-        get() = this == PENDING_INSERT || this == LINKED || this == PENDING_DELETE
+        get() = this == PENDING_INSERT || this == LINKED || this == PENDING_DELETE || this == STILL_IN_CALENDAR
 
     companion object {
         /** The state stored as [code], or null for a code this build does not know. */
@@ -93,6 +96,8 @@ data class CalendarLink(
     val consentedTextHash: String?,
     val notices: Int,
     val changedAt: Long,
+    /** Deletes issued in the current removal round (`delete_tries`); see [CalendarPlan.MAX_TRIES]. */
+    val deleteTries: Int = 0,
 ) {
     /** The current UID, then the retired ones. */
     val allUids: List<String>

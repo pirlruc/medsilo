@@ -164,7 +164,8 @@ class CalendarPlanTest {
             LinkState.HANDED_OFF to (ReconcileStep.NOTHING to ReconcileStep.NOTHING),
             LinkState.GONE to (ReconcileStep.NOTHING to ReconcileStep.NOTHING),
             LinkState.PENDING_INSERT to (ReconcileStep.FINISH_INSERT to ReconcileStep.CONFIRM_TEXT),
-            LinkState.PENDING_DELETE to (ReconcileStep.FINISH_DELETE to ReconcileStep.FINISH_DELETE),
+            LinkState.PENDING_DELETE to (ReconcileStep.CHECK_DELETE to ReconcileStep.CHECK_DELETE),
+            LinkState.STILL_IN_CALENDAR to (ReconcileStep.CHECK_DELETE to ReconcileStep.CHECK_DELETE),
             LinkState.LINKED to (ReconcileStep.RESOLVE to ReconcileStep.RESOLVE),
         )
         LinkState.entries.forEach { state ->
@@ -281,6 +282,60 @@ class CalendarPlanTest {
         checkAll(Arb.list(Arb.int(0..6), 1..14)) { steps ->
             val world = World(listOf(row(10)))
             steps.forEach { step -> apply(world, step) }
+        }
+    }
+
+    private fun pending(tries: Int) = link(state = LinkState.PENDING_DELETE, tries = tries)
+
+    @Test
+    fun aProbeThatFindsNothingEvenDeletedIsAbsent() {
+        assertEquals(Presence.ABSENT, CalendarPlan.presence(link(), emptyList(), emptyList()))
+        // A copy that differs never keeps a link alive, deleted or not.
+        val edited = listOf(row(2, text = "edited"), probeRow(3, deleted = true, start = CalendarFixtures.START + 1))
+        assertEquals(Presence.ABSENT, CalendarPlan.presence(link(), emptyList(), edited))
+        assertEquals(Presence.ABSENT, CalendarPlan.presence(link(), emptyList(), listOf(row(4, uid = "someone-else"))))
+    }
+
+    @Test
+    fun onlySoftDeletedRowsMeanWaitingForSync() {
+        assertEquals(Presence.SOFT_DELETED, CalendarPlan.presence(link(), listOf(probeRow(1, deleted = true)), emptyList()))
+        assertEquals(Presence.SOFT_DELETED, CalendarPlan.presence(link(), emptyList(), listOf(probeRow(1, deleted = true))))
+        assertEquals(Presence.SOFT_DELETED, CalendarPlan.presence(link(), listOf(probeRow(1, deleted = true)), listOf(probeRow(1, deleted = true))))
+    }
+
+    @Test
+    fun aLiveExactRowIsLiveExactAndAnEditedLinkedRowIsLiveChanged() {
+        assertEquals(Presence.LIVE_EXACT, CalendarPlan.presence(link(), listOf(row(1)), emptyList()))
+        assertEquals(Presence.LIVE_EXACT, CalendarPlan.presence(link(), listOf(probeRow(1, deleted = true)), listOf(row(2))))
+        assertEquals(Presence.LIVE_CHANGED, CalendarPlan.presence(link(), listOf(row(1, text = "edited")), emptyList()))
+        assertEquals(Presence.LIVE_CHANGED, CalendarPlan.presence(link(), listOf(row(1), row(2, text = "edited")), emptyList()))
+        assertEquals(Presence.LIVE_CHANGED, CalendarPlan.presence(link(written = null), listOf(row(1)), emptyList()))
+    }
+
+    @Test
+    fun afterProbeFollowsTheSpecTable() {
+        assertEquals(ProbeStep.FORGET, CalendarPlan.afterProbe(pending(1), Presence.ABSENT))
+        assertEquals(ProbeStep.WAIT, CalendarPlan.afterProbe(pending(1), Presence.SOFT_DELETED))
+        assertEquals(ProbeStep.DELETE, CalendarPlan.afterProbe(pending(0), Presence.LIVE_EXACT))
+        assertEquals(ProbeStep.DELETE, CalendarPlan.afterProbe(pending(1), Presence.LIVE_EXACT))
+        assertEquals(ProbeStep.STUCK, CalendarPlan.afterProbe(pending(CalendarPlan.MAX_TRIES), Presence.LIVE_EXACT))
+        assertEquals(ProbeStep.STUCK_CHANGED, CalendarPlan.afterProbe(pending(0), Presence.LIVE_CHANGED))
+        val stuck = link(state = LinkState.STILL_IN_CALENDAR, tries = 2)
+        assertEquals(ProbeStep.FORGET, CalendarPlan.afterProbe(stuck, Presence.ABSENT))
+        listOf(Presence.SOFT_DELETED, Presence.LIVE_EXACT, Presence.LIVE_CHANGED).forEach {
+            assertEquals(ProbeStep.NOTHING, CalendarPlan.afterProbe(stuck, it))
+        }
+        assertEquals(ProbeStep.NOTHING, CalendarPlan.afterProbe(link(), Presence.LIVE_EXACT))
+    }
+
+    @Test
+    fun propertyNoLiveRowIsEverForgottenAndTriesNeverExceedTheMaximum() = runBlocking {
+        checkAll(Arb.int(0..5), Arb.int(0..3)) { tries, p ->
+            val presence = Presence.entries[p]
+            val step = CalendarPlan.afterProbe(pending(tries), presence)
+            if (presence != Presence.ABSENT) assertTrue(step != ProbeStep.FORGET, "forgot a link while the event may exist")
+            if (step == ProbeStep.DELETE) assertTrue(tries < CalendarPlan.MAX_TRIES)
+            if (presence == Presence.LIVE_CHANGED) assertTrue(step != ProbeStep.DELETE, "deleted a row the person edited")
         }
     }
 }

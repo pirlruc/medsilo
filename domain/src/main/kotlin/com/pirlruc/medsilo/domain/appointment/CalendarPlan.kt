@@ -10,6 +10,8 @@ data class EventMeta(
     val endMs: Long,
     val allDay: Boolean,
     val timezone: String?,
+    /** The provider's `deleted` flag. Reads that filter on `deleted = 0` always report false; only the probe sees true. */
+    val deleted: Boolean = false,
 )
 
 /** An [EventMeta] and, when it was read, the [EventHash] of the row's text. Text is read only after the metadata matched. */
@@ -41,11 +43,47 @@ enum class ReconcileStep {
     /** The text changed since it was consented to: do not insert. The detail asks the person to confirm. */
     CONFIRM_TEXT,
 
-    /** Delete what the removal was recorded for. */
-    FINISH_DELETE,
+    /** Probe for the event, deleted rows included, and let [CalendarPlan.afterProbe] decide: forget, wait, delete again or give up. */
+    CHECK_DELETE,
 
     /** Find the event again (by id, sync id or hidden id), compare it with what was written and merge exact copies. */
     RESOLVE,
+}
+
+/** What a probe that also sees soft-deleted rows found for one link. */
+enum class Presence {
+    /** No linked row (by `_id` and hidden id, or by sync id) and no exact copy, whatever the `deleted` flag. */
+    ABSENT,
+
+    /** Every matching row has `deleted = 1`: the calendar still has to sync the delete. */
+    SOFT_DELETED,
+
+    /** A matching row is live and equals what MedSilo wrote. */
+    LIVE_EXACT,
+
+    /** A linked row is live and differs from what MedSilo wrote: the person edited it. */
+    LIVE_CHANGED,
+}
+
+/** What the writer does after a probe of a link that was removed. */
+enum class ProbeStep {
+    /** Delete the link (or leftover) row: the event is confirmed gone. */
+    FORGET,
+
+    /** Write nothing; the calendar still has to sync the delete. */
+    WAIT,
+
+    /** Commit one more delete try, then delete by the one rule. */
+    DELETE,
+
+    /** Move to [LinkState.STILL_IN_CALENDAR]; no write. */
+    STUCK,
+
+    /** As [STUCK], and flag [Notices.CHANGED_IN_CALENDAR]: a row the person edited is never deleted by a retry. */
+    STUCK_CHANGED,
+
+    /** Nothing changes. */
+    NOTHING,
 }
 
 /**
@@ -57,6 +95,9 @@ enum class ReconcileStep {
  * Adoption follows the same equality, with one exception: a linked event may have moved to another calendar the person owns.
  */
 object CalendarPlan {
+    /** Most deletes of one removal round. A removal that comes back after this many is [LinkState.STILL_IN_CALENDAR]. */
+    const val MAX_TRIES: Int = 2
+
     /** True when [meta] equals [written] in calendar, start, end, all-day and time zone. */
     fun metaMatches(written: WrittenValues, meta: EventMeta): Boolean = meta.calendarId == written.calendarId &&
         timesMatch(written, meta)
@@ -123,6 +164,41 @@ object CalendarPlan {
     fun pushDecision(link: CalendarLink, currentTextHash: String): PushDecision =
         if (link.consentedTextHash == currentTextHash) PushDecision.AUTOMATIC else PushDecision.CONFIRM
 
+    /**
+     * What a probe of [link] found. [linked] are the rows reached through the link's own ids (`_id` and hidden id, sync id);
+     * [copies] are rows with one of its hidden ids. A live copy counts only when it equals what was written; a soft-deleted
+     * copy counts when its metadata equals it (its text is never read). Copies that differ never keep a link alive.
+     */
+    fun presence(link: CalendarLink, linked: List<EventRow>, copies: List<EventRow>): Presence {
+        val written = link.written
+        val relevant = copies.filter { link.carries(it.meta.eventUid) && copyCounts(written, it) }
+        val all = (linked + relevant).distinctBy { it.meta.eventId }
+        val changed = linked.any { !it.meta.deleted && (written == null || !isExactCopy(written, it)) }
+        return when {
+            changed -> Presence.LIVE_CHANGED
+            all.any { !it.meta.deleted } -> Presence.LIVE_EXACT
+            all.isNotEmpty() -> Presence.SOFT_DELETED
+            else -> Presence.ABSENT
+        }
+    }
+
+    private fun copyCounts(written: WrittenValues?, row: EventRow): Boolean = written != null &&
+        if (row.meta.deleted) metaMatches(written, row.meta) else isExactCopy(written, row)
+
+    /** What to do with a removed [link] after a probe found [presence]. */
+    fun afterProbe(link: CalendarLink, presence: Presence): ProbeStep = when (link.state) {
+        LinkState.PENDING_DELETE -> afterDelete(link, presence)
+        LinkState.STILL_IN_CALENDAR -> if (presence == Presence.ABSENT) ProbeStep.FORGET else ProbeStep.NOTHING
+        else -> ProbeStep.NOTHING
+    }
+
+    private fun afterDelete(link: CalendarLink, presence: Presence): ProbeStep = when (presence) {
+        Presence.ABSENT -> ProbeStep.FORGET
+        Presence.SOFT_DELETED -> ProbeStep.WAIT
+        Presence.LIVE_CHANGED -> ProbeStep.STUCK_CHANGED
+        Presence.LIVE_EXACT -> if (link.deleteTries < MAX_TRIES) ProbeStep.DELETE else ProbeStep.STUCK
+    }
+
     /** What reconcile does for [link]. With the gate closed it never touches the provider. */
     fun reconcileStep(link: CalendarLink, gate: DirectGate, currentTextHash: String): ReconcileStep = when {
         gate != DirectGate.OPEN -> ReconcileStep.NOTHING
@@ -130,7 +206,7 @@ object CalendarPlan {
             LinkState.HANDED_OFF, LinkState.GONE -> ReconcileStep.NOTHING
             LinkState.PENDING_INSERT ->
                 if (pushDecision(link, currentTextHash) == PushDecision.CONFIRM) ReconcileStep.CONFIRM_TEXT else ReconcileStep.FINISH_INSERT
-            LinkState.PENDING_DELETE -> ReconcileStep.FINISH_DELETE
+            LinkState.PENDING_DELETE, LinkState.STILL_IN_CALENDAR -> ReconcileStep.CHECK_DELETE
             LinkState.LINKED -> ReconcileStep.RESOLVE
         }
     }
