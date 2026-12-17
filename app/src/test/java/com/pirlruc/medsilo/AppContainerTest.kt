@@ -830,8 +830,7 @@ class AppContainerTest {
 
     private val orphanId = "0123456789abcdef"
 
-    private fun orphanFiles(id: String = orphanId): List<File> =
-        listOf(dbFile(id), File(dbFile(id).path + "-wal"), File(dbFile(id).path + "-journal")).onEach { it.writeText("x") }
+    private fun orphanFiles(id: String = orphanId): List<File> = listOf(dbFile(id), File(dbFile(id).path + "-wal"), File(dbFile(id).path + "-journal")).onEach { it.writeText("x") }
 
     private fun sweptContainer(mutate: () -> Unit = {}): AppContainer = restarted().also {
         mutate()
