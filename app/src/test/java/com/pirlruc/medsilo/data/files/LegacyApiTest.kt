@@ -24,7 +24,7 @@ class LegacyApiTest {
     @Test
     fun heifIsNotAcceptedBeforeApi28() {
         val application = ApplicationProvider.getApplicationContext<Application>()
-        val prefs = application.getSharedPreferences("legacy", Context.MODE_PRIVATE)
+        val prefs = com.pirlruc.medsilo.data.security.TestCredentials.prefs(application, "legacy")
         val container = AppContainer(application, prefs, { _, _, _ -> Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java).build() }, credentialSync = { true })
         container.keyring.provision("1234", "ABCD-1234-EFGH-5678")
         val outcome = runBlocking { container.attachmentStore.import("default", FileFixtures.source(heic)) { } }

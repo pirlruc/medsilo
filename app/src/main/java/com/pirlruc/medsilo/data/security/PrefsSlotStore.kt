@@ -19,11 +19,13 @@ internal class PrefsSlotStore(private val prefs: SharedPreferences, private val 
 
     @Synchronized
     override fun commit(changes: Map<String, ByteArray?>): Boolean {
+        // Fails closed: only a durable editor can put the old values back, so a plain preferences file is never written.
         val editor = prefs.edit()
+        check(editor is DurableEditor) { "Slots need preferences with a durable, rolling-back editor." }
         for ((slot, value) in changes) {
             if (value == null) editor.remove(slot) else editor.putString(slot, Base64.encodeToString(value, Base64.NO_WRAP))
         }
-        return if (editor is DurableEditor) editor.commitDurably(syncStorage) else editor.commitObserved() && syncStorage()
+        return editor.commitDurably(syncStorage)
     }
 
     override fun names(): Set<String> = (prefs as? RawKeys)?.rawKeys() ?: prefs.all.keys.toSet()

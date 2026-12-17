@@ -146,7 +146,7 @@ class RecordsFilesTest {
 
     @Test
     fun theContainerHasASessionOnlyWhileTheDatabaseIsOpen() {
-        val prefs = context.getSharedPreferences("records-session", android.content.Context.MODE_PRIVATE)
+        val prefs = com.pirlruc.medsilo.data.security.TestCredentials.prefs(context, "records-session")
         prefs.edit().clear().commit()
         val container = AppContainer(context, prefs, { _, _, _ ->
             Room.inMemoryDatabaseBuilder(context, MedsiloDatabase::class.java).allowMainThreadQueries().build()

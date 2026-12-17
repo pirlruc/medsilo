@@ -47,7 +47,7 @@ class OpenPersonTest {
     private lateinit var lock: LockViewModel
 
     private fun setUpApp() {
-        val prefs = application.getSharedPreferences("open-person", Context.MODE_PRIVATE)
+        val prefs = com.pirlruc.medsilo.data.security.TestCredentials.prefs(application, "open-person")
         prefs.edit().clear().commit()
         container = AppContainer(application, prefs, { _, _, _ ->
             Room.inMemoryDatabaseBuilder(application, MedsiloDatabase::class.java).allowMainThreadQueries().build()
