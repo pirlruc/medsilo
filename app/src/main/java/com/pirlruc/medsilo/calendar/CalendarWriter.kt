@@ -118,7 +118,7 @@ internal class CalendarWriter(
         CalendarResult.Done
     }
 
-    /** The calendars this phone lists as owned by their account (needs the permission). */
+    /** The visible calendars this phone can fully manage, whoever owns the account (needs the permission). */
     suspend fun ownedCalendars(): List<CalendarInfo> = vault.inVault {
         try {
             port.ownedCalendars()

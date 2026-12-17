@@ -6,7 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 
 /**
- * The calendar settings of the open person (CUI-ARCH-001): "Keep calendar events up to date", the owned-calendar
+ * The calendar settings of the open person (CUI-ARCH-001): "Keep calendar events up to date", the manageable-calendar
  * picker, and Remove all. The permission is app-wide and read from [access]; the setting is this person's, through the
  * session's [AppointmentsData]. The calendars are listed only while the setting is on and the permission is granted, so
  * nothing reads the calendar provider before then. When the vault closes the state becomes Closed for good.

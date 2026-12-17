@@ -46,7 +46,7 @@ sealed interface ShareResult {
     data object Failed : ShareResult
 }
 
-/** One calendar the picker offers: an owned, visible calendar. [onPhoneOnly] is a `LOCAL` calendar that never syncs. */
+/** One calendar the picker offers: a visible calendar this phone can fully manage. [onPhoneOnly] is a `LOCAL` calendar that never syncs. */
 data class CalendarChoice(val id: Long, val displayName: String, val accountName: String, val onPhoneOnly: Boolean, val fingerprint: String)
 
 /**

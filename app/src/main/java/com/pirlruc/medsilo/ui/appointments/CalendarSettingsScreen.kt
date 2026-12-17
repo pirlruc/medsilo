@@ -44,7 +44,7 @@ import com.pirlruc.medsilo.ui.records.MessageState
 import com.pirlruc.medsilo.ui.records.RecordsTopBar
 import com.pirlruc.medsilo.ui.records.TouchTarget
 
-/** The open person's calendar settings: direct mode, the owned-calendar picker and Remove all. Names no person. */
+/** The open person's calendar settings: direct mode, the manageable-calendar picker and Remove all. Names no person. */
 @Composable
 fun CalendarSettingsScreen(state: CalendarSettingsUiState, onEvent: (CalendarSettingsEvent) -> Unit, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).testTag(AppointmentTags.SETTINGS)) {
@@ -115,6 +115,12 @@ private fun Picker(state: CalendarSettingsUiState.Shown, onEvent: (CalendarSetti
             Hint(stringResource(R.string.cal_settings_pick_hint))
             if (state.selectedMissing) Line(stringResource(R.string.cal_settings_missing), AppointmentTags.SETTINGS_MISSING, error = true)
             CalendarList(calendars, state, onEvent)
+            Text(
+                stringResource(R.string.cal_settings_shared_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(AppointmentTags.SETTINGS_SHARED_HINT),
+            )
         }
     }
 }

@@ -34,18 +34,14 @@ internal class ContentResolverCalendar(private val resolver: ContentResolver) : 
             "${Calendars.CALENDAR_ACCESS_LEVEL} = ? AND ${Calendars.VISIBLE} = 1",
             arrayOf(OWNER),
         ) {
-            val account = it.getString(COL_ACCOUNT_NAME).orEmpty()
-            val owner = it.getString(COL_OWNER).orEmpty()
-            if (owner == account) {
-                rows += CalendarInfo(
-                    id = it.getLong(COL_ID),
-                    accountType = it.getString(COL_ACCOUNT_TYPE).orEmpty(),
-                    accountName = account,
-                    ownerAccount = owner,
-                    name = it.getString(COL_NAME).orEmpty(),
-                    displayName = it.getString(COL_DISPLAY).orEmpty(),
-                )
-            }
+            rows += CalendarInfo(
+                id = it.getLong(COL_ID),
+                accountType = it.getString(COL_ACCOUNT_TYPE).orEmpty(),
+                accountName = it.getString(COL_ACCOUNT_NAME).orEmpty(),
+                ownerAccount = it.getString(COL_OWNER).orEmpty(),
+                name = it.getString(COL_NAME).orEmpty(),
+                displayName = it.getString(COL_DISPLAY).orEmpty(),
+            )
         }
         rows
     }

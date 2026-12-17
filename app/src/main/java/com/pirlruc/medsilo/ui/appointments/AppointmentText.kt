@@ -128,6 +128,7 @@ object AppointmentTags {
     const val SETTINGS_ALLOW = "cal_settings_allow"
     const val SETTINGS_NO_STORAGE = "cal_settings_no_storage"
     const val SETTINGS_NONE = "cal_settings_none"
+    const val SETTINGS_SHARED_HINT = "cal_settings_shared_hint"
     const val SETTINGS_MISSING = "cal_settings_missing"
     const val SETTINGS_REMOVE_ALL = "cal_settings_remove_all"
     const val SETTINGS_REMOVING = "cal_settings_removing"

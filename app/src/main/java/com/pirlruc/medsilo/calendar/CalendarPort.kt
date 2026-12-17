@@ -63,7 +63,7 @@ internal interface CalendarPort {
     /** True when the phone has calendar storage. Ask only after the permission was granted. */
     fun available(): Boolean
 
-    /** The calendars the account owns and shows, with [CalendarInfo.ownerAccount] equal to its account name. */
+    /** The visible calendars this phone can fully manage (`CAL_ACCESS_OWNER`): primary, secondary and shared-with-full-rights. */
     fun ownedCalendars(): List<CalendarInfo>
 
     /** Inserts an event with [eventUid] as `UID_2445`; its provider id, or null when the provider gave none. */

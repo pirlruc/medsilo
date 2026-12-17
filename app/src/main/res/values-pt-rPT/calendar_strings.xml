@@ -64,7 +64,8 @@
     <string name="cal_settings_access_off">O acesso ao calendário está desligado, por isso o MedSilo não faz alterações no calendário para esta pessoa.</string>
     <string name="cal_settings_allow">Permitir acesso ao calendário</string>
     <string name="cal_settings_pick">Calendário para novos eventos</string>
-    <string name="cal_settings_pick_hint">Só são mostrados os calendários de que a sua conta é dona. Mudá-lo só afeta novos eventos.</string>
+    <string name="cal_settings_pick_hint">São mostrados os calendários que pode gerir por completo. Mudá-lo só afeta novos eventos.</string>
+    <string name="cal_settings_shared_hint">Os eventos num calendário partilhado com outras pessoas são vistos por elas.</string>
     <string name="cal_settings_local">Só neste telemóvel (não sincronizado)</string>
     <string name="cal_settings_none">Nenhum calendário onde possa escrever. Adicione uma conta na sua aplicação de calendário, ou use o ficheiro .ics.</string>
     <string name="cal_settings_missing">O calendário escolhido desapareceu ou mudou. Escolha novamente um calendário.</string>

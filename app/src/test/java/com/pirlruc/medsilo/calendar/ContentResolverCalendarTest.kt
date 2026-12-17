@@ -177,13 +177,14 @@ class ContentResolverCalendarTest {
     }
 
     @Test
-    fun onlyCalendarsTheAccountOwnsAndShowsAreListed() {
+    fun everyVisibleCalendarWithFullAccessIsListedWhoeverOwnsIt() {
         provider.calendar(2, type = "com.google", account = "a@x.test", name = "mine")
-        provider.calendar(3, account = "b@x.test", owner = "someone-else@x.test", name = "shared")
-        provider.calendar(4, access = 500, name = "reader")
+        provider.calendar(3, type = "com.google", account = "a@x.test", owner = "x@group.calendar.google.com", name = "MedSilo test")
+        provider.calendar(4, access = 500, owner = "y@group.calendar.google.com", name = "reader")
         provider.calendar(5, name = "hidden", visible = 0)
         val listed = calendar.ownedCalendars()
-        assertEquals(listOf(1L, 2L), listed.map { it.id })
+        assertEquals(listOf(1L, 2L, 3L), listed.map { it.id })
+        assertEquals("x@group.calendar.google.com", listed.last().ownerAccount)
         assertEquals("Display name", listed.first().displayName)
         assertTrue(listed.first().onPhoneOnly)
         assertFalse(listed.last().onPhoneOnly)

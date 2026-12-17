@@ -68,7 +68,8 @@
     <string name="cal_settings_access_off">Calendar access is off, so MedSilo makes no calendar changes for this person.</string>
     <string name="cal_settings_allow">Allow calendar access</string>
     <string name="cal_settings_pick">Calendar for new events</string>
-    <string name="cal_settings_pick_hint">Only calendars your account owns are offered. Changing it affects new events only.</string>
+    <string name="cal_settings_pick_hint">Calendars you can fully manage are offered. Changing it affects new events only.</string>
+    <string name="cal_settings_shared_hint">Events in a calendar shared with other people are seen by them.</string>
     <string name="cal_settings_local">On this phone only (not synced)</string>
     <string name="cal_settings_none">No calendar you can write to. Add an account in your calendar app, or use the .ics file.</string>
     <string name="cal_settings_missing">The chosen calendar is gone or changed. Choose a calendar again.</string>
