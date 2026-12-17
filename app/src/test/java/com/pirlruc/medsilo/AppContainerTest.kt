@@ -1521,6 +1521,10 @@ class AppContainerTest {
         val a = container.add("A")
         val b = container.add("B")
         container.switchPerson(a.id)
+        // A's first session publishes her rules in the background; let it finish so what is compared is only what the later open does.
+        runBlocking { container.joinVault() }
+        container.reminders.awaitIdle()
+        val rulesOfA = reminderState().rules.persons.filter { it.personId == a.id }
         container.closeDatabase()
         container.keyring.close()
         assertEquals(Unlock.Ok, container.keyring.unlockWithPin("1234"))
@@ -1536,7 +1540,7 @@ class AppContainerTest {
         assertEquals(a.id, prefs.getString("active_person", null))
         assertEquals(before, filesOf(storage.attachments, directory))
         container.reminders.awaitIdle()
-        assertTrue(reminderState().rules.persons.none { it.personId == a.id })
+        assertEquals(rulesOfA, reminderState().rules.persons.filter { it.personId == a.id })
         // Every failed attempt zeroed its own key.
         assertTrue(opened.take(2).all { (_, key) -> key.all { it == 0.toByte() } })
     }
