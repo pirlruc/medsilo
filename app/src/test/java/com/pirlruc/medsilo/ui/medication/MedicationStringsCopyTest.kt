@@ -10,17 +10,20 @@ import org.w3c.dom.Element
 /**
  * Copy rules for the medication screens (D8, mirrors `:domain` `MedicationCopyTest`): informational text only. No
  * "missed", "overdue" or "late", no "should" or "recommended", no safety, interaction or effectiveness wording, and no
- * dosing advice, in either locale. No string takes a medicine name.
+ * dosing advice, in either locale. As-needed doses have no limit, maximum, interval or "too soon" (MS-072-T1). No string
+ * takes a medicine name.
  */
 class MedicationStringsCopyTest {
     private val english = listOf(
         "\\bmissed\\b", "\\boverdue\\b", "\\blate\\b", "\\blateness\\b", "\\bshould\\b", "\\brecommend\\w*", "\\bsafe\\w*",
         "\\bunsafe\\b", "\\bdanger\\w*", "\\binteract\\w*", "\\beffective\\w*", "\\bdos(e|ing) advice\\b", "\\badvised?\\b",
+        "\\bmax\\w*", "\\blimit\\w*", "\\btoo (soon|many|much)\\b",
     )
     private val portuguese = listOf(
         "\\besquecid\\w*", "\\bem atraso\\b", "\\batras\\w*", "\\bdev(e|em|eria|eriam|erá)\\b", "\\brecomend\\w*",
         "\\bsegur\\w*", "\\bperig\\w*", "\\binteraç\\w*", "\\beficaz\\w*", "\\beficácia\\b", "\\bconselho de dose\\b",
         "\\baconselh(a|amos|ado|ável)\\b",
+        "\\bmáxim\\w*", "\\blimite\\w*", "\\bdemasiad\\w*", "\\bintervalo\\b",
     )
 
     private fun strings(locale: String): Map<String, String> {
@@ -91,5 +94,25 @@ class MedicationStringsCopyTest {
         assertEquals(5, hits(probe, english).map { it.substringBefore(':') }.toSet().size)
         val pt = mapOf("a" to "Toma esquecida", "b" to "Em atraso", "c" to "Deve tomar", "d" to "É seguro", "e" to "Interação")
         assertEquals(5, hits(pt, portuguese).map { it.substringBefore(':') }.toSet().size)
+    }
+
+    @Test
+    fun theAsNeededBansCatchWhatTheyShould() {
+        val probe = mapOf("a" to "Maximum reached", "b" to "Daily limit", "c" to "Too soon to take", "d" to "Too many today", "e" to "No max")
+        assertEquals(5, hits(probe, english).map { it.substringBefore(':') }.toSet().size)
+        val pt = mapOf("a" to "Dose máxima", "b" to "Limite diário", "c" to "Demasiado cedo", "d" to "Demasiadas tomas", "e" to "Intervalo mínimo")
+        assertEquals(5, hits(pt, portuguese).map { it.substringBefore(':') }.toSet().size)
+    }
+
+    @Test
+    fun theAsNeededCopyIsPresentInBothLocales() {
+        val en = strings("values")
+        val pt = strings("values-pt-rPT")
+        listOf("med_prn_log", "med_prn_hint", "med_prn_none_today", "med_prn_remove_title", "med_history_as_needed").forEach {
+            assertTrue("$it in en", !en[it].isNullOrBlank())
+            assertTrue("$it in pt", !pt[it].isNullOrBlank())
+        }
+        assertEquals("Log a dose", en["med_prn_log"])
+        assertEquals("Registar uma toma", pt["med_prn_log"])
     }
 }

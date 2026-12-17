@@ -22,7 +22,7 @@
     <string name="med_field_label">Name</string>
     <string name="med_field_unit">Stock unit, for example tablets</string>
     <string name="med_field_as_needed">Taken as needed</string>
-    <string name="med_as_needed_hint">As-needed medicines have no schedule, no reminders and no refill estimate.</string>
+    <string name="med_as_needed_hint">As-needed medicines have no schedule, no reminders and no refill estimate. Log doses from Today or from the medicine.</string>
     <string name="med_field_lead">Refill date, days before the stock runs out</string>
     <string name="med_lead_hint">From 1 to 30 days.</string>
     <string name="med_field_reminders">Reminders for this medicine</string>
@@ -100,6 +100,27 @@
     <string name="med_history_app">Recorded in the app</string>
     <string name="med_history_reminder">Recorded from a reminder</string>
     <string name="med_history_failed">The history could not be read.</string>
+
+    <!-- As-needed doses (MS-072-T1). Informational only: no interval, no total, no comparison, nothing is deducted. -->
+    <string name="med_prn_log">Log a dose</string>
+    <string name="med_prn_title">Log a dose</string>
+    <string name="med_prn_hint">Records that you took it. It does not change your stock.</string>
+    <string name="med_prn_day">Day</string>
+    <string name="med_prn_yesterday">Yesterday</string>
+    <string name="med_prn_time">Time: %1$s</string>
+    <string name="med_prn_amount">Amount in %1$s (optional)</string>
+    <string name="med_prn_issue_time">Choose a time from today or yesterday that has already passed.</string>
+    <string name="med_prn_issue_amount">Enter an amount above 0 and up to 1000, with at most 3 decimals, or leave it empty.</string>
+    <string name="med_prn_none_today">Nothing logged today</string>
+    <string name="med_prn_time_amount">%1$s · %2$s %3$s</string>
+    <string name="med_prn_failed">The as-needed doses could not be read.</string>
+    <string name="med_history_as_needed">Taken (as needed)</string>
+    <string name="med_prn_remove">Remove</string>
+    <string name="med_prn_remove_title">Remove this dose?</string>
+    <string name="med_prn_remove_body">It is removed from the history. This cannot be undone.</string>
+    <string name="med_prn_remove_confirm">Remove</string>
+    <string name="med_prn_remove_locked">The records locked. Nothing was removed.</string>
+    <string name="med_prn_remove_failed">Removing did not work. Try again.</string>
 
     <string name="med_stock_title">Stock and refill</string>
     <string name="med_stock_kind_baseline">Count</string>

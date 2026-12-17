@@ -18,7 +18,7 @@
     <string name="med_field_label">Nome</string>
     <string name="med_field_unit">Unidade de stock, por exemplo comprimidos</string>
     <string name="med_field_as_needed">Tomado quando necessário</string>
-    <string name="med_as_needed_hint">Os medicamentos tomados quando necessário não têm horário, lembretes nem estimativa de reposição.</string>
+    <string name="med_as_needed_hint">Os medicamentos tomados quando necessário não têm horário, lembretes nem estimativa de reposição. Registe as tomas em Hoje ou no medicamento.</string>
     <string name="med_field_lead">Data de reposição, dias antes de o stock acabar</string>
     <string name="med_lead_hint">De 1 a 30 dias.</string>
     <string name="med_field_reminders">Lembretes deste medicamento</string>
@@ -45,8 +45,8 @@
     <string name="med_issue_times">Adicione pelo menos uma hora do dia, até 12.</string>
     <string name="med_issue_pattern">Escolha pelo menos um dia da semana, ou um número de dias de 2 a 60.</string>
     <string name="med_issue_dates">A data de fim é anterior à data de início.</string>
-    <string name="med_issue_dose">Introduza uma dose acima de 0 e até 1000, com no máximo 3 casas decimais.</string>
-    <string name="med_issue_units">Introduza uma quantidade com no máximo 3 casas decimais. Uma contagem é 0 ou mais, uma reposição é acima de 0 e um acerto não é 0.</string>
+    <string name="med_issue_dose">Introduza uma dose acima de 0 e até 1000, com até 3 casas decimais.</string>
+    <string name="med_issue_units">Introduza uma quantidade com até 3 casas decimais. Uma contagem é 0 ou mais, uma reposição é acima de 0 e um acerto não é 0.</string>
     <string name="med_issue_other">Algo nesta entrada não é válido.</string>
 
     <string name="med_schedule_add_title">Novo horário</string>
@@ -97,6 +97,27 @@
     <string name="med_history_app">Registado na aplicação</string>
     <string name="med_history_reminder">Registado a partir de um lembrete</string>
     <string name="med_history_failed">Não foi possível ler o histórico.</string>
+
+    <!-- Tomas quando necessário (MS-072-T1). Só informativo: sem intervalo, sem total, sem comparação, nada é descontado. -->
+    <string name="med_prn_log">Registar uma toma</string>
+    <string name="med_prn_title">Registar uma toma</string>
+    <string name="med_prn_hint">Regista que tomou. Não altera o seu stock.</string>
+    <string name="med_prn_day">Dia</string>
+    <string name="med_prn_yesterday">Ontem</string>
+    <string name="med_prn_time">Hora: %1$s</string>
+    <string name="med_prn_amount">Quantidade em %1$s (opcional)</string>
+    <string name="med_prn_issue_time">Escolha uma hora de hoje ou de ontem que já tenha passado.</string>
+    <string name="med_prn_issue_amount">Introduza uma quantidade acima de 0 e até 1000, com até 3 casas decimais, ou deixe vazio.</string>
+    <string name="med_prn_none_today">Nada registado hoje</string>
+    <string name="med_prn_time_amount">%1$s · %2$s %3$s</string>
+    <string name="med_prn_failed">Não foi possível ler as tomas quando necessário.</string>
+    <string name="med_history_as_needed">Tomada (quando necessário)</string>
+    <string name="med_prn_remove">Remover</string>
+    <string name="med_prn_remove_title">Remover esta toma?</string>
+    <string name="med_prn_remove_body">É removida do histórico. Não é possível anular.</string>
+    <string name="med_prn_remove_confirm">Remover</string>
+    <string name="med_prn_remove_locked">Os registos foram bloqueados. Nada foi removido.</string>
+    <string name="med_prn_remove_failed">Não foi possível remover. Tente novamente.</string>
 
     <string name="med_stock_title">Stock e reposição</string>
     <string name="med_stock_kind_baseline">Contagem</string>
