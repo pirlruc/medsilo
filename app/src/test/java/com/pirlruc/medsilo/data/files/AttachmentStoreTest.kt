@@ -98,6 +98,17 @@ class AttachmentStoreTest {
     }
 
     @Test
+    fun anImportAfterARefusedOneStillSyncsTheFolderAndItsParents() {
+        ids += id(2)
+        val refused = import(ImportSource(null, "a.txt") { "plain text".byteInputStream() })
+        assertTrue(refused is ImportOutcome.Failed)
+        events.clear()
+        ids += id(1)
+        assertTrue(import(ImportSource(null, "a.pdf") { FileFixtures.pdf().inputStream() }) is ImportOutcome.Imported<*>)
+        assertEquals(listOf("default", "attachments", folder.root.name), events)
+    }
+
+    @Test
     fun importWritesOneBinAndCommitsUnderTheSameLock() {
         ids += id(1)
         val plain = FileFixtures.pdf()
