@@ -5,10 +5,14 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/** Copy rules for the medication domain: no dosing advice, and never the words "missed" or "overdue". */
+/**
+ * Copy rules for the medication domain: no dosing advice, never the words "missed" or "overdue", and no "limit" or
+ * "maximum" (an as-needed dose has none).
+ */
 class MedicationCopyTest {
     private val banned = listOf(
         "missed", "overdue", "late", "should", "recommended", "safe", "dangerous", "interaction", "effective",
+        "maximum", "limit",
     )
 
     @Test

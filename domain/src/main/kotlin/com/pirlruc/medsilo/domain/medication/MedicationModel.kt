@@ -92,6 +92,20 @@ data class DoseLog(
     val schedUtcMs: Long,
 )
 
+/**
+ * A dose of an as-needed medicine, recorded by the person. [units] is what they entered, in stock units, or null when
+ * they entered nothing. [takenAtMs] is the instant they say it was taken, [zoneId] the zone they were in, and [loggedAtMs]
+ * when it was recorded. It has no slot: each one is its own entry and none changes the stock.
+ */
+data class AsNeededDose(
+    val id: String,
+    val medicationId: String,
+    val takenAtMs: Long,
+    val zoneId: String,
+    val units: BigDecimal?,
+    val loggedAtMs: Long,
+)
+
 /** How a [StockEvent] changes the stock count. */
 enum class StockEventKind {
     /** [StockEvent.units] is the counted amount: it replaces everything before it. */
