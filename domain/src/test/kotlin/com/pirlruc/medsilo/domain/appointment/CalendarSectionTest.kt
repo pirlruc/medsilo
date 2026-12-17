@@ -48,6 +48,9 @@ class CalendarSectionTest {
         assertEquals(Kind.PENDING, kind(link(state = LinkState.PENDING_INSERT, consented = "consent")).kind)
         assertEquals(Kind.CONFIRM_TEXT, kind(link(state = LinkState.PENDING_INSERT, consented = "old")).kind)
         assertEquals(Kind.PENDING, kind(link(state = LinkState.PENDING_DELETE)).kind)
+        // The detail says "Removing from your calendar" only for a pending removal, never for a pending add.
+        assertTrue(kind(link(state = LinkState.PENDING_DELETE)).removing)
+        assertFalse(kind(link(state = LinkState.PENDING_INSERT, consented = "consent")).removing)
         assertEquals(Kind.ACCESS_OFF, kind(link(), DirectGate.ACCESS_OFF).kind)
         assertEquals(Notices.CHANGED_IN_CALENDAR, kind(link(notices = Notices.CHANGED_IN_CALENDAR), DirectGate.ACCESS_OFF).notices)
     }

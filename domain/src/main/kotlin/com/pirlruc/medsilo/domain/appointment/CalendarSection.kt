@@ -15,6 +15,8 @@ data class CalendarSection(
     val eventId: Long? = null,
     /** For [Kind.STILL_IN_CALENDAR]: true when "Try again" can run now (the gate is open). */
     val canRetry: Boolean = false,
+    /** For [Kind.PENDING]: true when the pending change is a removal (`PENDING_DELETE`), false for an add. */
+    val removing: Boolean = false,
 ) {
     /** The states of the section. */
     enum class Kind {
@@ -91,7 +93,7 @@ data class CalendarSection(
                         Kind.PENDING
                     },
                 )
-            LinkState.PENDING_DELETE -> CalendarSection(Kind.PENDING, link.notices)
+            LinkState.PENDING_DELETE -> CalendarSection(Kind.PENDING, link.notices, removing = true)
             else -> CalendarSection(
                 Kind.LINKED,
                 link.notices,
