@@ -6,6 +6,8 @@ Offline Android app for a family's medical records (`com.pirlruc.medsilo`). Two 
 
 ## Current slice
 
+Release 0.6.1 (MS-072, branch `feature-061-hardening`, `versionCode` 8): as-needed dose logging (stored as `dose_log` rows with `schedule_id NULL`, no stock change), durable credential writes (`PrefsSlotStore.commit` fails closed), folder syncs on person delete plus the orphan database sweep, and the import folder sync. Verified: check-ci-local `CI_EXIT=0`, Maestro 10/10, `emu kill` power-cut checks (lockout, PIN change, person delete, 3 runs each with cold boot) pass. MS-072 and its Tasks are done in `docs/issues.yml`. Next: MS-060 (0.7.0).
+
 Release 0.6.0 (MS-050, appointments and calendar: hand-off by default, opt-in direct mode through CalendarContract that manages only MedSilo's own events, `.ics` export, and a safe remove that confirms an event is gone) is done on `feature-calendar`; `versionCode` 7. The V11 owner check passed on a Samsung phone in round 2 (add, sync, time change in place, remove confirmed gone); round 1 saw a Google/Samsung sync restore a delete once, which the safe remove now handles (`STILL_IN_CALENDAR`, `calendar_leftover`). MS-050 and both Tasks are done in `docs/issues.yml`. Earlier phases: 0.1.0 (PR #1), 0.2.0 (PR #49), 0.3.0 (PR #51), 0.4.0 (PR #53), 0.5.0 (PR #55), 0.5.1 (PR #62). Issues are synced from `docs/issues.yml`.
 
 **Known gaps in 0.5.1:** L5 (the data-handling note that a deleted person's files are not fsynced, so a database can come back after a power loss, unreadable and unremoved); P3 (lockout and PIN writes are not fsynced, `data-handling.md`); and the device-only checks that the JVM cannot prove: the release build (R8 must keep the Room `CreateGuard` callback), P1 in full (save a real attachment and a medicine schedule after a delete, then `dumpsys alarm`), H1 with a real 15-minute expiry and a rotation, the names scan on 0.5.0 then 0.5.1, installing over 0.5.0, a cut credentials file, deleting and re-adding a person, and the main path on the release build. API 26-35 and 37 and an IME that types NFD text were never run.
@@ -45,6 +47,7 @@ python3 .github/scaffold/scripts/issues-sync.py --repo pirlruc/medsilo --yaml do
 
 ## Known pitfalls
 
+- Restarting the emulator without `-no-snapshot-load` loads the boot snapshot, so it is not a cold boot for power-cut (`emu kill`) checks.
 - Kotlin stays on 2.4.x until CodeQL supports 2.5 (the `codeql / analyze` job fails with "Kotlin version 2.5.0 is too recent. CodeQL currently supports versions below 2.4.30"). Kotlin 2.5 reports a discarded return value as a warning, and `allWarningsAsErrors` makes it an error. ktlint 14 reads `val _ =` as a backing property, so `runIgnoringFailure` (`app/.../RunIgnoringFailure.kt`) replaces a bare `runCatching` for best-effort cleanup.
 - detekt 2.0.0-alpha.7 moved `UseCheckOrError` to the `standard-library` rule set; config keys under the old `style` set fail the run.
 - Compose BOM 2026.12.00 needs compileSdk 37.1; the host has platform 37.0 only. The BOM stays at 2026.09.00 until the 37.1 platform is installed (needs owner approval) and CI provisions it.
@@ -157,8 +160,8 @@ All of finsilo's apply. The ones most likely to bite:
 ## Suggested next work
 
 1. Phase 6, MS-060 export and share (0.7.0). Carried over from MS-050: Home delete "in progress" is not modelled (`HomeUiState` has no deleting field); other dialogs rely on MainActivity FLAG_SECURE; the TLA+ model lacks "edit times while PENDING_INSERT" and the safe-remove soft delete (models live in the plan folder); why round 1 of V11 saw a delete restored is unexplained (not reproduced in 3 tries).
-2. Close the 0.5.1 device-only checks and the known gaps L5 and P3 (see Current slice) when a device is attached.
-3. Open from Phase 4: reminder delivery on API 37 is unproven (the emulator crash-loops headless); doses of as-needed medicines cannot be logged; the "No schedule yet" race is fixed but was never reproduced on a device.
+2. Close the 0.5.1 device-only checks on the owner phone (tracked as MS-070-T11). L5 and P3 are fixed in 0.6.1.
+3. Open from Phase 4: reminder delivery on API 37 is unproven (the emulator crash-loops headless); the "No schedule yet" race is fixed but was never reproduced on a device.
 4. Open from Phase 3: confirm the CSV header aliases against real LibreView/meter header lines (no data rows); the Q8 cross-source overlap note is not implemented.
 5. CI: Maven Central answers 429 on some runs. A Gradle cache is restored but lacks some jars the `gradle / gradle` job needs; the suspected cause is several jobs sharing one cache key (not confirmed).
 6. Every screen holding decrypted state wipes on `onVaultClosed`; keep that for new screens.
@@ -186,5 +189,6 @@ All of finsilo's apply. The ones most likely to bite:
 - MS-050-T2b (ui-designer, branch `feature-calendar`): `feat(domain)` `CalendarSection.holdsEvent`; `feat(appointments)` calendar section, warning, opt-ins, settings, delete anyway, record back-link; goldens; `test(maestro)` calendar and `.ics` flows
 - V11 safe remove (branch `feature-calendar`): `feat(domain)` probe plan and `STILL_IN_CALENDAR`, `feat(data)` Room v6 `delete_tries` and `calendar_leftover`, `feat(calendar)` probe, retry and leftovers (app-engineer); `feat(domain)` `CalendarSection.removing` and `feat(appointments)` still-in-calendar detail, badge, leftover banner, report lines, GONE wording and goldens (ui-designer)
 - V11 picker report (ui-designer, branch `feature-calendar`): `fix(appointments)` sorts the calendar picker by account and name and scrolls the chosen calendar into view; a 25-calendar scroll-and-pick test. The report's root cause (secondary calendars filtered out) is fixed by owner decision 15, see Known pitfalls
+- MS-072 (branch `feature-061-hardening`): `fix(security)` durable slot-store commit, `fix(delete)` folder syncs, orphan sweep and the delete pin, `fix(import)` folder sync, `feat(medication)` as-needed doses, `test(maestro)` as-needed flow and centred medicine buttons, `chore(release)` 0.6.1
 
-*Last updated: 2026-12-17 (dependency bump: AGP 9.5.3, Gradle 9.9.3; Kotlin 2.5 and Compose BOM held)*
+*Last updated: 2026-12-17 (0.6.1: MS-072 as-needed doses and durable writes)*

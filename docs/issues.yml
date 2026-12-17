@@ -687,7 +687,7 @@ milestones:
             title: Random person ids, encrypted registry and data-loss guards
 
       - id: MS-072
-        status: open
+        status: done
         title: As-needed dose logging and durable deletes and credential writes (0.6.1)
         overview:
           problem: >-
@@ -727,7 +727,7 @@ milestones:
           - Logging an extra dose of a scheduled medicine
         tasks:
           - id: MS-072-T1
-            status: open
+            status: done
             title: Log, show and remove as-needed doses
             instructions:
               files:
@@ -744,7 +744,7 @@ milestones:
             guardrail_refs:
               - KT-TEST-002
           - id: MS-072-T2
-            status: open
+            status: done
             title: Sync a deleted person's directories before the row goes, and sweep orphan databases
             instructions:
               files:
@@ -760,7 +760,7 @@ milestones:
             guardrail_refs:
               - ANDROID-SEC-004
           - id: MS-072-T3
-            status: open
+            status: done
             title: Make every credential and lockout write durable
             instructions:
               files:
@@ -775,7 +775,7 @@ milestones:
             guardrail_refs:
               - ANDROID-SEC-004
           - id: MS-072-T4
-            status: open
+            status: done
             title: Sync the attachment directory after an import, before the row is written
             instructions:
               files:
