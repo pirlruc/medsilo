@@ -74,6 +74,7 @@ class AttachmentStore(
     private suspend fun <R> importLocked(personId: String, source: ImportSource, commit: suspend (StoredFile) -> R): ImportOutcome<R> {
         val key = keyFor(personId) ?: return ImportOutcome.Failed(ImportFailure.LOCKED)
         val dir = paths.personDir(personId)
+        val created = Created(root = !paths.root().exists(), person = !dir.exists())
         dir.mkdirs()
         val id = newId()
         val part = paths.partFile(personId, id)
@@ -82,6 +83,7 @@ class AttachmentStore(
             preflight(source.size ?: maxPlain, dir)
             val stored = encrypt(key, personId, id, source, part)
             Files.move(part.toPath(), bin.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            syncImport(dir, created)
             ImportOutcome.Imported(stored, commit(stored))
         }
         key.fill(0)
@@ -97,6 +99,17 @@ class AttachmentStore(
                 else -> throw failure
             }
         }
+    }
+
+    private class Created(val root: Boolean, val person: Boolean)
+
+    /** The rename and any new directory entry must be on storage before the row that points at the file is written. */
+    private fun syncImport(dir: File, created: Created) {
+        val root = paths.root()
+        val done = sync.directory(dir) &&
+            (!created.person || sync.directory(root)) &&
+            (!created.root || root.parentFile?.let(sync::directory) != false)
+        if (!done) throw IOException("Attachment folder could not be synced.")
     }
 
     /** Refuse before reading anything: over the limit by declaration, or not enough room for plaintext and ciphertext. */

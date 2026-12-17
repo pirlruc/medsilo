@@ -81,6 +81,23 @@ class AttachmentStoreTest {
     }
 
     @Test
+    fun importSyncsTheFolderBeforeTheCommitAndAFailedSyncLeavesNoFile() {
+        ids += id(1)
+        var committed = false
+        val outcome = import(ImportSource(null, "a.pdf") { FileFixtures.pdf().inputStream() }) { committed = events.isNotEmpty() }
+        assertTrue(outcome is ImportOutcome.Imported)
+        assertTrue(committed)
+        assertEquals(listOf("default", "attachments", folder.root.name), events)
+        ids += id(2)
+        failing = person("default")
+        var ran = false
+        val failed = import(ImportSource(null, "b.pdf") { FileFixtures.pdf().inputStream() }) { ran = true }
+        assertEquals(ImportFailure.UNREADABLE, (failed as ImportOutcome.Failed).reason)
+        assertFalse(ran)
+        assertEquals(listOf(id(1) + ".bin"), names())
+    }
+
+    @Test
     fun importWritesOneBinAndCommitsUnderTheSameLock() {
         ids += id(1)
         val plain = FileFixtures.pdf()
