@@ -454,7 +454,7 @@ milestones:
   - name: Phase 5 — Calendar
     epics:
       - id: MS-050
-        status: open
+        status: done
         title: Appointments and calendar integration
         overview:
           problem: >-
@@ -488,7 +488,7 @@ milestones:
             status: done
             title: Appointment model and screens
           - id: MS-050-T2
-            status: open
+            status: done
             title: CalendarContract writer and .ics export
 
   - name: Phase 6 — Export & share
