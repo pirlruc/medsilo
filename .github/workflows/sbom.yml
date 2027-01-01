@@ -15,4 +15,4 @@ jobs:
   sbom:
     permissions:
       contents: read
-    uses: pirlruc/medsilo/.github/workflows/sbom-reusable.yml@bb426a1590932ec91d77808cf2cbd2b1c30ea955 # in-repo SBOM workflow
+    uses: pirlruc/medsilo/.github/workflows/sbom-reusable.yml@1d9e897343d5dedf04e5488ce6abb43988a05e56 # in-repo SBOM workflow

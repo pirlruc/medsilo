@@ -16,7 +16,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    uses: pirlruc/commondevops/.github/workflows/common-secrets-sast.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    uses: pirlruc/commondevops/.github/workflows/common-secrets-sast.yml@f7932e71ccde0323e83423dc58a2633d8d1a6341 # v6.33.0
     with:
       blocking: true
       # KT-SEC-002: p/kotlin is the org config; Actions and secrets packs keep the auto coverage that matters here.
@@ -30,7 +30,7 @@ jobs:
       actions: read
       packages: read
       security-events: write
-    uses: pirlruc/commondevops/.github/workflows/common-supply-chain.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    uses: pirlruc/commondevops/.github/workflows/common-supply-chain.yml@f7932e71ccde0323e83423dc58a2633d8d1a6341 # v6.33.0
     with:
       blocking: true
       scripts_ref: ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0

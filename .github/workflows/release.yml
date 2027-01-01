@@ -33,7 +33,7 @@ jobs:
     needs: tag
     permissions:
       contents: read
-    uses: pirlruc/androiddevops/.github/workflows/android-release-apk.yml@ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
+    uses: pirlruc/androiddevops/.github/workflows/android-release-apk.yml@e0ef65fcbcc7eb0aa18e573cdb1fa0b4ff71fbb8 # 1.16.0
     with:
       scripts_ref: ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
       java_version: "21"
@@ -52,7 +52,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: pirlruc/commondevops/.github/workflows/common-release-sign.yml@ff65e7efbb7eea67bd659f886db0adb399f3a3f5 # v6.12.0
+    uses: pirlruc/commondevops/.github/workflows/common-release-sign.yml@f7932e71ccde0323e83423dc58a2633d8d1a6341 # v6.33.0
     with:
       tag: ${{ github.ref_name }}
       attach_sbom: false
