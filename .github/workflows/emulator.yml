@@ -16,7 +16,7 @@ jobs:
   emulator:
     permissions:
       contents: read
-    uses: pirlruc/androiddevops/.github/workflows/android-emulator.yml@ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
+    uses: pirlruc/androiddevops/.github/workflows/android-emulator.yml@e0ef65fcbcc7eb0aa18e573cdb1fa0b4ff71fbb8 # 1.16.0
     with:
       scripts_ref: ba380335ef20e4e8546e1b3112157c1c47cc09b9 # 1.12.2
       java_version: "21"
